@@ -27,7 +27,7 @@ SPEC.loader.exec_module(desktop)
 def verify(binary, files_binary, output, session, scale):
     runtime = session.runtime
     binary_dir = binary.parent
-    # Bundled providers and the clipboard watcher re-execute the running Shell.
+    # Bundled providers re-execute the running Shell.
     # Keep that path valid even if a concurrent Cargo build replaces its output.
     binary = Path(shutil.copy2(binary, runtime / "canopa-shell"))
     files = runtime / "search-root"
@@ -554,6 +554,21 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
     select()
     session.wait_for_layers(1)
     clipboard("text retained alongside image")
+
+    # A file copy is one entry, restored as a copy in every file-list format.
+    copied = files / "clipboard-history file.txt"
+    copied.write_text("copied file\n")
+    uri = copied.as_uri()
+    subprocess.run(["wl-copy", "--type", "x-special/gnome-copied-files"], input=f"cut\n{uri}\n",
+                   text=True, env=session.env, check=True, timeout=5)
+    time.sleep(.4)
+    copy_external("selection after the file copy")
+    open_query("clip clipboard-history file", verify_input=False)
+    select()
+    session.wait_for_layers(1)
+    for mime, expected in [("x-special/gnome-copied-files", f"copy\n{uri}\n"), ("text/uri-list", f"{uri}\r\n")]:
+        session.wait_for(lambda: session.run(["wl-paste", "--type", mime, "--no-newline"]) == expected,
+                         f"restored file copy as {mime}")
     session.run(["wl-copy", "--clear"])
 
     session.retire(process)

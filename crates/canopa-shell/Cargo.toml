@@ -17,6 +17,7 @@ desktop = [
     "dep:gio",
     "dep:canopa-assets",
     "dep:canopa-file",
+    "dep:canopa-clipboard",
     "dep:canopa-notify-client",
     "dep:canopa-config",
     "dep:canopa-theme",
@@ -55,6 +56,7 @@ gio = { workspace = true, optional = true }
 canopa-widgets.workspace = true
 futures-util.workspace = true
 canopa-assets = { workspace = true, optional = true }
+canopa-clipboard = { workspace = true, optional = true }
 canopa-file = { workspace = true, optional = true }
 canopa-notify-client = { workspace = true, optional = true }
 canopa-config = { workspace = true, optional = true }

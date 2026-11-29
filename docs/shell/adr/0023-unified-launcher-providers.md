@@ -99,7 +99,9 @@ inside the existing Panel Menu. The scoped query, observations and image
 thumbnails stay with Shell. The history list is opt-in, deduplicated and bounded
 in memory. Owned wl-paste watchers accept bounded text and optional raster image
 frames and ignore offers marked sensitive. Image selection copies the original
-bytes and MIME type. Snippet naming is a child mode. Clipboard preference editing
+bytes and MIME type. Capture and restore later moved to a shared
+`ext-data-control-v1` worker ([ADR 0162](../../adr/0162-share-one-data-control-clipboard-worker.md)).
+Snippet naming is a child mode. Clipboard preference editing
 and shared persistence follow shared ADR 0132 ([Shell architecture](../../architecture/shell.md#design-decisions)).
 
 Emoji and symbols are native search scopes in the same Panel Menu. Shell matches

@@ -1087,16 +1087,13 @@ files-network-connect = Se connecter
 
 ## Clipboard, drag and drop, search
 
-files-clipboard-cut-update-stopped = Le presse-papiers de fichiers s’est arrêté avant de mettre à jour la sélection coupée
 files-clipboard-unavailable-retry = Le presse-papiers de fichiers démarre ou est indisponible. Réessayez.
 files-clipboard-storage-not-ready = Le stockage source n’est pas prêt. Réessayez lorsqu’il sera disponible.
 files-clipboard-identities-exhausted = Identifiants du presse-papiers épuisés. Redémarrez Fichiers.
 files-clipboard-prepare-stopped = Le service des opérations s’est arrêté avant de préparer la sélection
 files-clipboard-nothing-ready = Le presse-papiers ne contient aucune sélection de fichiers prête. Attendez la fin de Copier ou Couper, puis réessayez.
-files-clipboard-stopped = Le presse-papiers de fichiers s’est arrêté avant de répondre
 files-clipboard-selection-gone = La sélection préparée n’est plus disponible
 files-clipboard-unavailable = Le presse-papiers de fichiers est indisponible
-files-clipboard-not-accepted = Le presse-papiers de fichiers s’est arrêté avant d’accepter la sélection
 files-clipboard-original-gone = La sélection d’origine est indisponible. Copiez ou coupez de nouveau les fichiers.
 files-drag-worker-stopped = Le service de préparation du glisser s’est arrêté avant de répondre
 files-drag-changed = La liste des fichiers glissés a changé ou a été annulée. Commencez un nouveau glisser.
@@ -1418,9 +1415,8 @@ files-clipboard-compositor-silent = Le compositeur n’a pas répondu pendant le
 files-clipboard-starting = Le presse-papiers de fichiers démarre. Réessayez.
 files-clipboard-disconnected = Le presse-papiers de fichiers Wayland a été déconnecté
 files-clipboard-replaced = Le presse-papiers a été remplacé avant la fin de Copier ou Couper
-files-clipboard-unsupported = Le compositeur ne prend pas en charge le protocole du presse-papiers de fichiers (ext-data-control-v1)
+files-clipboard-unsupported = Le compositeur ne prend en charge aucun protocole de contrôle du presse-papiers (ext-data-control-v1 ou wlr-data-control)
 files-clipboard-no-seat = Aucun poste d’entrée Wayland n’est disponible
-files-clipboard-read-unfinished = La lecture du presse-papiers ne s’est pas terminée
 files-clipboard-worker-stopped = Le service du presse-papiers de fichiers s’est arrêté de manière inattendue
 files-clipboard-busy-unavailable = Le presse-papiers de fichiers est occupé ou indisponible. Réessayez.
 files-clipboard-no-files = Le presse-papiers ne contient aucun fichier

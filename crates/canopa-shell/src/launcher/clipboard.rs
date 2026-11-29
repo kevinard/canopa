@@ -1,16 +1,42 @@
-//! Shell-owned clipboard recording and explicitly saved snippets.
+//! Shell-owned clipboard history and explicitly saved snippets.
+//!
+//! While recording is on, the Shell watches the selection through its own
+//! `canopa-clipboard` worker. Each copy becomes one entry holding the
+//! representations history understands ([`plan`] picks them); restoring an
+//! entry republishes all of them from the same worker, so it lasts as long as
+//! the Shell runs. Empty selections never change history: Wayland cannot tell a
+//! deliberate clear from the copying application exiting.
 use iced::futures::SinkExt;
 use std::{
-    io::{self, Read, Write},
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::io::{AsyncReadExt, BufReader};
 
+use canopa_clipboard::{Clipboard, Error, Payload, Source};
 use canopa_launcher::clipboard::{Edit, Options, Saved, TEXT_BYTES, Text};
 
 mod image_data;
 pub use image_data::Image;
+
+/// Plain text types, most precise first. Restores offer all of them.
+const TEXT_TYPES: [&str; 5] = [
+    "text/plain;charset=utf-8",
+    "text/plain",
+    "UTF8_STRING",
+    "STRING",
+    "TEXT",
+];
+const HTML: &str = "text/html";
+const HTML_BYTES: usize = 256 * 1024;
+const URIS: &str = "text/uri-list";
+const GNOME: &str = "x-special/gnome-copied-files";
+const FILE_BYTES: usize = 64 * 1024;
+const FILE_LIMIT: usize = 1024;
+/// Password managers mark copies that history must not keep.
+const SENSITIVE: &str = "x-kde-passwordManagerHint";
+/// Encoded bytes, thumbnails and companions across all entries.
+const MEMORY: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -31,10 +57,225 @@ pub struct Entry {
     received: Instant,
 }
 
+/// One copy, in the representations history keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
-    Text(Text),
-    Image(Image),
+    /// Plain text, with its HTML when the copy was formatted.
+    Text {
+        text: Text,
+        html: Option<Arc<[u8]>>,
+    },
+    /// A raster image, with the plain text its source offered beside it.
+    Image {
+        image: Image,
+        text: Option<Text>,
+    },
+    Files(Files),
+}
+impl Content {
+    fn memory(&self) -> usize {
+        match self {
+            Self::Text { text, html } => {
+                text.as_str().len() + html.as_ref().map_or(0, |html| html.len())
+            }
+            Self::Image { image, text } => {
+                image.memory() + text.as_ref().map_or(0, |text| text.as_str().len())
+            }
+            Self::Files(files) => files.memory(),
+        }
+    }
+    /// Every representation, in the order a paste target should prefer them.
+    fn payload(&self) -> Payload {
+        let text = |payload: Payload, text: &Text| {
+            let bytes: Arc<[u8]> = text.as_str().as_bytes().into();
+            TEXT_TYPES
+                .into_iter()
+                .fold(payload, |payload, mime| payload.with(mime, bytes.clone()))
+        };
+        match self {
+            Self::Text { text: plain, html } => {
+                let payload = html.iter().fold(Payload::default(), |payload, html| {
+                    payload.with(HTML, html.clone())
+                });
+                text(payload, plain)
+            }
+            Self::Image { image, text: plain } => {
+                let payload = Payload::default().with(image.mime(), image.bytes());
+                plain.iter().fold(payload, text)
+            }
+            Self::Files(files) => files.payload(),
+        }
+    }
+}
+
+/// Copied local files, kept as the URIs their source offered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Files {
+    uris: Arc<[String]>,
+    paths: Arc<[PathBuf]>,
+}
+impl Files {
+    /// Reads `text/uri-list`, or `x-special/gnome-copied-files` after its action
+    /// line. Lists naming anything but local files are not kept.
+    fn parse(bytes: &[u8], gnome: bool) -> Option<Self> {
+        let mut lines = std::str::from_utf8(bytes).ok()?.lines();
+        if gnome && !matches!(lines.next(), Some("copy" | "cut")) {
+            return None;
+        }
+        let (uris, paths): (Vec<_>, Vec<_>) = lines
+            .map(|line| line.trim_end_matches('\r'))
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|uri| Some((uri.to_owned(), canopa_file::gtk_bookmarks::local_path(uri)?)))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .unzip();
+        (!uris.is_empty() && uris.len() <= FILE_LIMIT).then(|| Self {
+            uris: uris.into(),
+            paths: paths.into(),
+        })
+    }
+    fn memory(&self) -> usize {
+        self.uris.iter().map(String::len).sum::<usize>()
+            + self
+                .paths
+                .iter()
+                .map(|path| path.as_os_str().len())
+                .sum::<usize>()
+    }
+    /// Restored as a copy: pasting an old Cut must not move files again.
+    fn payload(&self) -> Payload {
+        let list = |prefix: &str, ending: &str| {
+            let mut bytes = prefix.to_owned();
+            for uri in self.uris.iter() {
+                bytes.push_str(uri);
+                bytes.push_str(ending);
+            }
+            bytes.into_bytes()
+        };
+        Payload::default()
+            .with(GNOME, list("copy\n", "\n"))
+            .with(URIS, list("", "\r\n"))
+    }
+    fn name(path: &Path) -> String {
+        path.file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy()
+            .into_owned()
+    }
+    /// The first file's name, and how many others came with it.
+    pub fn label(&self) -> String {
+        let name = Self::name(&self.paths[0]);
+        match self.paths.len() - 1 {
+            0 => name,
+            more => fl!("shell-clipboard-files-named", name = name, more = more),
+        }
+    }
+    /// The folder of the first file.
+    pub fn folder(&self) -> String {
+        self.paths[0]
+            .parent()
+            .map(|parent| parent.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+    /// Names and full paths, for search.
+    pub fn search_text(&self) -> String {
+        self.paths
+            .iter()
+            .map(|path| path.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// What to read from an offer, and how to assemble the entry.
+#[derive(Debug, PartialEq, Eq)]
+struct Plan {
+    kind: Planned,
+    /// The primary representation first, then its companions.
+    parts: Vec<(&'static str, usize)>,
+}
+#[derive(Debug, PartialEq, Eq)]
+enum Planned {
+    Text,
+    Image,
+    Files { gnome: bool },
+}
+
+/// Chooses one entry per copy: files, then an image (when image capture is on),
+/// then plain text with its HTML. HTML alone is never kept as text.
+fn plan(types: &[String], images: bool) -> Option<Plan> {
+    let offers = |mime: &str| types.iter().any(|offered| offered == mime);
+    if offers(SENSITIVE) {
+        return None;
+    }
+    if offers(URIS) || offers(GNOME) {
+        let gnome = !offers(URIS);
+        return Some(Plan {
+            kind: Planned::Files { gnome },
+            parts: vec![(if gnome { GNOME } else { URIS }, FILE_BYTES)],
+        });
+    }
+    let text = TEXT_TYPES.into_iter().find(|mime| offers(mime));
+    let image = types
+        .iter()
+        .find_map(|offered| image_data::TYPES.into_iter().find(|mime| mime == offered));
+    if images && let Some(image) = image {
+        let mut parts = vec![(image, image_data::MAX_BYTES)];
+        parts.extend(text.map(|mime| (mime, TEXT_BYTES)));
+        return Some(Plan {
+            kind: Planned::Image,
+            parts,
+        });
+    }
+    let mut parts = vec![(text?, TEXT_BYTES)];
+    if offers(HTML) {
+        parts.push((HTML, HTML_BYTES));
+    }
+    Some(Plan {
+        kind: Planned::Text,
+        parts,
+    })
+}
+
+async fn answer<T>(pending: Result<canopa_clipboard::Pending<T>, Error>) -> Result<T, Error> {
+    pending?.await.unwrap_or(Err(Error::Stopped))
+}
+
+fn text(bytes: Vec<u8>) -> Option<Text> {
+    String::from_utf8(bytes).ok().and_then(Text::new)
+}
+
+/// Reads the planned representations of the offer at `generation`. Companions
+/// over their limit are dropped rather than losing the copy.
+async fn capture(clipboard: &Clipboard, generation: u64, plan: Plan) -> Option<Content> {
+    let request = |parts: &[(&str, usize)]| {
+        let parts = parts
+            .iter()
+            .map(|(mime, limit)| ((*mime).to_owned(), *limit))
+            .collect();
+        answer(clipboard.read(generation, parts))
+    };
+    let read = match request(&plan.parts).await {
+        Err(Error::TooLarge) if plan.parts.len() > 1 => request(&plan.parts[..1]).await,
+        read => read,
+    }
+    .ok()?;
+    let mut parts = read.parts.into_iter();
+    let primary = parts.next()?;
+    let companion = parts.next();
+    Some(match plan.kind {
+        Planned::Text => Content::Text {
+            text: text(primary)?,
+            html: companion.filter(|html| !html.is_empty()).map(Arc::from),
+        },
+        Planned::Image => Content::Image {
+            image: tokio::task::spawn_blocking(move || Image::decode(primary))
+                .await
+                .ok()??,
+            text: companion.and_then(text),
+        },
+        Planned::Files { gnome } => Content::Files(Files::parse(&primary, gnome)?),
+    })
 }
 
 #[derive(Clone, Debug, Default)]
@@ -42,7 +283,7 @@ pub struct Snapshot {
     pub saved: Arc<Saved>,
     pub loaded: bool,
     pub history: Vec<Entry>,
-    pub status: [Option<String>; 2],
+    pub status: Option<String>,
     pub load_error: Option<String>,
 }
 
@@ -51,9 +292,12 @@ pub struct Runtime {
     pub view: Arc<Snapshot>,
     pub saving: bool,
     saved_epoch: u64,
-    epochs: [u64; 2],
+    /// Retires observations made under earlier recording options.
+    epoch: u64,
     next_id: u64,
     capture_since: Instant,
+    /// Started when recording first turns on; it also serves restored entries.
+    clipboard: Option<Clipboard>,
 }
 
 impl Default for Runtime {
@@ -62,9 +306,10 @@ impl Default for Runtime {
             view: Arc::new(Snapshot::default()),
             saving: false,
             saved_epoch: 0,
-            epochs: [0; 2],
+            epoch: 0,
             next_id: 0,
             capture_since: Instant::now(),
+            clipboard: None,
         }
     }
 }
@@ -95,22 +340,37 @@ impl Runtime {
         view.load_error = None;
         let previous = view.saved.options();
         let next = saved.options();
-        for kind in [Kind::Text, Kind::Image] {
-            if kind.enabled(previous) != kind.enabled(next) {
-                let index = kind as usize;
-                self.epochs[index] = self.epochs[index].wrapping_add(1);
-                view.status[index] = None;
-            }
+        if (previous.recording, previous.images) != (next.recording, next.images) {
+            self.epoch = self.epoch.wrapping_add(1);
+            view.status = None;
         }
         if !next.recording {
             view.history.clear();
         } else if !next.images {
             view.history
-                .retain(|entry| matches!(entry.content, Content::Text(_)));
+                .retain(|entry| !matches!(entry.content, Content::Image { .. }));
         }
         trim_history(&mut view.history, next);
         view.saved = Arc::new(saved);
+        if next.recording && self.clipboard.is_none() {
+            self.start();
+        }
     }
+
+    #[cfg(not(test))]
+    fn start(&mut self) {
+        match Clipboard::start(canopa_clipboard::Options::new("shell-clipboard")) {
+            Ok(clipboard) => self.clipboard = Some(clipboard),
+            Err(error) => {
+                Arc::make_mut(&mut self.view).status = Some(fl!(
+                    "shell-clipboard-unavailable",
+                    error = error.to_string()
+                ));
+            }
+        }
+    }
+    #[cfg(test)]
+    fn start(&mut self) {}
 
     pub fn clear(&mut self) {
         Arc::make_mut(&mut self.view).history.clear();
@@ -124,16 +384,35 @@ impl Runtime {
         self.capture_since = Instant::now();
     }
 
+    /// Restores an entry as the selection, served by the Shell, and moves it first.
+    pub fn copy(&mut self, id: u64) -> Option<impl Future<Output = Result<(), String>> + use<>> {
+        let view = Arc::make_mut(&mut self.view);
+        let position = view.history.iter().position(|entry| entry.id == id)?;
+        let mut entry = view.history.remove(position);
+        entry.received = Instant::now();
+        let pending = self
+            .clipboard
+            .as_ref()
+            .ok_or(Error::Stopped)
+            .and_then(|clipboard| clipboard.publish(Source::Payload(entry.content.payload())));
+        view.history.insert(0, entry);
+        Some(async move {
+            answer(pending)
+                .await
+                .map(drop)
+                .map_err(|_| fl!("shell-clipboard-copy-failed"))
+        })
+    }
+
     pub fn observe(&mut self, event: Observation) {
         let options = self.view.saved.options();
-        let status = event.key.kind as usize;
-        if !event.key.kind.enabled(options) || self.epochs[status] != event.key.epoch {
+        if !options.recording || event.epoch != self.epoch {
             return;
         }
         match event.kind {
             Observed::Content { content, received } if received >= self.capture_since => {
                 let view = Arc::make_mut(&mut self.view);
-                view.status[status] = None;
+                view.status = None;
                 let history = &mut view.history;
                 let entry = match history.iter().position(|entry| entry.content == content) {
                     Some(position) if history[position].received >= received => return,
@@ -150,13 +429,19 @@ impl Runtime {
                         }
                     }
                 };
-                // Thumbnail decoding can finish after a newer text observation.
+                // Image decoding can finish after a newer copy was observed.
                 let position = history.partition_point(|entry| entry.received > received);
                 history.insert(position, entry);
                 trim_history(history, options);
             }
-            Observed::Status(value) if self.view.status[status] != value => {
-                Arc::make_mut(&mut self.view).status[status] = value;
+            Observed::Status(value) if self.view.status != value => {
+                Arc::make_mut(&mut self.view).status = value;
+            }
+            Observed::Restart => {
+                // The worker stopped; a fresh one gets a fresh subscription.
+                self.clipboard = None;
+                self.epoch = self.epoch.wrapping_add(1);
+                self.start();
             }
             _ => {}
         }
@@ -164,204 +449,104 @@ impl Runtime {
 
     pub fn subscription(&self) -> iced::Subscription<Observation> {
         let options = self.view.saved.options();
-        if !options.recording {
-            return iced::Subscription::none();
+        match &self.clipboard {
+            Some(clipboard) if options.recording => iced::Subscription::run_with(
+                Capture {
+                    epoch: self.epoch,
+                    images: options.images,
+                    clipboard: clipboard.clone(),
+                },
+                watch,
+            ),
+            _ => iced::Subscription::none(),
         }
-        let kinds = [Kind::Text, Kind::Image];
-        iced::Subscription::batch(kinds.into_iter().filter(|kind| kind.enabled(options)).map(
-            |kind| {
-                iced::Subscription::run_with(
-                    Watch {
-                        epoch: self.epochs[kind as usize],
-                        kind,
-                    },
-                    watch,
-                )
-            },
-        ))
     }
 }
 
 fn trim_history(history: &mut Vec<Entry>, options: Options) {
-    const IMAGE_MEMORY: usize = 32 * 1024 * 1024;
     let mut used = 0;
     history.retain(|entry| {
-        let Content::Image(image) = &entry.content else {
-            return true;
-        };
-        if used + image.memory() > IMAGE_MEMORY {
-            return false;
-        }
-        used += image.memory();
-        true
+        used += entry.content.memory();
+        used <= MEMORY
     });
     history.truncate(options.max_entries);
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Kind {
-    Text,
-    Image,
-}
-
-impl Kind {
-    fn enabled(self, options: Options) -> bool {
-        options.recording && (self == Self::Text || options.images)
-    }
-
-    fn maximum(self) -> usize {
-        match self {
-            Self::Text => TEXT_BYTES,
-            Self::Image => image_data::MAX_BYTES,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Hash)]
-struct Watch {
+/// Subscription identity: a new epoch or image option restarts capture.
+#[derive(Clone)]
+struct Capture {
     epoch: u64,
-    kind: Kind,
+    images: bool,
+    clipboard: Clipboard,
+}
+impl std::hash::Hash for Capture {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.epoch, self.images).hash(state);
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct Observation {
-    key: Watch,
+    epoch: u64,
     kind: Observed,
 }
 
 #[derive(Clone, Debug)]
 enum Observed {
-    Content { content: Content, received: Instant },
+    /// `received` is when the selection change was seen, before reading it.
+    Content {
+        content: Content,
+        received: Instant,
+    },
     Status(Option<String>),
+    Restart,
 }
 
-fn watch(key: &Watch) -> impl iced::futures::Stream<Item = Observation> + use<> {
-    let key = *key;
+/// Reads each new selection that another client owns.
+fn watch(key: &Capture) -> impl iced::futures::Stream<Item = Observation> + use<> {
+    let Capture {
+        epoch,
+        images,
+        clipboard,
+    } = key.clone();
     iced::stream::channel(
         2,
         move |mut out: iced::futures::channel::mpsc::Sender<Observation>| async move {
+            let send = |kind| Observation { epoch, kind };
+            let mut changes = clipboard.changes();
+            let mut seen = None;
             loop {
-                let Err(error) = watch_once(key, &mut out).await else {
-                    return;
-                };
-                if out
-                    .send(Observation {
-                        key,
-                        kind: Observed::Status(Some(error)),
-                    })
-                    .await
-                    .is_err()
-                {
+                let snapshot = changes.borrow_and_update().clone();
+                if let Some(error) = snapshot.error {
+                    let status = fl!("shell-clipboard-unavailable", error = error.to_string());
+                    if out.send(send(Observed::Status(Some(status)))).await.is_ok() {
+                        tokio::time::sleep(Duration::from_secs(4)).await;
+                        let _ = out.send(send(Observed::Restart)).await;
+                    }
                     return;
                 }
-                tokio::time::sleep(Duration::from_secs(4)).await;
+                if snapshot.ready && seen != Some(snapshot.generation) {
+                    seen = Some(snapshot.generation);
+                    let received = Instant::now();
+                    let plan = (snapshot.owner.is_none() && !snapshot.invalid)
+                        .then(|| plan(&snapshot.types, images))
+                        .flatten();
+                    if let Some(plan) = plan
+                        && let Some(content) = capture(&clipboard, snapshot.generation, plan).await
+                        && out
+                            .send(send(Observed::Content { content, received }))
+                            .await
+                            .is_err()
+                    {
+                        return;
+                    }
+                }
+                if changes.changed().await.is_err() {
+                    return;
+                }
             }
         },
     )
-}
-
-async fn watch_once(
-    key: Watch,
-    out: &mut iced::futures::channel::mpsc::Sender<Observation>,
-) -> Result<(), String> {
-    use std::process::Stdio;
-    let (mime, flag) = match key.kind {
-        Kind::Text => ("text", "--clipboard-frame"),
-        Kind::Image => ("image", "--clipboard-image-frame"),
-    };
-    let exe =
-        canopa_file::executable::installed().map_err(|_| fl!("shell-clipboard-reader-failed"))?;
-    let mut child = tokio::process::Command::new("wl-paste")
-        .args([
-            "--type",
-            mime,
-            "--no-newline",
-            "--watch",
-            "timeout",
-            "--foreground",
-            "2s",
-        ])
-        .arg(exe)
-        .arg(flag)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .process_group(0)
-        .spawn()
-        .map_err(|_| fl!("shell-clipboard-wl-paste-failed"))?;
-    let _group = crate::command::ProcessGroup::new(child.id());
-    let mut reader = BufReader::new(
-        child
-            .stdout
-            .take()
-            .ok_or_else(|| fl!("shell-clipboard-watcher-unreadable"))?,
-    );
-    let stopped = || match key.kind {
-        Kind::Text => fl!("shell-clipboard-text-watcher-stopped"),
-        Kind::Image => fl!("shell-clipboard-image-watcher-stopped"),
-    };
-    loop {
-        let payload = tokio::select! {
-            _ = child.wait() => return Err(stopped()),
-            result = read_frame(&mut reader, key.kind.maximum()) => result.map_err(|_| stopped())?,
-        };
-        let received = Instant::now();
-        let content = if payload.is_empty() {
-            None
-        } else {
-            match key.kind {
-                Kind::Text => String::from_utf8(payload)
-                    .ok()
-                    .and_then(Text::new)
-                    .map(Content::Text),
-                Kind::Image => tokio::task::spawn_blocking(move || Image::decode(payload))
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(Content::Image),
-            }
-        };
-        let kind = match content {
-            Some(content) => Observed::Content { content, received },
-            None => Observed::Status(None),
-        };
-        if out.send(Observation { key, kind }).await.is_err() {
-            return Ok(());
-        }
-    }
-}
-
-async fn read_frame(
-    reader: &mut (impl tokio::io::AsyncRead + Unpin),
-    maximum: usize,
-) -> io::Result<Vec<u8>> {
-    let length = reader.read_u32().await? as usize;
-    if length > maximum {
-        return Err(io::Error::other(
-            "Clipboard frame exceeds the capture budget",
-        ));
-    }
-    let mut bytes = vec![0; length];
-    reader.read_exact(&mut bytes).await?;
-    Ok(bytes)
-}
-
-/// wl-paste gives each invocation one selection on stdin and waits for it to finish.
-pub fn write_frame(kind: Kind) -> io::Result<()> {
-    let mut bytes = Vec::new();
-    if std::env::var("CLIPBOARD_STATE").as_deref() == Ok("data") {
-        io::stdin()
-            .take(kind.maximum() as u64 + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > kind.maximum() {
-            bytes.clear();
-        }
-    }
-    let mut stdout = io::stdout().lock();
-    stdout.write_all(&(bytes.len() as u32).to_be_bytes())?;
-    stdout.write_all(&bytes)?;
-    stdout.flush()
 }
 
 #[derive(Clone, Debug)]
@@ -453,6 +638,108 @@ mod tests {
     fn text(value: &str) -> Text {
         Text::new(value.to_owned()).unwrap()
     }
+    fn types(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+    fn recording(images: bool, max_entries: usize) -> (Runtime, Saved) {
+        let mut runtime = Runtime::default();
+        let mut saved = Saved::default();
+        saved.set_options(Options {
+            recording: true,
+            images,
+            max_entries,
+        });
+        runtime.commit(saved.clone());
+        (runtime, saved)
+    }
+    fn observed(runtime: &Runtime, content: Content, received: Instant) -> Observation {
+        Observation {
+            epoch: runtime.epoch,
+            kind: Observed::Content { content, received },
+        }
+    }
+    fn plain(value: &str) -> Content {
+        Content::Text {
+            text: text(value),
+            html: None,
+        }
+    }
+
+    #[test]
+    fn each_copy_becomes_one_entry_of_the_richest_kept_kind() {
+        let browser_image = types(&["text/html", "image/png"]);
+        let image = plan(&browser_image, true).unwrap();
+        assert_eq!(image.kind, Planned::Image);
+        assert_eq!(image.parts, [("image/png", image_data::MAX_BYTES)]);
+        // HTML alone is never kept as text.
+        assert_eq!(plan(&browser_image, false), None);
+
+        let formatted = types(&["text/html", "text/plain", "text/plain;charset=utf-8"]);
+        assert_eq!(
+            plan(&formatted, true),
+            Some(Plan {
+                kind: Planned::Text,
+                parts: vec![("text/plain;charset=utf-8", TEXT_BYTES), (HTML, HTML_BYTES)],
+            })
+        );
+        let screenshot = types(&["UTF8_STRING", "image/webp"]);
+        assert_eq!(
+            plan(&screenshot, true).unwrap().parts,
+            [
+                ("image/webp", image_data::MAX_BYTES),
+                ("UTF8_STRING", TEXT_BYTES)
+            ]
+        );
+        let files = types(&["text/plain", GNOME, "image/png"]);
+        assert_eq!(
+            plan(&files, true).unwrap(),
+            Plan {
+                kind: Planned::Files { gnome: true },
+                parts: vec![(GNOME, FILE_BYTES)],
+            }
+        );
+        assert_eq!(plan(&types(&["text/plain", SENSITIVE]), true), None);
+        assert_eq!(plan(&types(&["application/x-private"]), true), None);
+    }
+
+    #[test]
+    fn copied_files_restore_as_a_copy_with_their_original_uris() {
+        let files = Files::parse(
+            b"cut\nfile:///home/me/caf%C3%A9.txt\nfile:///home/me/notes\n",
+            true,
+        )
+        .unwrap();
+        assert_eq!(files.folder(), "/home/me");
+        assert!(files.label().starts_with("café.txt"));
+        let payload = files.payload();
+        assert_eq!(
+            &**payload.get(GNOME).unwrap(),
+            b"copy\nfile:///home/me/caf%C3%A9.txt\nfile:///home/me/notes\n"
+        );
+        assert_eq!(
+            &**payload.get(URIS).unwrap(),
+            b"file:///home/me/caf%C3%A9.txt\r\nfile:///home/me/notes\r\n"
+        );
+        assert_eq!(
+            Files::parse(b"# comment\r\nfile:///tmp/a\r\n", false).map(|files| files.label()),
+            Some("a".into())
+        );
+        assert_eq!(Files::parse(b"https://example.com/a\r\n", false), None);
+        assert_eq!(Files::parse(b"move\nfile:///tmp/a\n", true), None);
+    }
+
+    #[test]
+    fn restored_text_offers_every_text_type_after_its_html() {
+        let content = Content::Text {
+            text: text("bold"),
+            html: Some(Arc::from(&b"<b>bold</b>"[..])),
+        };
+        let payload = content.payload();
+        let offered: Vec<_> = payload.types().collect();
+        assert_eq!(offered[0], HTML);
+        assert_eq!(offered[1..], TEXT_TYPES);
+        assert_eq!(&**payload.get("STRING").unwrap(), b"bold");
+    }
 
     #[test]
     fn pending_saved_read_cannot_undo_local_save() {
@@ -475,83 +762,53 @@ mod tests {
 
     #[test]
     fn clear_and_disable_retire_pending_observations() {
-        let mut runtime = Runtime::default();
-        let mut enabled = Saved::default();
-        enabled.edit(Edit::Recording(true)).unwrap();
-        runtime.commit(enabled.clone());
+        let (mut runtime, enabled) = recording(false, 8);
         let received = Instant::now();
-        let original_epoch = runtime.epochs[Kind::Text as usize];
-        let event = |received| Observation {
-            key: Watch {
-                epoch: original_epoch,
-                kind: Kind::Text,
-            },
-            kind: Observed::Content {
-                content: Content::Text(text("copied")),
-                received,
-            },
-        };
-        runtime.observe(event(received));
-        runtime.observe(event(received));
+        runtime.observe(observed(&runtime, plain("copied"), received));
+        runtime.observe(observed(&runtime, plain("copied"), received));
         assert_eq!(runtime.view.history.len(), 1);
         runtime.clear();
-        runtime.observe(event(
-            runtime
-                .capture_since
-                .checked_sub(Duration::from_nanos(1))
-                .unwrap(),
-        ));
+        let before_clear = runtime
+            .capture_since
+            .checked_sub(Duration::from_nanos(1))
+            .unwrap();
+        runtime.observe(observed(&runtime, plain("copied"), before_clear));
         assert!(runtime.view.history.is_empty());
-        runtime.observe(event(Instant::now()));
+        runtime.observe(observed(&runtime, plain("copied"), Instant::now()));
         assert_eq!(runtime.view.history.len(), 1);
+        let stale = observed(&runtime, plain("copied"), Instant::now());
         runtime.commit(Saved::default());
         runtime.commit(enabled);
-        runtime.observe(event(Instant::now()));
+        runtime.observe(stale);
         assert!(runtime.view.history.is_empty());
     }
+
     #[test]
     fn late_image_does_not_displace_newer_text_or_reappear_after_opt_out() {
-        let mut runtime = Runtime::default();
-        let mut saved = Saved::default();
-        let options = Options {
-            recording: true,
-            images: true,
-            max_entries: 1,
-        };
-        saved.set_options(options);
-        runtime.commit(saved.clone());
-
+        let (mut runtime, mut saved) = recording(true, 1);
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgba8(4, 2)
             .write_to(&mut bytes, image::ImageFormat::Png)
             .unwrap();
-        let image = Image::decode(bytes.into_inner()).unwrap();
-        let image_received = Instant::now();
-        let text_epoch = runtime.epochs[Kind::Text as usize];
-        runtime.observe(Observation {
-            key: Watch {
-                epoch: text_epoch,
-                kind: Kind::Text,
-            },
-            kind: Observed::Content {
-                content: Content::Text(text("newer text")),
-                received: image_received + Duration::from_millis(1),
-            },
-        });
-        let observed_image = Observation {
-            key: Watch {
-                epoch: runtime.epochs[Kind::Image as usize],
-                kind: Kind::Image,
-            },
-            kind: Observed::Content {
-                content: Content::Image(image),
-                received: image_received,
-            },
+        let image = Content::Image {
+            image: Image::decode(bytes.into_inner()).unwrap(),
+            text: None,
         };
-        runtime.observe(observed_image.clone());
-        assert!(matches!(runtime.view.history[0].content, Content::Text(_)));
+        let image_received = Instant::now();
+        runtime.observe(observed(
+            &runtime,
+            plain("newer text"),
+            image_received + Duration::from_millis(1),
+        ));
+        let late_image = observed(&runtime, image, image_received);
+        runtime.observe(late_image.clone());
+        assert!(matches!(
+            runtime.view.history[0].content,
+            Content::Text { .. }
+        ));
         assert_eq!(runtime.view.history.len(), 1);
 
+        let options = saved.options();
         saved.set_options(Options {
             images: false,
             ..options
@@ -562,8 +819,7 @@ mod tests {
             ..options
         });
         runtime.commit(saved);
-        runtime.observe(observed_image);
-        assert_eq!(runtime.epochs[Kind::Text as usize], text_epoch);
+        runtime.observe(late_image);
         assert_eq!(runtime.view.history.len(), 1);
     }
 }

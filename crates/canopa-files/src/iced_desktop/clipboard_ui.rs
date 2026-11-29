@@ -9,7 +9,6 @@ use crate::{
     storage,
     transfers::{TransferKind, TransferRequest},
 };
-use iced::futures::StreamExt;
 use std::sync::Mutex;
 
 #[derive(Clone, Debug)]
@@ -79,7 +78,7 @@ pub(super) enum Event {
 }
 
 #[derive(Clone)]
-struct Notices(Arc<Mutex<Option<iced::futures::channel::mpsc::Receiver<()>>>>);
+struct Notices(Arc<Mutex<Option<crate::file_clipboard::wayland::Notices>>>);
 impl PartialEq for Notices {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -193,7 +192,6 @@ impl Desktop {
                     .replace_cut(intent, snapshot.selection)
                     .map_err(|error| error.to_string())?
                     .await
-                    .map_err(|_| fl!("files-clipboard-cut-update-stopped"))?
             },
             move |result| Message::FileClipboard(Event::CutUpdated(cut.clone(), result)),
         )
@@ -316,10 +314,9 @@ impl Desktop {
         match service.read() {
             Ok(receiver) => {
                 self.file_clipboard.pending += 1;
-                Task::perform(
-                    async move { receiver.await.map_err(|_| fl!("files-clipboard-stopped"))? },
-                    move |result| Message::FileClipboard(Event::Read(context.clone(), result)),
-                )
+                Task::perform(receiver, move |result| {
+                    Message::FileClipboard(Event::Read(context.clone(), result))
+                })
             }
             Err(error) => {
                 self.clipboard_error(&context.origin, error.to_string());
@@ -382,16 +379,9 @@ impl Desktop {
                     match publication {
                         Ok((source, receiver)) => {
                             self.file_clipboard.pending += 1;
-                            return Task::perform(
-                                async move {
-                                    receiver
-                                        .await
-                                        .map_err(|_| fl!("files-clipboard-not-accepted"))?
-                                },
-                                move |result| {
-                                    Message::FileClipboard(Event::Published(source.clone(), result))
-                                },
-                            );
+                            return Task::perform(receiver, move |result| {
+                                Message::FileClipboard(Event::Published(source.clone(), result))
+                            });
                         }
                         Err(error) => self.copy_error(&origin, error),
                     }

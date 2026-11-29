@@ -49,8 +49,8 @@ the backend's own executable with a hidden mode flag:
 | `--global-shortcuts-dialog` | Iced shortcut editor and key recording | `global_shortcuts_ui.rs`, `global_shortcuts/editor/` |
 | `--usb-dialog` | Iced device consent | `usb_ui.rs` |
 
-The clipboard transport runs in a dedicated thread of the backend
-(`clipboard_transport/worker.rs`). Helpers inherit only the descriptors they are given and exchange bounded frames
+The clipboard transport runs in a dedicated [`canopa-clipboard`](foundations.md#clipboard)
+worker thread of the backend (`clipboard_transport.rs`). Helpers inherit only the descriptors they are given and exchange bounded frames
 with the parent.
 
 ## Compositor contracts
@@ -66,7 +66,7 @@ closed when one is missing or unknown.
 | `org.canopa.Niri.RemoteInput1` | `PointerVersion` = 1, `MappedPointerVersion` = 2, `TouchVersion` = 1 | Keyboard, relative and mapped pointer, and touch leases |
 | `org.canopa.Niri.InputCapture1` | `Version` 1 (pointer) or 2 (adds keyboard) | Barriers, zones, activation and capture leases |
 | `org.canopa.Niri.GlobalShortcuts1` | `Version` = 1 | Shortcut reservations and activation |
-| `ext-data-control-v1` (Wayland) | protocol presence | Clipboard bridge |
+| `ext-data-control-v1` or `zwlr_data_control_manager_v1` (Wayland) | protocol presence | Clipboard bridge |
 
 Every private service is reached through the unique bus owner resolved before
 consent. The backend checks that the Niri IPC peer belongs to that owner and
@@ -187,9 +187,10 @@ source's lease FD, and closing it releases only that source.
 
 Clipboard extends a RemoteDesktop or InputCapture session; it is never a session
 of its own (`clipboard.rs`). RequestClipboard must come before Start and gets its
-own unchecked choice. Each grant opens a private `ext-data-control-v1`
-connection in the clipboard thread, pinned to the compositor process and limited
-to the regular selection. Transfer pipes run through that thread, so revocation
+own unchecked choice. Each grant opens a private data-control
+connection in its own clipboard worker, pinned to the compositor process and
+limited to the regular selection. An offer beyond the worker's metadata limits
+ends the grant. Transfer pipes run through that thread, so revocation
 also cuts off pipes the application still holds. Initial selection signals are
 sent only after the Start reply, behind a ready barrier matched by message
 serial, and only to the original owner (`clipboard/dispatch.rs`). For

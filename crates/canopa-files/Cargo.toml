@@ -17,7 +17,7 @@ media-playback = ["dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 local-runtime = ["background-actions", "background-operations", "dep:gio", "dep:glib"]
 browser-ui = ["dep:glob", "dep:iced", "dep:canopa-ui", "canopa-ui/accessibility"]
 desktop = ["local-runtime", "media-playback", "browser-ui", "canopa-ui/icons", "canopa-ui/accessibility", "dep:clap", "dep:canopa-assets", "dep:resvg", "wayland-clipboard"]
-wayland-clipboard = ["dep:wayland-client", "dep:wayland-protocols", "rustix/event", "rustix/pipe", "rustix/net"]
+wayland-clipboard = ["dep:canopa-clipboard"]
 
 [[bin]]
 name = "canopa-files"
@@ -100,8 +100,7 @@ tokio = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
 canopa-assets = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
-wayland-client = { workspace = true, optional = true }
-wayland-protocols = { workspace = true, optional = true }
+canopa-clipboard = { workspace = true, optional = true }
 
 [dev-dependencies]
 futures-util.workspace = true

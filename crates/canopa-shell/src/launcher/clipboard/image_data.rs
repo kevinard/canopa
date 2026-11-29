@@ -3,13 +3,15 @@ use image::{ImageFormat, ImageReader, Limits};
 use std::{io::Cursor, sync::Arc};
 
 pub(super) const MAX_BYTES: usize = 8 * 1024 * 1024;
+/// Raster types history keeps, by their offered MIME type.
+pub(super) const TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_DIMENSION: u32 = 4096;
 
 #[derive(Clone)]
 pub struct Image(Arc<Data>);
 
 struct Data {
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
     mime: &'static str,
     width: u32,
     height: u32,
@@ -58,7 +60,7 @@ impl Image {
         let rgba = thumb.into_raw();
         let memory = bytes.len() + rgba.len();
         Some(Self(Arc::new(Data {
-            bytes,
+            bytes: bytes.into(),
             mime,
             width,
             height,
@@ -91,32 +93,12 @@ impl Image {
         )
     }
 
-    pub async fn copy(&self) -> Result<(), String> {
-        use std::process::Stdio;
-        use tokio::io::AsyncWriteExt;
+    /// The original encoded bytes, restored unchanged.
+    pub(super) fn bytes(&self) -> Arc<[u8]> {
+        self.0.bytes.clone()
+    }
 
-        // wl-copy acknowledges the selection before leaving its clipboard owner behind.
-        let mut child = tokio::process::Command::new("wl-copy")
-            .args(["--type", self.0.mime])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| fl!("shell-clipboard-image-copy-failed"))?;
-        let mut input = child
-            .stdin
-            .take()
-            .ok_or_else(|| fl!("shell-clipboard-image-copy-failed"))?;
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            input.write_all(&self.0.bytes).await?;
-            drop(input);
-            child.wait().await
-        })
-        .await;
-        match result {
-            Ok(Ok(status)) if status.success() => Ok(()),
-            _ => Err(fl!("shell-clipboard-image-copy-failed")),
-        }
+    pub(super) fn mime(&self) -> &'static str {
+        self.0.mime
     }
 }

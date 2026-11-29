@@ -241,7 +241,9 @@ pub fn file_uri(path: &Path) -> String {
     uri
 }
 
-fn local_path(uri: &str) -> Option<PathBuf> {
+/// The local path a `file://` URI names, with its original bytes. `None` for
+/// other hosts, queries, fragments, malformed escapes and NUL bytes.
+pub fn local_path(uri: &str) -> Option<PathBuf> {
     let rest = uri
         .strip_prefix("file://")
         .or_else(|| uri.strip_prefix("FILE://"))?;
