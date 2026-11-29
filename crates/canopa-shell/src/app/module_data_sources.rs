@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::modules::battery::BatteryEvent;
 use crate::modules::data_source::{
-    BatteryReading, ModuleDataSourceIdentity, ModuleDataSourceState, NetworkReading, VolumeReading,
+    BatteryReading, ModuleDataSourceIdentity, ModuleDataSourceState, VolumeReading,
 };
 use crate::modules::network::NetworkEvent;
 use crate::modules::volume::VolumeEvent;
@@ -206,19 +206,9 @@ impl ModuleDataSourceRuntime {
         event: NetworkEvent,
     ) -> ModuleDataSourceTransition {
         match event {
-            NetworkEvent::StateChanged {
-                connectivity,
-                label,
-                kind,
-                vpn,
-                wireless,
-            } => self.apply_source_state(ModuleDataSourceState::Network(NetworkReading {
-                connectivity,
-                label,
-                kind,
-                vpn,
-                wireless,
-            })),
+            NetworkEvent::StateChanged(reading) => {
+                self.apply_source_state(ModuleDataSourceState::Network(reading))
+            }
             NetworkEvent::Unavailable => self.mark_unavailable(ModuleDataSourceIdentity::Network),
         }
     }
@@ -263,6 +253,42 @@ impl ModuleDataSourceRuntime {
                 }))
             }
             VolumeEvent::Unavailable => self.mark_unavailable(ModuleDataSourceIdentity::Volume),
+        }
+    }
+
+    /// Say (or stop saying) why a control's switch was refused, on the
+    /// current reading; the next reading starts without it. `only` clears it
+    /// only while it still says that.
+    pub(super) fn network_refusal(
+        &mut self,
+        control: super::quick_toggles::Control,
+        refusal: Option<String>,
+        only: Option<&str>,
+    ) -> Option<ModuleDataSourceTransition> {
+        let Some(ModuleDataSourceStatus::Available(ModuleDataSourceState::Network(reading))) =
+            self.sources.get(&ModuleDataSourceIdentity::Network)
+        else {
+            return None;
+        };
+        let mut reading = reading.clone();
+        let slot = match control {
+            super::quick_toggles::Control::Wifi => &mut reading.wifi_refusal,
+            super::quick_toggles::Control::Airplane => &mut reading.airplane_refusal,
+        };
+        if only.is_some_and(|only| slot.as_deref() != Some(only)) || *slot == refusal {
+            return None;
+        }
+        *slot = refusal;
+        Some(self.apply_source_state(ModuleDataSourceState::Network(reading)))
+    }
+
+    /// The radios, from the last network reading.
+    pub(super) fn airplane(&self) -> Option<crate::modules::network::Airplane> {
+        match self.sources.get(&ModuleDataSourceIdentity::Network) {
+            Some(ModuleDataSourceStatus::Available(ModuleDataSourceState::Network(reading))) => {
+                Some(reading.airplane)
+            }
+            _ => None,
         }
     }
 

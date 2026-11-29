@@ -138,10 +138,11 @@ daemon-instance, notification-revision and per-view page checks.
 
 | Type | Fields |
 | --- | --- |
-| `PanelContent` | `title`, `sections`, content-level `actions`, optional `error` |
+| `PanelContent` | `title`, `sections`, content-level `actions`, optional `error`, `busy` |
 | `PanelSection` | `id`, `title`, optional `icon`, `items`, `controls` |
-| `PanelItem` | `id`, `title`, optional `attribution`, `body`, `styled_body`, `rich_body`, `metadata`, `actions`, optional `slider` |
-| `PanelAction` | `key`, `label`, optional `value`, optional `request_activation_token`, `destructive`, `pressed`, `secondary`, `primary`, `symbol` |
+| `PanelItem` | `id`, `title`, optional `attribution`, `body`, `styled_body`, `rich_body`, `metadata`, `actions`, optional `slider`; list-row `symbol`, `badge`, `current`, `busy`, `input` |
+| `PanelInput` | `key`, `label`, `secret`, optional `error`, `max_bytes` (1–1,024), `min_bytes` (submission disabled until reached), optional `too_short` (the reason shown meanwhile), optional `cancel` (an item action key) |
+| `PanelAction` | `key`, `label`, optional `value`, optional `request_activation_token`, `destructive`, `pressed`, `secondary`, `primary`, `symbol`, `dismiss` |
 | `PanelControl` | `key`, `label`, current `value`, `options` (value/label pairs) |
 | `PanelSlider` | `key`, `label`, `min`, `max`, `step`, `value` (all `u16`), `unit` |
 | `PanelAttribution` | nonempty `label`, optional `icon` |
@@ -151,8 +152,19 @@ daemon-instance, notification-revision and per-view page checks.
 
 All rich input is one event: `Invoke { target, action_key, value }`, where the
 target is `content`, `section { id }` (a control; `value` is the chosen option)
-or `item { id }` (an action, a body link, or the slider). A slider commit carries
-the slider's key and the canonical decimal value (`"40"`, never `"040"`).
+or `item { id }` (an action, a body link, the slider or the input). A slider commit carries
+the slider's key and the canonical decimal value (`"40"`, never `"040"`). An
+input submission carries the input's key and the typed text, from
+`min_bytes` to `max_bytes` long and without NUL; the host keeps the text while it is typed and
+sends it only on Enter or on an item action with the input's key and no value.
+
+An item with a `symbol` is a **list row**: the host draws the symbol (or
+progress while `busy`), the title with the body as a second line, the trailing
+`badge`, and actions that name a `symbol` as icon buttons. Activating the row
+invokes its `primary` action. Other actions and the input sit below the row, so
+a provider expands a row by publishing them and collapses it by withdrawing
+them. `current` marks the item in use, and content `busy` marks a background
+refresh that leaves the content usable.
 
 Presentation hints are optional and ignored by older hosts: `destructive` marks
 an action that removes something, `pressed` marks a toggle's state, `secondary`
@@ -163,6 +175,11 @@ label, which stays the tooltip and accessible name, item
 `attribution` names the source of a card (the Center uses it for the sending
 application), and a section `icon` sits beside its title. The host owns how they
 look; see the provider reference for the current rendering.
+
+`dismiss` marks an action that opens something outside the panel, such as a
+settings window: the host closes the panel once it has sent the event, so the
+provider then receives `close` and should finish handling that event (start the
+program it opens) before it exits. Older hosts ignore it and leave the panel open.
 
 ## Activation context
 
@@ -240,7 +257,10 @@ updates rather than restarting it.
 
 - New optional fields serialize only when set: `attribution`, section `icon`,
   `slider`, `request_activation_token`, `destructive`, `pressed`, `secondary`,
-  `primary` and `symbol`. Existing
+  `primary` and `symbol`, and the list-row fields `symbol`, `badge`, `current`,
+  `busy` and `input` (with content `busy`). An older host draws a list row as a
+  card and offers no input, so a provider that needs the input targets a host
+  that draws it. Existing
   content produces the same bytes, and readers that do not know a field ignore it
   (v4 types do not deny unknown fields).
 - Older hosts send token-free events, and providers accept an absent token.

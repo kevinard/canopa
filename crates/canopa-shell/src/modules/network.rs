@@ -4,7 +4,7 @@ use crate::theme;
 pub use canopa_services::network::Connectivity as NetworkConnectivity;
 pub use canopa_services::network::NetworkKind;
 
-/// Runtime state for the network module.
+/// Runtime state for the network module: the status reading and the radios.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NetworkState {
     pub connectivity: NetworkConnectivity,
@@ -14,39 +14,218 @@ pub struct NetworkState {
     pub kind: Option<NetworkKind>,
     /// Active VPN connections (NetworkManager only).
     pub vpn: Vec<String>,
-    /// Whether Wi-Fi is switched on, when it can be switched (NetworkManager).
-    pub wireless: Option<bool>,
+    /// The Wi-Fi radio and link, when the machine has a Wi-Fi device.
+    pub wifi: Option<WifiStatus>,
+    /// A wired link is connected.
+    pub wired: bool,
+    /// Airplane mode, from every radio's rfkill blocks.
+    pub airplane: Airplane,
+    /// Why the last Wi-Fi switch was refused, until the next click, a short
+    /// while, or the next reading.
+    pub wifi_refusal: Option<String>,
+    /// Why the last airplane mode switch was refused, the same way.
+    pub airplane_refusal: Option<String>,
 }
 
-/// Events emitted by the network D-Bus subscription.
+pub use canopa_services::network::WifiStatus;
+pub use canopa_services::rfkill::Airplane;
+
+/// Events emitted by the network subscription.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NetworkEvent {
-    StateChanged {
-        connectivity: NetworkConnectivity,
-        label: Option<String>,
-        kind: Option<NetworkKind>,
-        vpn: Vec<String>,
-        wireless: Option<bool>,
-    },
+    StateChanged(NetworkState),
     Unavailable,
 }
 
-fn icon_str(network: &NetworkState) -> &'static str {
-    let connected = matches!(
-        network.connectivity,
-        NetworkConnectivity::Full | NetworkConnectivity::Connected
+/// The bar's network icon: what carries traffic, with its signal, and badges
+/// for a connection without internet (or behind a sign-in page) and for an
+/// active VPN.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct BarIcon {
+    pub glyph: Glyph,
+    /// No internet, or a sign-in page, on a connection that is up.
+    pub alert: bool,
+    pub vpn: bool,
+    /// A Wi-Fi connection attempt is running: the icon pulses.
+    pub connecting: bool,
+}
+
+impl BarIcon {
+    pub(crate) fn of(state: &NetworkState) -> Self {
+        let wifi = state.wifi.as_ref();
+        let link = wifi.and_then(|wifi| wifi.network.as_ref().filter(|_| wifi.enabled));
+        let connecting = wifi.is_some_and(|wifi| wifi.enabled && wifi.connecting);
+        let bars = |link: &WifiLink| canopa_services::network::signal_bars(link.strength);
+        // The primary connection: NetworkManager names it; networkd does not,
+        // and a wired link usually carries traffic over Wi-Fi.
+        let ethernet_primary = match state.kind {
+            Some(kind) => kind == NetworkKind::Wired,
+            None => state.wired,
+        };
+        let glyph = if state.airplane.enabled {
+            Glyph::Airplane
+        } else if connecting {
+            Glyph::Signal(link.map_or(4, bars))
+        } else if ethernet_primary {
+            Glyph::Ethernet
+        } else if let Some(link) = link {
+            Glyph::Signal(bars(link))
+        } else if state.wired {
+            Glyph::Ethernet
+        } else if wifi.is_some_and(|wifi| !wifi.enabled) {
+            Glyph::WifiOff
+        } else if wifi.is_some() {
+            Glyph::Signal(0)
+        } else {
+            // networkd without iwd: a link's kind is unknown.
+            match state.connectivity {
+                NetworkConnectivity::Full | NetworkConnectivity::Connected => Glyph::Ethernet,
+                _ => Glyph::WifiOff,
+            }
+        };
+        let up = link.is_some() || state.wired || state.label.is_some();
+        Self {
+            glyph,
+            alert: up
+                && !connecting
+                && !state.airplane.enabled
+                && matches!(
+                    state.connectivity,
+                    NetworkConnectivity::Portal
+                        | NetworkConnectivity::Limited
+                        | NetworkConnectivity::None
+                ),
+            vpn: !state.vpn.is_empty(),
+            connecting,
+        }
+    }
+
+    /// The icon token `embedded_icon` resolves:
+    /// `canopa:network/<glyph symbol>[+alert][+vpn]`.
+    pub(crate) fn token(self) -> String {
+        let mut token = format!("{NETWORK_TOKEN}{}", self.glyph.symbol());
+        if self.alert {
+            token.push_str("+alert");
+        }
+        if self.vpn {
+            token.push_str("+vpn");
+        }
+        token
+    }
+}
+
+use canopa_services::network::WifiLink;
+
+const NETWORK_TOKEN: &str = "canopa:network/";
+
+/// The SVG of a `canopa:network/…` token: a network glyph with its badges
+/// cut out of it, an alert dot at the bottom and a shield at the top.
+pub(crate) fn icon_source(token: &str) -> Option<&'static [u8]> {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static SOURCES: LazyLock<Mutex<HashMap<String, &'static [u8]>>> =
+        LazyLock::new(Default::default);
+    let rest = token.strip_prefix(NETWORK_TOKEN)?;
+    let mut parts = rest.split('+');
+    let glyph = Glyph::from_symbol(parts.next()?)?;
+    let (mut alert, mut vpn) = (false, false);
+    for badge in parts {
+        match badge {
+            "alert" => alert = true,
+            "vpn" => vpn = true,
+            _ => return None,
+        }
+    }
+    let mut sources = SOURCES.lock().expect("network icon cache lock");
+    if let Some(source) = sources.get(token) {
+        return Some(source);
+    }
+    let svg = glyph.source();
+    let open = svg.find('>')? + 1;
+    let body = &svg[open..svg.rfind("</svg>")?];
+    let mut cuts = String::new();
+    let mut badges = String::new();
+    if alert {
+        cuts.push_str(r#"<circle cx="19.5" cy="19.5" r="4.6" fill="black"/>"#);
+        badges.push_str(r#"<circle cx="19.5" cy="19.5" r="3" fill="white" stroke="none"/>"#);
+    }
+    if vpn {
+        cuts.push_str(r#"<rect x="14" y="0" width="10" height="11" fill="black"/>"#);
+        badges.push_str(
+            r#"<path d="M19.5 1.5l3.5 1.4v2.6c0 2.2-1.5 3.9-3.5 4.5-2-.6-3.5-2.3-3.5-4.5V2.9z" fill="white" stroke="none"/>"#,
+        );
+    }
+    let composed = format!(
+        r#"{}<defs><mask id="badges"><rect width="24" height="24" fill="white"/>{cuts}</mask></defs><g mask="url(#badges)">{body}</g>{badges}</svg>"#,
+        &svg[..open]
     );
-    if connected && network.kind == Some(NetworkKind::Wired) {
-        return "canopa:ethernet";
+    let source: &'static [u8] = composed.into_bytes().leak();
+    sources.insert(token.to_owned(), source);
+    Some(source)
+}
+
+/// What the bar's tooltip and screen readers say: "Wi-Fi, Home, strong
+/// signal", "Ethernet, no internet", "Airplane mode".
+pub(crate) fn description(state: &NetworkState) -> String {
+    let mut parts = Vec::new();
+    let wifi = state.wifi.as_ref();
+    // It leads with what the icon shows: Ethernet when it carries traffic.
+    let ethernet = BarIcon::of(state).glyph == Glyph::Ethernet;
+    if state.airplane.enabled {
+        parts.push(fl!("shell-network-airplane"));
+    } else if ethernet {
+        parts.push(fl!("shell-network-ethernet"));
+        if matches!(
+            state.connectivity,
+            NetworkConnectivity::Full
+                | NetworkConnectivity::Connected
+                | NetworkConnectivity::Unknown
+        ) {
+            parts.push(fl!("shell-network-link-connected"));
+        }
+    } else if let Some(wifi) = wifi.filter(|wifi| wifi.enabled) {
+        parts.push(fl!("shell-network-wifi"));
+        match (&wifi.network, wifi.connecting) {
+            (Some(link), true) => parts.push(fl!(
+                "shell-network-connecting-to",
+                network = link.ssid.clone()
+            )),
+            (None, true) => parts.push(fl!("shell-network-connecting")),
+            (Some(link), false) => {
+                parts.push(link.ssid.clone());
+                parts.push(match canopa_services::network::signal_bars(link.strength) {
+                    4 => fl!("shell-network-signal-strong"),
+                    3 => fl!("shell-network-signal-good"),
+                    2 => fl!("shell-network-signal-fair"),
+                    _ => fl!("shell-network-signal-weak"),
+                });
+            }
+            (None, false) => parts.push(fl!("shell-network-not-connected")),
+        }
+    } else if wifi.is_some() {
+        parts.push(fl!("shell-network-wifi-off"));
     }
-    match &network.connectivity {
-        NetworkConnectivity::Full => "canopa:wifi",
-        NetworkConnectivity::Limited => "canopa:wifi-limited",
-        NetworkConnectivity::None => "canopa:wifi-off",
-        NetworkConnectivity::Unknown => "canopa:wifi-limited",
-        NetworkConnectivity::Connected => "canopa:wifi",
-        NetworkConnectivity::Portal => "canopa:wifi-limited",
+    if parts.is_empty() {
+        parts.push(NetworkModule::default_label(state));
     }
+    let up = wifi.is_some_and(|wifi| wifi.network.is_some()) || state.wired;
+    if up && !state.airplane.enabled {
+        match state.connectivity {
+            NetworkConnectivity::Portal => parts.push(fl!("shell-network-sign-in")),
+            NetworkConnectivity::Limited | NetworkConnectivity::None => {
+                parts.push(fl!("shell-network-no-internet"))
+            }
+            _ => {}
+        }
+    }
+    for vpn in &state.vpn {
+        parts.push(fl!("shell-network-vpn-named", name = vpn.clone()));
+    }
+    parts.join(", ")
+}
+
+fn icon_str(network: &NetworkState) -> String {
+    BarIcon::of(network).token()
 }
 
 fn connectivity_state(connectivity: &NetworkConnectivity) -> &'static str {
@@ -60,14 +239,122 @@ fn connectivity_state(connectivity: &NetworkConnectivity) -> &'static str {
     }
 }
 
-fn icon_color(connectivity: &NetworkConnectivity) -> iced::Color {
-    match connectivity {
-        NetworkConnectivity::Full => theme::palette().text,
-        NetworkConnectivity::Limited => theme::palette().warning,
-        NetworkConnectivity::None => theme::palette().danger,
-        NetworkConnectivity::Unknown => theme::palette().muted,
-        NetworkConnectivity::Connected => theme::palette().text,
-        NetworkConnectivity::Portal => theme::palette().warning,
+/// The icon's tint: a warning while the connection has no internet, and a
+/// gentle pulse while Wi-Fi connects (none under reduced motion).
+fn icon_color(state: &NetworkState) -> iced::Color {
+    let icon = BarIcon::of(state);
+    let color = if icon.alert {
+        theme::palette().warning
+    } else {
+        theme::palette().text
+    };
+    if icon.connecting && !theme::appearance().reduced_motion() {
+        static START: std::sync::LazyLock<std::time::Instant> =
+            std::sync::LazyLock::new(std::time::Instant::now);
+        let phase = (START.elapsed().as_secs_f32() / 1.6 * std::f32::consts::TAU).sin();
+        return color.scale_alpha(0.7 + 0.3 * phase);
+    }
+    color
+}
+
+use canopa_ui::network_glyphs::Glyph;
+
+/// The Quick settings row: Wi-Fi whenever the machine has a Wi-Fi device,
+/// else Ethernet, else the connection in general.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct QuickRow {
+    pub title: String,
+    pub glyph: Glyph,
+    /// "Home · Ethernet", "Off", "Not connected", "Connecting to Home".
+    pub summary: String,
+    pub end: QuickEnd,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuickEnd {
+    /// The Wi-Fi radio's switch, on or off.
+    Switch(bool),
+    /// Opens the panel for a connection that is up.
+    Connected,
+    Navigate,
+}
+
+impl QuickRow {
+    pub(crate) fn of(state: &NetworkState) -> Self {
+        // " · VPN Office" on the Ethernet row while a VPN carries its traffic.
+        let extras = || {
+            let mut extras = String::new();
+            for vpn in &state.vpn {
+                extras.push_str(" · ");
+                extras.push_str(&fl!("shell-network-vpn-named", name = vpn.clone()));
+            }
+            extras
+        };
+        if let Some(wifi) = &state.wifi {
+            let ssid = wifi.network.as_ref().map(|link| link.ssid.clone());
+            // The row describes Wi-Fi alone: off during airplane mode too,
+            // which the Airplane tile and the bar icon already say.
+            let summary = if state.airplane.enabled || !wifi.enabled {
+                fl!("shell-switch-off")
+            } else if wifi.connecting {
+                match ssid {
+                    Some(ssid) => fl!("shell-network-connecting-to", network = ssid),
+                    None => fl!("shell-network-connecting"),
+                }
+            } else {
+                ssid.unwrap_or_else(|| fl!("shell-network-not-connected"))
+            };
+            let glyph = match &wifi.network {
+                _ if !wifi.enabled => Glyph::WifiOff,
+                Some(link) if !wifi.connecting => {
+                    Glyph::Signal(canopa_services::network::signal_bars(link.strength))
+                }
+                _ => Glyph::Signal(0),
+            };
+            return Self {
+                title: fl!("shell-network-wifi"),
+                glyph,
+                summary: state.wifi_refusal.clone().unwrap_or(summary),
+                end: QuickEnd::Switch(wifi.enabled),
+            };
+        }
+        if state.wired {
+            return Self {
+                title: fl!("shell-network-ethernet"),
+                glyph: Glyph::Ethernet,
+                summary: fl!("shell-network-connected") + &extras(),
+                end: QuickEnd::Connected,
+            };
+        }
+        let mut summary = NetworkModule::default_label(state);
+        if !state.vpn.is_empty() {
+            summary = fl!(
+                "shell-network-with-vpn",
+                description = summary,
+                vpn = state.vpn.join(", ")
+            );
+        }
+        let connected = matches!(
+            state.connectivity,
+            NetworkConnectivity::Full
+                | NetworkConnectivity::Connected
+                | NetworkConnectivity::Limited
+                | NetworkConnectivity::Portal
+        );
+        Self {
+            title: NetworkModule::card_title(state),
+            glyph: if state.kind == Some(NetworkKind::Wired) {
+                Glyph::Ethernet
+            } else {
+                Glyph::Signal(0)
+            },
+            summary,
+            end: if connected {
+                QuickEnd::Connected
+            } else {
+                QuickEnd::Navigate
+            },
+        }
     }
 }
 
@@ -137,7 +424,7 @@ impl NetworkModule {
         let icon = self
             .icons
             .icon_for_state(connectivity_state(&network.connectivity))
-            .unwrap_or_else(|| icon_str(network))
+            .map_or_else(|| icon_str(network), str::to_owned)
             .to_string();
         let label = Self::default_label(network);
         let state = connectivity_state(&network.connectivity);
@@ -169,8 +456,7 @@ impl crate::modules::view::IconLabel for NetworkModule {
             crate::modules::ModuleState::Network(s) => self
                 .icons
                 .icon_for_state(connectivity_state(&s.connectivity))
-                .unwrap_or_else(|| icon_str(s))
-                .to_owned(),
+                .map_or_else(|| icon_str(s), str::to_owned),
             _ => String::new(),
         }
     }
@@ -196,7 +482,7 @@ impl crate::modules::view::IconLabel for NetworkModule {
 
     fn color(&self, state: &crate::modules::ModuleState) -> iced::Color {
         match state {
-            crate::modules::ModuleState::Network(s) => icon_color(&s.connectivity),
+            crate::modules::ModuleState::Network(s) => icon_color(s),
             _ => crate::theme::palette().text,
         }
     }
@@ -234,13 +520,7 @@ impl crate::modules::data_source::ModuleDataSourceMapper for NetworkModule {
         };
 
         crate::modules::data_source::ModuleInstanceOutcome::Visible(
-            crate::modules::ModuleState::Network(NetworkState {
-                connectivity: reading.connectivity.clone(),
-                label: reading.label.clone(),
-                kind: reading.kind,
-                vpn: reading.vpn.clone(),
-                wireless: reading.wireless,
-            }),
+            crate::modules::ModuleState::Network(reading.clone()),
         )
     }
 }
@@ -256,47 +536,22 @@ impl crate::modules::render::ModuleRender for NetworkModule {
         _: &crate::config::Style,
         context: crate::modules::render::PanelModuleContext,
     ) -> Option<iced::Element<'_, crate::app::Message>> {
-        let (title, description) = match state {
-            crate::modules::ModuleState::Network(network) => {
-                let mut description = Self::default_label(network);
-                if !network.vpn.is_empty() {
-                    description = fl!(
-                        "shell-network-with-vpn",
-                        description = description,
-                        vpn = network.vpn.join(", ")
-                    );
-                }
-                (Self::card_title(network), description)
-            }
-            _ => (
-                fl!("shell-network-network"),
-                fl!("shell-network-status-unavailable"),
-            ),
-        };
-        let wireless = match state {
-            crate::modules::ModuleState::Network(network) => network.wireless,
-            _ => None,
-        };
-        let (icon, connected) = match state {
-            crate::modules::ModuleState::Network(network) => (
-                super::view::embedded_icon(icon_str(network)),
-                matches!(
-                    network.connectivity,
-                    NetworkConnectivity::Full
-                        | NetworkConnectivity::Connected
-                        | NetworkConnectivity::Limited
-                        | NetworkConnectivity::Portal
-                ),
-            ),
-            _ => (super::view::embedded_icon("canopa:wifi-off"), false),
+        let row = match state {
+            crate::modules::ModuleState::Network(network) => QuickRow::of(network),
+            _ => QuickRow {
+                title: fl!("shell-network-network"),
+                glyph: Glyph::Signal(0),
+                summary: fl!("shell-network-status-unavailable"),
+                end: QuickEnd::Navigate,
+            },
         };
         Some(crate::modules::view::panel_control(
-            icon.unwrap_or(include_bytes!("../../assets/wifi.svg").as_slice()),
-            title,
-            description,
-            match wireless {
-                // Wi-Fi carries its own switch; NetworkManager decides.
-                Some(on) => super::view::PanelControlEnd::NavigateSwitch {
+            crate::theme::network_glyph_source(row.glyph),
+            row.title,
+            row.summary,
+            match row.end {
+                // The Wi-Fi radio's switch, on NetworkManager and iwd alike.
+                QuickEnd::Switch(on) => super::view::PanelControlEnd::NavigateSwitch {
                     on,
                     toggle: Some(Box::new(crate::app::Message::QuickToggles(
                         crate::app::quick_toggles::Event::Toggle(
@@ -304,8 +559,8 @@ impl crate::modules::render::ModuleRender for NetworkModule {
                         ),
                     ))),
                 },
-                None if connected => super::view::PanelControlEnd::NavigateActive,
-                None => super::view::PanelControlEnd::Navigate,
+                QuickEnd::Connected => super::view::PanelControlEnd::NavigateActive,
+                QuickEnd::Navigate => super::view::PanelControlEnd::Navigate,
             },
             context,
         ))
@@ -320,13 +575,14 @@ impl crate::modules::render::ModuleRender for NetworkModule {
             let icon = self
                 .icons
                 .icon_for_state(connectivity_state(&n.connectivity))
-                .unwrap_or_else(|| icon_str(n))
-                .to_string();
-            let label = Self::default_label(n);
+                .map_or_else(|| icon_str(n), str::to_owned);
+            // The tooltip and screen readers describe the connection:
+            // "Wi-Fi, Home, strong signal".
+            let label = description(n);
             let s = connectivity_state(&n.connectivity).to_string();
             vec![
                 ("icon", icon),
-                ("value", label.clone()),
+                ("value", Self::default_label(n)),
                 ("label", label),
                 ("state", s),
             ]
@@ -507,7 +763,8 @@ mod tests {
             ..Default::default()
         });
 
-        assert_eq!(m.icon(&state), "canopa:wifi");
+        // networkd without iwd: an online link of unknown kind.
+        assert_eq!(m.icon(&state), "canopa:network/network-wired-symbolic");
     }
 
     #[test]
@@ -530,7 +787,10 @@ mod tests {
                 &crate::config::Style::default(),
             )
             .unwrap();
-        assert_eq!(rendered[0].0, "canopa:wifi wifi (full)");
+        assert_eq!(
+            rendered[0].0,
+            "canopa:network/network-wired-symbolic wifi (full)"
+        );
     }
 
     #[test]
@@ -579,6 +839,128 @@ mod tests {
 #[cfg(test)]
 mod card_tests {
     use super::*;
+    use canopa_services::network::WifiLink;
+
+    fn wifi(enabled: bool, network: Option<&str>, connecting: bool) -> NetworkState {
+        NetworkState {
+            connectivity: NetworkConnectivity::Full,
+            wifi: Some(WifiStatus {
+                enabled,
+                network: network.map(|ssid| WifiLink {
+                    ssid: ssid.into(),
+                    strength: 80,
+                }),
+                connecting,
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn the_quick_settings_row_means_wifi_whenever_a_wifi_device_exists() {
+        // NetworkManager and iwd report the same reading; Ethernet carrying
+        // traffic does not turn the row into "Wired".
+        let mut home = wifi(true, Some("Home"), false);
+        home.wired = true;
+        home.kind = Some(NetworkKind::Wired);
+        home.vpn = vec!["Office".into()];
+        let row = QuickRow::of(&home);
+        assert_eq!(row.title, "Wi-Fi");
+        assert_eq!(row.summary, "Home", "the row describes Wi-Fi alone");
+        assert_eq!(
+            (row.glyph, row.end),
+            (Glyph::Signal(4), QuickEnd::Switch(true))
+        );
+
+        let summary = |state: &NetworkState| QuickRow::of(state).summary;
+        let mut radio_off = wifi(false, None, false);
+        assert_eq!(summary(&radio_off), "Off");
+        radio_off.airplane = Airplane {
+            enabled: true,
+            radios: true,
+            ..Default::default()
+        };
+        assert_eq!(summary(&radio_off), "Off", "the tile says airplane mode");
+        assert_eq!(summary(&wifi(true, None, false)), "Not connected");
+        assert_eq!(
+            summary(&wifi(true, Some("Home"), true)),
+            "Connecting to Home"
+        );
+        let mut refused = wifi(true, Some("Home"), false);
+        refused.wifi_refusal = Some("Wi-Fi did not switch".into());
+        assert_eq!(summary(&refused), "Wi-Fi did not switch");
+        assert_eq!(
+            QuickRow::of(&wifi(false, None, false)).glyph,
+            Glyph::WifiOff
+        );
+    }
+
+    #[test]
+    fn a_machine_with_only_ethernet_shows_ethernet_without_a_switch() {
+        let row = QuickRow::of(&NetworkState {
+            connectivity: NetworkConnectivity::Full,
+            wired: true,
+            ..Default::default()
+        });
+        assert_eq!(row.title, "Ethernet");
+        assert_eq!((row.glyph, row.end), (Glyph::Ethernet, QuickEnd::Connected));
+    }
+
+    #[test]
+    fn the_bar_icon_shows_level_state_and_badges() {
+        let icon = BarIcon::of(&wifi(true, Some("Home"), false));
+        assert_eq!(
+            icon.token(),
+            "canopa:network/network-wireless-signal-excellent-symbolic"
+        );
+        assert_eq!(
+            description(&wifi(true, Some("Home"), false)),
+            "Wi-Fi, Home, strong signal"
+        );
+
+        let mut portal = wifi(true, Some("Cafe"), false);
+        portal.connectivity = NetworkConnectivity::Portal;
+        portal.vpn = vec!["Office".into()];
+        let icon = BarIcon::of(&portal);
+        assert!(icon.alert && icon.vpn);
+        assert!(icon_source(&icon.token()).is_some());
+        assert_eq!(
+            description(&portal),
+            "Wi-Fi, Cafe, strong signal, sign-in required, VPN Office"
+        );
+
+        assert!(BarIcon::of(&wifi(true, Some("Home"), true)).connecting);
+        assert_eq!(BarIcon::of(&wifi(false, None, false)).glyph, Glyph::WifiOff);
+        let mut airplane = wifi(false, None, false);
+        airplane.airplane = Airplane {
+            enabled: true,
+            radios: true,
+            ..Default::default()
+        };
+        assert_eq!(BarIcon::of(&airplane).glyph, Glyph::Airplane);
+        let mut wired = wifi(true, None, false);
+        wired.wired = true;
+        assert_eq!(BarIcon::of(&wired).glyph, Glyph::Ethernet);
+        // The icon follows the primary connection, Ethernet or Wi-Fi.
+        let mut both = wifi(true, Some("Home"), false);
+        both.wired = true;
+        assert_eq!(BarIcon::of(&both).glyph, Glyph::Ethernet, "networkd: wired");
+        both.kind = Some(NetworkKind::Wireless);
+        assert_eq!(BarIcon::of(&both).glyph, Glyph::Signal(4));
+        both.kind = Some(NetworkKind::Wired);
+        assert_eq!(BarIcon::of(&both).glyph, Glyph::Ethernet);
+        assert_eq!(
+            QuickRow::of(&both).summary,
+            "Home",
+            "Quick settings keeps Wi-Fi"
+        );
+        // The label leads with the carrier its icon shows.
+        assert_eq!(description(&both), "Ethernet, connected");
+        both.kind = Some(NetworkKind::Wireless);
+        assert_eq!(description(&both), "Wi-Fi, Home, strong signal");
+        assert!(icon_source("canopa:network/unknown").is_none());
+    }
 
     #[test]
     fn the_card_names_what_carries_the_connection() {

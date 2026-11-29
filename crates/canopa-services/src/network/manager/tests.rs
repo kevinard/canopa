@@ -335,3 +335,45 @@ async fn the_agent_asks_only_when_network_manager_allows_it_and_keeps_nothing() 
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn devices_carry_their_link_details_and_saved_passwords_can_be_shared() {
+    let bus = TestBus::new();
+    let client = bus.connect().await;
+    let _nm = FakeNetworkManager::serve_demo(&bus).await;
+    let overview = read(&client).await.unwrap();
+    assert_eq!(overview.connectivity, crate::network::Connectivity::Full);
+    let [ethernet, wifi] = &overview.devices[..] else {
+        panic!("two devices expected");
+    };
+    assert_eq!(
+        (
+            ethernet.gateway.as_deref(),
+            &ethernet.dns[..],
+            ethernet.bitrate
+        ),
+        (
+            Some("192.168.1.1"),
+            &["192.168.1.1".to_string()][..],
+            Some(1000)
+        )
+    );
+    assert_eq!(ethernet.hw_address, "52:54:00:12:34:56");
+    assert_eq!(
+        (wifi.addresses[0].as_str(), wifi.bitrate),
+        ("192.168.1.34/24", Some(866))
+    );
+    let home = &overview.access_points[0];
+    assert_eq!(
+        (home.name(), home.active, home.frequency),
+        ("Home".into(), true, 5180)
+    );
+    assert_eq!(
+        wifi_password(&client, HOME_PROFILE)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("home password")
+    );
+    assert_eq!(wifi_password(&client, WIRED).await.unwrap(), None);
+}

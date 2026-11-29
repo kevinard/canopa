@@ -402,8 +402,9 @@ Toolkit-free clients for NetworkManager (with systemd-networkd and iwd), BlueZ,
 audio (PulseAudio protocol, feature `audio`), UPower, power-profiles-daemon,
 logind (capabilities, inhibitors, session actions, brightness), backlights,
 timedated, hostnamed, localed, AccountsService, the portal permission store,
-cups-pk-helper, GeoClue and MPRIS. The Shell, its headless providers and Settings
-share them. Every client has the same shape:
+cups-pk-helper, GeoClue, MPRIS and the kernel's rfkill device (airplane mode).
+The Shell, its headless providers and Settings share them. Every client has the
+same shape:
 
 - a typed snapshot, with a one-shot read where useful;
 - a `watch` stream of `ServiceState<T>`, where `Unavailable` (not installed, not
@@ -414,9 +415,27 @@ share them. Every client has the same shape:
 
 Commands address the owner, device or connection the snapshot came from and
 revalidate before acting. Wording stays with the callers. Fake services for
-tests (private bus, logind, UPower, BlueZ, MPRIS, NetworkManager, iwd, a private
-Pulse server) are behind the `test-support` feature. `canopa-session` keeps its
-own logind client for locking.
+tests (private bus, logind, UPower, BlueZ, MPRIS, NetworkManager, iwd,
+networkd, rfkill, a private Pulse server) are behind the `test-support` feature.
+`canopa-session` keeps its own logind client for locking.
+
+Network status is one model on both stacks: `network::status` reports
+connectivity, the primary connection's kind and label, whether a wired link is
+connected and the Wi-Fi radio and network (`WifiStatus`), from NetworkManager
+alone or from networkd with iwd. On networkd a wired link names the connection,
+otherwise the Wi-Fi network does. `network::set_wifi_enabled` switches the radio
+on either stack. Scans that the daemon refuses because one just ran or is
+running return the networks already seen rather than an error.
+
+Airplane mode reads and writes `/dev/rfkill` (`rfkill::watch`, `rfkill::set`),
+which systemd's `uaccess` rule opens to the active session; a write the device
+refuses is `NotAuthorized`. `CANOPA_RFKILL_DEVICE` names another device or a
+Unix socket speaking its protocol, and a path that does not exist means no
+radios. The `network-fixture` example (`bash scripts/cargo.sh run -p
+canopa-services --features test-support --example network-fixture [iwd]`)
+serves a demo home of either stack on a private bus and a fake rfkill socket,
+and prints the values for `DBUS_SYSTEM_BUS_ADDRESS` and `CANOPA_RFKILL_DEVICE`,
+so screenshot harnesses never touch real networks or radios.
 
 The Niri window-preview client resolves the service's unique bus owner and
 checks PNG dimensions and size. Shell taskbar tooltips and the portal window

@@ -27,6 +27,7 @@ const DEVICE: &str = "net.connman.iwd.Device";
 const STATION: &str = "net.connman.iwd.Station";
 const NETWORK: &str = "net.connman.iwd.Network";
 const KNOWN: &str = "net.connman.iwd.KnownNetwork";
+const DIAGNOSTIC: &str = "net.connman.iwd.StationDiagnostic";
 /// iwd answers `Connect` once the connection is up or has failed.
 const CONNECT: Duration = Duration::from_secs(60);
 
@@ -41,6 +42,34 @@ pub struct Device {
     /// `None` while the device is off or in another mode.
     pub state: Option<String>,
     pub scanning: bool,
+    /// The connected link, when iwd offers `StationDiagnostic`.
+    pub diagnostics: Option<Diagnostics>,
+}
+
+/// A connected station's link, as iwd's `StationDiagnostic` reports it. Each
+/// field is `None` when iwd leaves it out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Diagnostics {
+    /// MHz; see [`super::channel`].
+    pub frequency: Option<u32>,
+    /// dBm.
+    pub rssi: Option<i16>,
+    /// Transmit rate in Mb/s.
+    pub bitrate: Option<u32>,
+}
+
+impl Diagnostics {
+    fn from_properties(properties: &Properties) -> Self {
+        let get = |key| properties.get(key).and_then(|value| value.try_clone().ok());
+        Self {
+            frequency: get("Frequency").and_then(|value| u32::try_from(value).ok()),
+            rssi: get("RSSI").and_then(|value| i16::try_from(value).ok()),
+            // iwd counts in 100 kbit/s.
+            bitrate: get("TxBitrate")
+                .and_then(|value| u32::try_from(value).ok())
+                .map(|rate| rate / 10),
+        }
+    }
 }
 
 /// A network in range of a station.
@@ -207,12 +236,21 @@ pub async fn read(conn: &zbus::Connection) -> Result<Overview, Error> {
     for (path, interfaces) in &objects {
         if let Some(device) = interfaces.get(DEVICE) {
             let station = interfaces.get(STATION);
+            let state = station.map(|station| text(station, "State"));
+            let diagnostics = if interfaces.contains_key(DIAGNOSTIC)
+                && matches!(state.as_deref(), Some("connected" | "roaming"))
+            {
+                diagnostics(conn, SERVICE, path.as_str()).await
+            } else {
+                None
+            };
             overview.devices.push(Device {
                 path: path.to_string(),
                 name: text(device, "Name"),
                 powered: flag(device, "Powered"),
-                state: station.map(|station| text(station, "State")),
+                state,
                 scanning: station.is_some_and(|station| flag(station, "Scanning")),
+                diagnostics,
             });
         }
         if let Some(known) = interfaces.get(KNOWN) {
@@ -265,6 +303,24 @@ pub async fn read(conn: &zbus::Connection) -> Result<Overview, Error> {
     Ok(overview)
 }
 
+/// The connected station's link, from iwd at `destination` (its well-known
+/// name or one owner); `None` when iwd refuses or has none.
+async fn diagnostics(
+    conn: &zbus::Connection,
+    destination: &str,
+    device: &str,
+) -> Option<Diagnostics> {
+    let proxy = zbus::Proxy::new(conn, destination.to_owned(), device, DIAGNOSTIC)
+        .await
+        .ok()?;
+    let properties: Properties =
+        tokio::time::timeout(crate::bus::DEADLINE, proxy.call("GetDiagnostics", &()))
+            .await
+            .ok()?
+            .ok()?;
+    Some(Diagnostics::from_properties(&properties))
+}
+
 /// Observe iwd: a new overview after each burst of its signals.
 pub fn watch(conn: zbus::Connection) -> StateStream<Overview> {
     crate::bus::watch_service(conn, SERVICE, |conn| async move { read(&conn).await })
@@ -314,14 +370,176 @@ pub async fn set_powered(conn: &zbus::Connection, device: &Device, on: bool) -> 
     Ok(())
 }
 
-/// Ask a station to look for networks; the overview reports the results.
+/// Switch every station device of the iwd at `owner` on or off.
+/// [`Error::Unavailable`] when it has none.
+pub(crate) async fn set_radio(conn: &zbus::Connection, owner: &str, on: bool) -> Result<(), Error> {
+    let objects = tokio::time::timeout(
+        crate::bus::DEADLINE,
+        IwdObjectManagerProxy::builder(conn)
+            .destination(owner)?
+            .build()
+            .await?
+            .get_managed_objects(),
+    )
+    .await??;
+    let mut devices: Vec<_> = objects
+        .iter()
+        .filter_map(|(path, interfaces)| Some((path, interfaces.get(DEVICE)?)))
+        // A powered-off device has no station; its mode says what it is.
+        .filter(|(_, device)| matches!(text(device, "Mode").as_str(), "" | "station"))
+        .map(|(path, _)| path)
+        .collect();
+    if devices.is_empty() {
+        return Err(Error::Unavailable);
+    }
+    devices.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    for path in devices {
+        let proxy = zbus::Proxy::new(conn, owner, path.as_str(), DEVICE).await?;
+        tokio::time::timeout(crate::bus::DEADLINE, proxy.set_property("Powered", on))
+            .await?
+            .map_err(zbus::Error::from)?;
+    }
+    Ok(())
+}
+
+/// The Wi-Fi radio and link of the iwd at `owner`, for status: the first
+/// device by path, preferring one whose station is in use, with its interface
+/// name. `None` without a device or when iwd does not answer.
+pub(crate) async fn wifi_status(
+    conn: &zbus::Connection,
+    owner: &str,
+    usable: &[&str],
+) -> Option<(String, super::WifiStatus)> {
+    let objects = tokio::time::timeout(
+        crate::bus::DEADLINE,
+        IwdObjectManagerProxy::builder(conn)
+            .destination(owner)
+            .ok()?
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()
+            .await
+            .ok()?
+            .get_managed_objects(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let state = |interfaces: &HashMap<String, Properties>| {
+        interfaces
+            .get(STATION)
+            .map(|station| text(station, "State"))
+            .unwrap_or_default()
+    };
+    let in_use = |state: &str| matches!(state, "connected" | "roaming" | "connecting");
+    // An associated station whose interface carries traffic (networkd's
+    // `usable` links) first, then any associated one, one joining, then any,
+    // by path: with two adapters, the one in use names the connection.
+    let rank = |interfaces: &HashMap<String, Properties>| match state(interfaces).as_str() {
+        "connected" | "roaming" if usable.contains(&text(&interfaces[DEVICE], "Name").as_str()) => {
+            0
+        }
+        "connected" | "roaming" => 1,
+        "connecting" => 2,
+        _ => 3,
+    };
+    let devices = || {
+        objects
+            .iter()
+            .filter(|(_, interfaces)| interfaces.contains_key(DEVICE))
+    };
+    let (path, interfaces) =
+        devices().min_by_key(|(path, interfaces)| (rank(interfaces), path.as_str()))?;
+    let device = &interfaces[DEVICE];
+    // Wi-Fi is on while any adapter is powered.
+    let radio_on = devices().any(|(_, interfaces)| flag(&interfaces[DEVICE], "Powered"));
+    let powered = flag(device, "Powered");
+    let state = state(interfaces);
+    let connected = interfaces
+        .get(STATION)
+        .and_then(|station| object(station, "ConnectedNetwork"))
+        .filter(|_| powered && in_use(&state));
+    let ssid = connected.as_deref().and_then(|network| {
+        objects
+            .iter()
+            .find(|(path, _)| path.as_str() == network)
+            .and_then(|(_, interfaces)| interfaces.get(NETWORK))
+            .map(|properties| text(properties, "Name"))
+            .filter(|name| !name.is_empty())
+    });
+    let network = match (connected, ssid) {
+        (Some(network), Some(ssid)) => {
+            // The live signal of the link in use, when iwd offers diagnostics;
+            // the ordered list holds the last scan's.
+            // Follow-up calls go to the same owner as the objects above, so a
+            // restarted iwd cannot mix readings.
+            let live = diagnostics(conn, owner, path.as_str())
+                .await
+                .and_then(|link| link.rssi)
+                .map(|rssi| strength(rssi.saturating_mul(100)));
+            let strength = match live {
+                Some(strength) => strength,
+                None => {
+                    let station = async {
+                        IwdStationProxy::builder(conn)
+                            .destination(owner)?
+                            .path(path.as_str())?
+                            .cache_properties(zbus::proxy::CacheProperties::No)
+                            .build()
+                            .await
+                    };
+                    let ordered = match station.await {
+                        Ok(station) => tokio::time::timeout(
+                            crate::bus::DEADLINE,
+                            station.get_ordered_networks(),
+                        )
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_default(),
+                        Err(_) => Vec::new(),
+                    };
+                    ordered
+                        .iter()
+                        .find(|(path, _)| path.as_str() == network)
+                        .map_or(0, |(_, signal)| strength(*signal))
+                }
+            };
+            Some(super::WifiLink { ssid, strength })
+        }
+        _ => None,
+    };
+    Some((
+        text(device, "Name"),
+        super::WifiStatus {
+            enabled: radio_on,
+            hardware_blocked: false,
+            network,
+            connecting: powered && state == "connecting",
+            // iwd joins networks; reachability is networkd's, for all links.
+            connectivity: None,
+        },
+    ))
+}
+
+/// iwd's refusals while a scan or another operation runs.
+pub(crate) fn busy(error: &zbus::Error) -> bool {
+    matches!(error, zbus::Error::MethodError(name, ..)
+        if matches!(name.as_str(), "net.connman.iwd.Busy" | "net.connman.iwd.InProgress"))
+}
+
+/// Ask a station to look for networks; the overview reports the results. A
+/// scan already running is not an error.
 pub async fn scan(conn: &zbus::Connection, device: &Device) -> Result<(), Error> {
     current(conn, &device.path, DEVICE, &device.name, None).await?;
-    Ok(tokio::time::timeout(
+    match tokio::time::timeout(
         crate::bus::DEADLINE,
         station(conn, &device.path).await?.scan(),
     )
-    .await??)
+    .await?
+    {
+        Err(error) if !busy(&error) => Err(error.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Leave `network`, when its station is connected to it.

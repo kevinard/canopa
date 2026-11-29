@@ -58,7 +58,10 @@ the trailing edge (pick lists and fields share one width); switches for on/off
 values; segmented controls; secondary, primary and destructive buttons; tinted
 status notices and centred empty states; footnotes under a card; and collapsible
 "advanced" rows. The sidebar draws one outline glyph per page id, from the same
-module. The content column is centred and at most 720 logical pixels wide.
+module. The focus ring is drawn only for focus that came from the keyboard or the
+page, never after a pointer click. After keyboard use, a change of page or subpage moves the focus
+to the new context's default control (the way back, or the control that opened it)
+even when the focused control is gone. The content column is centred and at most 720 logical pixels wide.
 
 File-backed pages show the save bar only while their draft differs from the
 version last read or saved (`FileDraft::dirty`, which compares the draft with that
@@ -160,11 +163,26 @@ interface org.canopa.Settings
   Activate()                        raise the window
   OpenPage(s page, a{sv} options)   open a page id, then raise
     "display-profile" s             Displays only: select a saved profile
+    "network" s                     Network only: a Wi-Fi network by name
+    "security" s                    with "network": "open", "personal" or
+                                    "enterprise"; matched with the name when
+                                    given
+    "view" s                        with "network": "details" (its details
+                                    subpage, the default) or "join" (the list
+                                    with its join form open), which need a
+                                    non-empty "network"; or "hidden" (the
+                                    hidden-network form), which takes none:
+                                    the command line's rule
+                                    (`instance::check_network_view`)
   readonly property as Pages        visible page ids, in sidebar order
 ```
 
 An unknown page or a wrongly typed option returns `InvalidArgs`; unknown options are
-ignored. Later launches send `OpenPage` (or `Activate`) and exit. The window raises
+ignored, and so is an unknown `view`. Launches hold names to the same rule
+(`instance::valid_name`, `Request::sanitized`) before forwarding, so a refused forward
+never opens a second window. A network that is neither in range nor saved
+is waited for until a scan finishes without it or five seconds pass
+(`network::model::route_step`), then the list shows. The command line has the same options (`--network`, `--security`, `--view`). Later launches send `OpenPage` (or `Activate`) and exit. The window raises
 itself with Niri's `FocusWindow` on its own window, falling back to toolkit focus
 requests. A request during a save or display trial only raises the window. Without a
 session bus, or if the running window does not answer within 10 seconds, a launch opens
@@ -345,10 +363,29 @@ The Settings Network page, like the Shell's Wi-Fi provider, follows
 (`manager`, `secret_agent`); otherwise iwd supplies Wi-Fi and saved networks
 (`network::iwd`) and networkd the wired links (`network::networkd`, from its
 `Describe` reply, whose DNS servers are those networkd hands to resolved). The page
-switches when these daemons come or go. On iwd, wired settings stay read-only, the
-sections iwd and networkd do not cover (VPN, hotspot, per-connection IP and proxy)
-say they need NetworkManager, and enterprise Wi-Fi needs an iwd provisioning file;
-writing those files from Settings would need a privileged helper.
+switches when these daemons come or go. Status (`network::status`) follows the
+same split: on networkd it takes the Wi-Fi radio and network from iwd. On iwd, wired
+settings stay read-only, the sections iwd and networkd do not cover (VPN, hotspot,
+per-connection IP and proxy) are left out with one line saying they need
+NetworkManager, and enterprise Wi-Fi needs an iwd provisioning file; writing those
+files from Settings would need a privileged helper. Airplane mode is the kernel's
+rfkill device on either stack (`canopa_services::rfkill`).
+
+`crate::network::model` reads either stack's state into what the page lists (Wi-Fi
+rows in order with what a click does, each identified by its SSID bytes and security
+(`WifiId`) through every action and lookup, saved networks, wired links, the primary
+connection (NetworkManager's `PrimaryConnection`, `manager::Overview::primary`), a network's facts, where a deep link leads), so the view and its tests do
+not depend on which daemons run. NetworkManager accepts a new Wi-Fi profile before it
+knows whether its password works and asks the agent again when it does not; while
+that network's join form is open (the question's profile UUID names the network,
+whatever the profile is called), the form shows "Wrong password" and answers the
+question in place, and it closes once the network is in use. Every answer and cancel
+carries the id of the question it was typed for; the service refuses it when another
+question replaced that one. Sharing reads a saved NetworkManager profile's
+password with `GetSecrets` only when asked (polkit may ask first) and draws the
+`WIFI:` QR code (`network::wifi_qr_payload`) with the `qrcode` crate as a crisp SVG on
+a white square; iwd's passphrases are readable by root only, so iwd networks are not
+shared.
 
 ## Known limitations
 

@@ -13,8 +13,11 @@ use iced::{Element, Length, Theme};
 use super::{Message, messages::ExternalPanelEvent};
 
 mod action_widget;
+mod list_row;
+pub(super) use list_row::input_widget_id;
 mod reading;
 mod slider_widget;
+mod steady;
 
 #[cfg(test)]
 mod tests;
@@ -40,7 +43,23 @@ pub(super) fn render_with_back<'a>(
     at_end: bool,
     content_width: f32,
 ) -> Element<'a, Message> {
-    let height = if adaptive {
+    // A list row that is open (a password, actions) holds the panel's height:
+    // the row grows into the list, which scrolls, and nothing above it moves.
+    let open_row = snapshot
+        .content
+        .sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .find(|item| item.symbol.is_some() && list_row::is_open(item));
+    // A row joining (its status line appears) holds it too.
+    let busy_row = snapshot
+        .content
+        .sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .any(|item| item.symbol.is_some() && item.busy);
+    let hold = adaptive && (open_row.is_some() || busy_row);
+    let height = if adaptive && !hold {
         Length::Shrink
     } else {
         Length::Fill
@@ -49,7 +68,21 @@ pub(super) fn render_with_back<'a>(
     let card_ui = crate::theme::ui(canopa_theme::UiKind::Card);
     let card_overrides =
         crate::theme::appearance().customization.ui[canopa_theme::UiKind::Card as usize];
-    let mut panel = column![].spacing(if ui.custom_gap { ui.gap.px() } else { 16.0 });
+    // A panel of list rows (Wi-Fi networks) is dense: sections sit close and
+    // the footer actions read as links.
+    let list = snapshot
+        .content
+        .sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .any(|item| item.symbol.is_some());
+    let mut panel = column![].spacing(if ui.custom_gap {
+        ui.gap.px()
+    } else if list {
+        6.0
+    } else {
+        16.0
+    });
     let mut focused_slider = None;
     if let Some(error) = &snapshot.content.error {
         panel = panel.push(semantic(
@@ -79,6 +112,41 @@ pub(super) fn render_with_back<'a>(
     let footer = (!primary.is_empty()).then(|| {
         let (destructive, everyday): (Vec<&PanelAction>, Vec<&PanelAction>) =
             primary.into_iter().partition(|action| action.destructive);
+        if list {
+            // The first link leads ("Other network…"); the rest trail it.
+            let (leading, trailing) = everyday.split_at(everyday.len().min(1));
+            let links = |actions: &[&PanelAction]| {
+                row(actions
+                    .iter()
+                    .chain(&destructive)
+                    .map(|action| list_row::footer_link(snapshot, provider, action)))
+                .spacing(4)
+            };
+            return column![
+                // The same line as under the row in use, inset to the rows'
+                // content edges (the list keeps a gutter on the right).
+                container(list_row::divider()).padding(iced::Padding {
+                    left: list_row::ROW_PADDING,
+                    right: list_row::ROW_PADDING + LIST_GUTTER,
+                    ..Default::default()
+                }),
+                row![
+                    row(leading
+                        .iter()
+                        .map(|action| list_row::footer_link(snapshot, provider, action))),
+                    iced::widget::Space::new().width(Length::Fill),
+                    links(trailing),
+                ]
+                // The links' own padding is the rows' inset; past the gutter,
+                // the last one ends where the divider does.
+                .padding(iced::Padding {
+                    right: LIST_GUTTER,
+                    ..Default::default()
+                })
+                .align_y(iced::Alignment::Center),
+            ]
+            .spacing(4);
+        }
         // A bar of its own below a hairline, like the launcher's command bar.
         column![
             iced::widget::rule::horizontal(1).style(|theme| iced::widget::rule::Style {
@@ -98,18 +166,41 @@ pub(super) fn render_with_back<'a>(
         ]
         .spacing(10)
     });
-    for section in &snapshot.content.sections {
+    // Trailing glyphs line up down the whole list, across its sections.
+    let columns = list_row::Columns::of(
+        snapshot
+            .content
+            .sections
+            .iter()
+            .flat_map(|section| &section.items),
+    );
+    // The connected network stays in view above the scrolling list, with
+    // the line that sets it apart: leading sections of `current` rows.
+    let pinned = if list { pinned_sections(snapshot) } else { 0 };
+    let mut pinned_rows = column![];
+    let mut rows_above = false;
+    for (index, section) in snapshot.content.sections.iter().enumerate() {
+        let is_pinned = index < pinned;
         let identifies_each_item = !section.items.is_empty()
             && section.items.iter().all(|item| {
                 item.attribution
                     .as_ref()
                     .is_some_and(|source| source.label == section.title)
             });
-        let mut group = column![].spacing(10);
+        let rows = section.items.iter().any(|item| item.symbol.is_some());
+        let mut group = column![].spacing(if rows { 0 } else { 10 });
+        // Lists of rows part with a quiet hairline, such as after the
+        // network in use.
+        if rows && !is_pinned && std::mem::replace(&mut rows_above, true) {
+            group =
+                group.push(container(list_row::divider()).padding([3.0, list_row::ROW_PADDING]));
+        }
         if !section.title.is_empty() && (!identifies_each_item || !section.controls.is_empty()) {
             let label = crate::theme::strong_text(section.title.clone())
                 .size(crate::theme::label_size())
                 .style(canopa_ui::muted);
+            // Over rows, the heading lines up with their glyphs.
+            let label = container(label).padding(if rows { [4, 8] } else { [0, 0] });
             group = group.push(if let Some(icon) = &section.icon {
                 Element::from(
                     row![source_icon(snapshot, Some(icon), &section.title, 24), label]
@@ -130,6 +221,7 @@ pub(super) fn render_with_back<'a>(
                     secondary: false,
                     primary: false,
                     symbol: None,
+                    dismiss: false,
                     key: control.key.clone(),
                     label: format!(
                         "{}{}",
@@ -163,6 +255,10 @@ pub(super) fn render_with_back<'a>(
             ));
         }
         for item in &section.items {
+            if item.symbol.is_some() {
+                group = group.push(list_row::render(snapshot, provider, item, columns));
+                continue;
+            }
             let title_size = (crate::theme::body_size() + crate::theme::title_size()) / 2.0;
             // An attributed item names its source and moment on one line:
             // "Messages · 5 minutes ago". Further details stay below the body.
@@ -490,15 +586,16 @@ pub(super) fn render_with_back<'a>(
             if let Some(slider) = &item.slider {
                 let id = snapshot.slider_id(&item.id, slider);
                 if snapshot.focused_action_id() == Some(id.as_str()) {
-                    focused_slider = Some((
-                        serde_json::to_string(&(provider, &item.id, &slider.key))
+                    focused_slider = Some(reading::Reveal {
+                        identity: serde_json::to_string(&(provider, &item.id, &slider.key))
                             .expect("control identity is serializable"),
-                        super::canopa_accessibility_bounds::widget_id(&semantic_key(
+                        target: super::canopa_accessibility_bounds::widget_id(&semantic_key(
                             snapshot,
                             provider,
                             &SemanticNode::Action(id.clone()),
                         )),
-                    ));
+                        rows: Vec::new(),
+                    });
                 }
                 card = card.push(semantic(
                     snapshot,
@@ -613,12 +710,26 @@ pub(super) fn render_with_back<'a>(
                 .padding(canopa_ui::padding(card_ui.margin)),
             );
         }
-        panel = panel.push(semantic(
+        let group = semantic(
             snapshot,
             provider,
             &SemanticNode::Section(section.id.clone()),
             group,
-        ));
+        );
+        if is_pinned {
+            pinned_rows = pinned_rows.push(group);
+        } else {
+            panel = panel.push(group);
+        }
+    }
+    if pinned > 0 {
+        // The pinned area already leaves the list's gutter on the right.
+        pinned_rows = pinned_rows.push(container(list_row::divider()).padding(iced::Padding {
+            top: 3.0,
+            right: list_row::ROW_PADDING,
+            left: list_row::ROW_PADDING,
+            bottom: 0.0,
+        }));
     }
     let title = crate::surface::panel::panel_header_with_controls(
         snapshot.content.title.clone(),
@@ -631,25 +742,44 @@ pub(super) fn render_with_back<'a>(
     let mut header = column![title].spacing(6);
     if let (Some(id), Some(label)) = (snapshot.focused_action_id(), snapshot.focused_label())
         && snapshot.slider(id).is_none()
+        && !list
     {
         header = header.push(action_widget::preview(id, label, provider));
     }
-    let mut body = column![
-        header,
-        // The list takes the height the footer leaves.
-        container(
-            crate::theme::panel_scroll(panel.width(Length::Fill))
-                .id(reading_id.clone())
-                .spacing(6)
-                .height(height)
-        )
-        .height(if adaptive {
-            Length::Shrink
-        } else {
-            Length::Fill
+    if list || snapshot.content.busy {
+        // Quiet progress for a background refresh; the space stays reserved
+        // so the list does not move when it ends.
+        header = header.push(list_row::progress_line(snapshot.content.busy));
+    }
+    let pinned_rows = (pinned > 0).then(|| {
+        container(pinned_rows).padding(iced::Padding {
+            right: LIST_GUTTER,
+            ..Default::default()
         })
-    ]
-    .spacing(10);
+    });
+    let mut body = column![header]
+        .push(pinned_rows)
+        .push(
+            // The list takes the height the footer leaves.
+            container(
+                // A list keeps a gutter for a floating scrollbar, so its trailing
+                // columns never move when it starts scrolling.
+                if list {
+                    crate::theme::panel_scroll(container(panel.width(Length::Fill)).padding(
+                        iced::Padding {
+                            right: LIST_GUTTER,
+                            ..Default::default()
+                        },
+                    ))
+                } else {
+                    crate::theme::panel_scroll(panel.width(Length::Fill)).spacing(6)
+                }
+                .id(reading_id.clone())
+                .height(height),
+            )
+            .height(height),
+        )
+        .spacing(10);
     if let Some(footer) = footer {
         body = body.push(footer);
     }
@@ -681,7 +811,7 @@ pub(super) fn render_with_back<'a>(
             })
             .into(),
         reading_id,
-        focused_slider,
+        focused_slider.or_else(|| list_reveal(snapshot, provider, open_row, pinned)),
     );
     // The same glass as every other panel: blurred behind its exact shape.
     let radius = if drawer && !ui.custom_radius {
@@ -692,9 +822,98 @@ pub(super) fn render_with_back<'a>(
     let frame = container(crate::theme::glass_region(frame, radius))
         .padding(canopa_ui::padding(ui.margin))
         .width(Length::Fill)
-        .height(height)
-        .into();
+        .height(height);
+    let frame = if adaptive {
+        steady::steady(frame, hold)
+    } else {
+        frame.into()
+    };
     super::view::panel_surface(frame, adaptive, at_end)
+}
+
+/// The room a list leaves for its scrollbar.
+const LIST_GUTTER: f32 = 14.0;
+
+/// What a list keeps in view: the open row whole when focus is in it (or
+/// nowhere), else the focused control; scrolling stops at row tops.
+/// How many leading sections hold only the row in use (`current`), which a
+/// list keeps above its scrolling part.
+fn pinned_sections(snapshot: &CanopaSnapshot) -> usize {
+    snapshot
+        .content
+        .sections
+        .iter()
+        .take_while(|section| {
+            !section.items.is_empty()
+                && section
+                    .items
+                    .iter()
+                    .all(|item| item.symbol.is_some() && item.current)
+        })
+        .count()
+}
+
+fn list_reveal(
+    snapshot: &CanopaSnapshot,
+    provider: &str,
+    open_row: Option<&canopa_panel_protocol::PanelItem>,
+    pinned: usize,
+) -> Option<reading::Reveal> {
+    // Pinned rows never scroll: neither a target nor a stop.
+    let pinned_ids: Vec<&str> = snapshot.content.sections[..pinned]
+        .iter()
+        .flat_map(|section| &section.items)
+        .map(|item| item.id.as_str())
+        .collect();
+    let open_row = open_row.filter(|row| !pinned_ids.contains(&row.id.as_str()));
+    let widget = |node: SemanticNode| {
+        super::canopa_accessibility_bounds::widget_id(&semantic_key(snapshot, provider, &node))
+    };
+    let focused_item = snapshot.focused_item();
+    if focused_item
+        .as_deref()
+        .is_some_and(|item| pinned_ids.contains(&item))
+    {
+        return None;
+    }
+    let (identity, target) = match (open_row, snapshot.focused_action_id()) {
+        (Some(row), focus)
+            if focus.is_none() || focused_item.as_deref() == Some(row.id.as_str()) =>
+        {
+            (
+                // Again when the row changes, such as an error under its field.
+                serde_json::to_string(&(
+                    "row",
+                    &row.id,
+                    row.input.as_ref().map(|input| &input.error),
+                    row.actions.len(),
+                ))
+                .expect("strings serialize"),
+                widget(SemanticNode::Item(row.id.clone())),
+            )
+        }
+        (_, Some(focus)) => (
+            focus.to_owned(),
+            match snapshot.focused_input() {
+                Some((item, key)) => widget(SemanticNode::Input(item, key)),
+                None => widget(SemanticNode::Action(focus.to_owned())),
+            },
+        ),
+        (_, None) => return None,
+    };
+    let rows = snapshot
+        .content
+        .sections
+        .iter()
+        .flat_map(|section| &section.items)
+        .filter(|item| item.symbol.is_some() && !pinned_ids.contains(&item.id.as_str()))
+        .map(|item| widget(SemanticNode::Item(item.id.clone())))
+        .collect();
+    Some(reading::Reveal {
+        identity,
+        target,
+        rows,
+    })
 }
 
 fn source_icon<'a>(
@@ -746,6 +965,14 @@ fn header_control<'a>(
     provider: &str,
     action: &PanelAction,
 ) -> Element<'a, Message> {
+    // A switch named like the panel ("Wi-Fi") switches its subject: the
+    // title already names it, so it is a bare switch.
+    if let Some(on) = action.pressed
+        && action.symbol.is_none()
+        && action.label == snapshot.content.title
+    {
+        return list_row::header_switch(snapshot, provider, action, on);
+    }
     let Some(glyph) = action
         .symbol
         .as_deref()

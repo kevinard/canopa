@@ -53,12 +53,16 @@ impl ProviderResponse {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PanelContent {
     pub title: String,
     pub sections: Vec<PanelSection>,
     pub actions: Vec<PanelAction>,
     pub error: Option<String>,
+    /// The provider is refreshing in the background (a Wi-Fi scan): hosts may
+    /// show quiet progress while the content stays usable. Older hosts ignore it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub busy: bool,
 }
 
 impl PanelContent {
@@ -131,6 +135,36 @@ impl PanelContent {
                     }
                     count = count.saturating_add(1);
                 }
+                if !item.symbol.as_deref().is_none_or(valid_symbol)
+                    || !item.badge.as_deref().is_none_or(valid_symbol)
+                {
+                    return Err(InvalidPanelContent);
+                }
+                if let Some(input) = &item.input {
+                    input.validate()?;
+                    // The field submits with its own key; a button with that key and
+                    // no value submits it too. Escape invokes `cancel`, an item action.
+                    let cancel_published = input.cancel.as_ref().is_none_or(|cancel| {
+                        *cancel != input.key
+                            && item
+                                .actions
+                                .iter()
+                                .any(|action| action.key == *cancel && action.value.is_none())
+                    });
+                    if !cancel_published
+                        || item
+                            .slider
+                            .as_ref()
+                            .is_some_and(|slider| slider.key == input.key)
+                        || item
+                            .actions
+                            .iter()
+                            .any(|action| action.key == input.key && action.value.is_some())
+                    {
+                        return Err(InvalidPanelContent);
+                    }
+                    count = count.saturating_add(1);
+                }
             }
         }
         if count > MAX_INTERACTIVE_ELEMENTS || item_ids.len() > 4096 || section_ids.len() > 1024 {
@@ -145,6 +179,7 @@ impl PanelContent {
             sections: Vec::new(),
             actions: Vec::new(),
             error: None,
+            busy: false,
         }
     }
 
@@ -154,6 +189,7 @@ impl PanelContent {
             sections: Vec::new(),
             actions: Vec::new(),
             error: Some(message.into()),
+            busy: false,
         }
     }
 }
@@ -169,7 +205,15 @@ pub struct PanelSection {
     pub controls: Vec<PanelControl>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+/// One card, or one list row when it has a [`symbol`](Self::symbol).
+///
+/// A list row is drawn compactly: the leading symbol (or progress while
+/// [`busy`](Self::busy)), the title with the body as a second line, the
+/// trailing [`badge`](Self::badge), then actions that name a `symbol` as icon
+/// buttons. Activating the row invokes its `primary` action. Its other actions,
+/// and an [`input`](Self::input), sit below it, so a provider expands a row
+/// by publishing them. Older hosts ignore these fields and draw a card.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PanelItem {
     pub id: String,
     pub title: String,
@@ -184,6 +228,79 @@ pub struct PanelItem {
     /// Optional bounded numeric control. Its values use the item's opaque action key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slider: Option<PanelSlider>,
+    /// A symbolic icon name that leads the item and makes it a list row
+    /// (`network-wireless-signal-good-symbolic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// A symbolic icon name at the row's trailing edge, such as a lock for a
+    /// secured network. The title and body stay its accessible description.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    /// The item in use (the connected network): hosts may emphasize it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub current: bool,
+    /// An operation on the item is in progress: hosts may show progress in
+    /// place of the symbol.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub busy: bool,
+    /// A text field under the item, such as a network's password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<PanelInput>,
+}
+
+/// The longest value a [`PanelInput`] may submit, in bytes.
+pub const MAX_INPUT_BYTES: u16 = 1024;
+
+/// A one-line text field inside an item. The host keeps what is typed and
+/// sends it only on submission, as `Invoke { target: item, action_key: key,
+/// value: text }`: Enter in the field, or an item action with the same `key`
+/// and no `value`. Providers treat a `secret` value as a credential.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PanelInput {
+    pub key: String,
+    /// The placeholder and accessible name, such as "Password for Home".
+    pub label: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub secret: bool,
+    /// Why the last submission failed; hosts show it with the field and keep focus there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The longest accepted value in bytes, at most [`MAX_INPUT_BYTES`].
+    pub max_bytes: u16,
+    /// The shortest value worth submitting, in bytes: hosts disable the
+    /// submission (Enter and the submit action) until the text is this long.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub min_bytes: u16,
+    /// Why submission is disabled, shown with the field while its text is
+    /// not empty and shorter than `min_bytes` ("Password too short").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub too_short: Option<String>,
+    /// The key of an item action (without a value) that Escape in the field invokes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel: Option<String>,
+}
+
+impl PanelInput {
+    pub fn validate(&self) -> Result<(), InvalidPanelContent> {
+        if self.key.is_empty()
+            || self.label.trim().is_empty()
+            || !(1..=MAX_INPUT_BYTES).contains(&self.max_bytes)
+            || self.min_bytes > self.max_bytes
+            || self
+                .too_short
+                .as_ref()
+                .is_some_and(|text| text.trim().is_empty())
+        {
+            return Err(InvalidPanelContent);
+        }
+        Ok(())
+    }
+
+    /// Whether `value` is a submission this field can send.
+    pub fn accepts(&self, value: &str) -> bool {
+        (usize::from(self.min_bytes)..=usize::from(self.max_bytes)).contains(&value.len())
+            && !value.contains('\0')
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -408,10 +525,19 @@ pub struct PanelAction {
     /// tooltip and accessible name. Older hosts ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
+    /// The action opens something outside the panel, such as a settings
+    /// window: hosts close the panel once they have sent it, and the provider
+    /// finishes handling it before it exits. Older hosts ignore it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dismiss: bool,
 }
 
 fn is_false(value: &bool) -> bool {
     !value
+}
+
+fn is_zero(value: &u16) -> bool {
+    *value == 0
 }
 
 impl PanelAction {
@@ -426,6 +552,7 @@ impl PanelAction {
             secondary: false,
             primary: false,
             symbol: None,
+            dismiss: false,
         }
     }
 
@@ -454,6 +581,12 @@ impl PanelAction {
         self
     }
 
+    /// Close the panel once the host sends this action ([`Self::dismiss`]).
+    pub fn dismisses(mut self) -> Self {
+        self.dismiss = true;
+        self
+    }
+
     pub fn with_activation_token(mut self) -> Self {
         self.request_activation_token = true;
         self
@@ -465,22 +598,24 @@ fn validate_actions<'a>(
 ) -> Result<(), InvalidPanelContent> {
     let mut keys = std::collections::HashSet::new();
     for action in actions {
-        let valid_symbol = action.symbol.as_ref().is_none_or(|name| {
-            !name.is_empty()
-                && name.len() <= 255
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-        });
         if action.key.is_empty()
             || action.label.is_empty()
-            || !valid_symbol
+            || !action.symbol.as_deref().is_none_or(valid_symbol)
             || !keys.insert((&action.key, &action.value))
         {
             return Err(InvalidPanelContent);
         }
     }
     Ok(())
+}
+
+/// A symbolic icon name: letters, digits, `-`, `_` and `.`, never a path.
+fn valid_symbol(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -544,6 +679,7 @@ mod tests {
             secondary: false,
             primary: false,
             symbol: None,
+            dismiss: false,
         });
         assert!(
             content.validate().is_err(),
@@ -604,6 +740,7 @@ mod tests {
             rich_body: None,
             metadata: Vec::new(),
             actions: Vec::new(),
+            ..Default::default()
         };
 
         let encoded = serde_json::to_string(&item).unwrap();
@@ -641,6 +778,7 @@ mod tests {
             }),
             metadata: Vec::new(),
             actions: Vec::new(),
+            ..Default::default()
         };
 
         let encoded = serde_json::to_string(&item).unwrap();
@@ -651,5 +789,18 @@ mod tests {
         assert!(encoded.contains("\"kind\":\"image\""));
         assert!(encoded.contains("\"path\":\"/tmp/chart.png\""));
         assert!(!encoded.contains("<img"));
+    }
+
+    #[test]
+    fn dismiss_is_sent_only_when_set() {
+        let plain = serde_json::to_value(PanelAction::new("a", "A")).unwrap();
+        assert!(plain.get("dismiss").is_none());
+        let dismissing = PanelAction::new("a", "A").dismisses();
+        let value = serde_json::to_value(&dismissing).unwrap();
+        assert_eq!(value["dismiss"], true);
+        assert_eq!(
+            serde_json::from_value::<PanelAction>(value).unwrap(),
+            dismissing
+        );
     }
 }

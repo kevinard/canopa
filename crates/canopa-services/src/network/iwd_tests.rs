@@ -17,6 +17,14 @@ async fn the_overview_has_devices_networks_in_range_and_saved_networks() {
     assert_eq!(overview.devices.len(), 1);
     assert_eq!(overview.devices[0].name, "wlan0");
     assert_eq!(overview.devices[0].state.as_deref(), Some("connected"));
+    assert_eq!(
+        overview.devices[0].diagnostics,
+        Some(Diagnostics {
+            frequency: Some(5180),
+            rssi: Some(-50),
+            bitrate: Some(866),
+        })
+    );
     let names: Vec<_> = overview.networks.iter().map(|n| n.name.as_str()).collect();
     assert_eq!(names, ["Home", "Cafe", "Neighbour", "eduroam"]);
     let home = network(&overview, "Home");

@@ -76,11 +76,38 @@ pub fn icon<'a, Message: 'a>(
     color: iced::Color,
 ) -> iced::Element<'a, Message> {
     use iced::widget::svg;
+    // The tint replaces the glyph's colors but not its alpha: a translucent
+    // color (a disabled action) is drawn through the opacity.
     svg(svg::Handle::from_memory(bytes))
         .width(size)
         .height(size)
-        .style(move |_, _| svg::Style { color: Some(color) })
+        .opacity(color.a)
+        .style(move |_, _| svg::Style {
+            color: Some(iced::Color { a: 1.0, ..color }),
+        })
         .into()
+}
+
+/// A network glyph from `canopa_ui::network_glyphs`, tinted like [`icon`].
+pub fn network_glyph<'a, Message: 'a>(
+    glyph: canopa_ui::network_glyphs::Glyph,
+    size: f32,
+    color: iced::Color,
+) -> iced::Element<'a, Message> {
+    icon(network_glyph_source(glyph), size, color)
+}
+
+/// A network glyph's SVG, rendered once for the process.
+pub fn network_glyph_source(glyph: canopa_ui::network_glyphs::Glyph) -> &'static [u8] {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static SOURCES: LazyLock<Mutex<HashMap<canopa_ui::network_glyphs::Glyph, &'static [u8]>>> =
+        LazyLock::new(Default::default);
+    SOURCES
+        .lock()
+        .expect("glyph cache lock")
+        .entry(glyph)
+        .or_insert_with(|| glyph.source().into_bytes().leak())
 }
 
 pub fn divider<'a, Message: 'a>() -> iced::Element<'a, Message> {

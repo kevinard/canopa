@@ -1,6 +1,7 @@
 //! Quick settings radios: Wi-Fi and Bluetooth switches beside the rows that
-//! open their providers. NetworkManager and BlueZ own the state and policy;
-//! the Shell asks them to change it and shows what they report.
+//! open their providers, and airplane mode. NetworkManager or iwd, BlueZ and
+//! rfkill own the state and policy; the Shell asks them to change it and shows
+//! what they report, or why they refused.
 use canopa_services::{ServiceState, backlight, bluetooth};
 use iced::Task;
 
@@ -22,7 +23,23 @@ pub enum Event {
     Backlight(Box<ServiceState<backlight::Backlight>>),
     /// The Quick settings brightness slider, in perceptual percent.
     SetBrightness(u8),
+    /// A control's switch was refused, and why.
+    Refused(Control, String),
+    /// A refusal has been shown long enough (when it still says this).
+    RefusalSeen(Control, String),
+    /// Switch airplane mode: soft-block, or unblock, every radio.
+    ToggleAirplane,
 }
+
+/// A Quick settings control that can be refused and say why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    Wifi,
+    Airplane,
+}
+
+/// How long a refusal stays beside its switch.
+const REFUSAL_SHOWN: std::time::Duration = std::time::Duration::from_secs(6);
 
 fn set_brightness(percent: u8) -> Message {
     Message::QuickToggles(Event::SetBrightness(percent))
@@ -116,8 +133,44 @@ impl App {
         self.modules.set_provider_status("power", status);
     }
 
+    /// Whether a network icon pulses while Wi-Fi connects, so the bar redraws.
+    pub(super) fn network_icon_pulses(&self) -> bool {
+        !crate::theme::appearance().reduced_motion()
+            && self
+                .modules
+                .states_of_kind(crate::modules::ModuleKind::Network)
+                .any(|state| {
+                    matches!(state, crate::modules::ModuleState::Network(network)
+                        if crate::modules::network::BarIcon::of(network).connecting)
+                })
+    }
+
+    /// Show (or clear) why a control did not switch; see
+    /// `ModuleDataSourceRuntime::network_refusal`.
+    fn show_refusal(
+        &mut self,
+        control: Control,
+        refusal: Option<String>,
+        only: Option<&str>,
+    ) -> Task<Message> {
+        match self.data_sources.network_refusal(control, refusal, only) {
+            Some(transition) => self.apply_module_data_source_transition(transition),
+            None => Task::none(),
+        }
+    }
+
     pub(super) fn handle_quick_toggle_event(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Refused(control, message) => {
+                let shown = self.show_refusal(control, Some(message.clone()), None);
+                let seen = Task::future(tokio::time::sleep(REFUSAL_SHOWN)).map(move |()| {
+                    Message::QuickToggles(Event::RefusalSeen(control, message.clone()))
+                });
+                Task::batch([shown, seen])
+            }
+            Event::RefusalSeen(control, message) => {
+                self.show_refusal(control, None, Some(&message))
+            }
             Event::Backlight(state) => {
                 self.quick_toggles.backlight = match *state {
                     ServiceState::Available(light) => Some(light),
@@ -173,23 +226,54 @@ impl App {
                 self.quick_toggles.bluetooth = snapshot;
                 Task::none()
             }
+            Event::ToggleAirplane => {
+                // A new click replaces what the last one said.
+                let cleared = self.show_refusal(Control::Airplane, None, None);
+                let Some(on) = self
+                    .data_sources
+                    .airplane()
+                    .map(|airplane| !airplane.enabled)
+                else {
+                    return Task::none();
+                };
+                // Success shows itself in the next reading.
+                let switch = Task::future(canopa_services::rfkill::set(on)).then(|result| match result {
+                    Ok(()) => Task::none(),
+                    Err(error) => {
+                        tracing::warn!(target: "canopa_shell::modules", %error, "airplane mode switch refused");
+                        Task::done(Message::QuickToggles(Event::Refused(
+                            Control::Airplane,
+                            fl!(
+                            "shell-network-airplane-refused",
+                            reason = error.to_string()
+                        ))))
+                    }
+                });
+                Task::batch([cleared, switch])
+            }
             Event::Toggle(toggle) => {
                 let Some(connection) = self.shared.dbus.system.clone() else {
                     return Task::none();
                 };
                 match toggle {
                     QuickToggle::Wireless(on) => {
-                        tokio::spawn(async move {
-                            if let Err(error) =
-                                canopa_services::network::manager::set_wireless_enabled(
-                                    &connection,
-                                    on,
-                                )
-                                .await
-                            {
+                        let cleared = self.show_refusal(Control::Wifi, None, None);
+                        let switch = Task::future(async move {
+                            canopa_services::network::set_wifi_enabled(&connection, on).await
+                        })
+                        .then(|result| match result {
+                            Ok(()) => Task::none(),
+                            Err(error) => {
                                 tracing::warn!(target: "canopa_shell::modules", %error, "Wi-Fi switch refused");
+                                Task::done(Message::QuickToggles(Event::Refused(
+                                    Control::Wifi,
+                                    fl!(
+                                    "shell-network-refused",
+                                    reason = error.to_string()
+                                ))))
                             }
                         });
+                        return Task::batch([cleared, switch]);
                     }
                     QuickToggle::Bluetooth(on) => {
                         let Some(snapshot) = self.quick_toggles.bluetooth.clone() else {

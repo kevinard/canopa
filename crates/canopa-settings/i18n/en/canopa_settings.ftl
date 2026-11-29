@@ -499,8 +499,7 @@ settings-network-error-changed = The connection changed. Try again.
 settings-network-error-timed-out = NetworkManager did not answer in time.
 settings-network-needs-password = This network needs a password.
 settings-network-question-gone = NetworkManager no longer needs this.
-settings-network-import-choose-kind = Choose the kind of VPN this file is for.
-settings-network-import-unknown-kind = Unknown VPN kind.
+settings-network-import-unknown-kind = Settings could not tell which VPN this file is for.
 settings-network-import-timed-out = Importing took too long.
 settings-network-import-needs-nmcli = nmcli is needed to import this VPN file.
 # $error is nmcli's own message.
@@ -515,16 +514,17 @@ settings-network-security-enterprise = WPA-Enterprise
 settings-network-eap = Authentication
 settings-network-eap-tls = TLS (certificate)
 settings-network-phase2 = Inner authentication
-settings-network-identity = Identity (user name)
-settings-network-anonymous = Anonymous identity (optional)
-settings-network-ca = CA certificate (empty: system certificates)
-settings-network-domain = Server domain (recommended)
+settings-network-identity = Username
+settings-network-anonymous = Anonymous identity
+settings-network-ca = CA certificate
+settings-network-domain = Server domain
 settings-network-certificate = Your certificate
 settings-network-private-key = Your private key
 settings-network-key-password = Private key password
 settings-network-password = Password
 settings-network-wifi-password = Wi-Fi password
-settings-network-remember = Remember the password (NetworkManager stores it)
+settings-network-open-if-empty = Leave empty for an open network
+settings-network-remember = Remember password
 settings-network-choose = Choose…
 # Titles of the file chooser.
 settings-network-choose-ca = Choose the CA certificate
@@ -533,14 +533,11 @@ settings-network-choose-key = Choose your private key
 settings-network-choose-vpn = Choose a VPN file
 settings-network-name = Network name
 # $network is a Wi-Fi network name.
-settings-network-join-named = Join { $network }
 settings-network-join = Join
-settings-network-join-hidden = Join a hidden network…
 settings-network-connect = Connect
-# Connect after asking for a password.
-settings-network-connect-ask = Connect…
 settings-network-disconnect = Disconnect
 settings-network-connecting = Connecting…
+settings-network-connecting-to = Connecting to { $network }
 settings-network-disconnected = Disconnected
 settings-network-question-title = Sign-in needed
 # $connection is a connection name.
@@ -552,43 +549,15 @@ settings-network-wifi-hardware-off = A hardware switch or airplane-mode key turn
 settings-network-none-found = No networks found yet.
 settings-network-iwd-not-running = iwd is not running.
 settings-network-networkd-not-running = systemd-networkd is not running.
-settings-network-needs-manager = Needs NetworkManager.
-settings-network-needs-provisioning = Needs a provisioning file in /var/lib/iwd
-settings-network-saved = Saved networks
+settings-network-needs-manager = VPN and hotspot need NetworkManager.
+settings-network-needs-provisioning = { $network } needs a provisioning file in /var/lib/iwd.
 settings-network-no-saved = No saved networks.
 # A saved network that is not nearby. $security is settings-network-ap-*.
-settings-network-not-in-range = { $security } · not in range
-settings-network-forget-network = Forget
+settings-network-forget-network = Forget this network
 settings-network-connected = Connected
-settings-network-address = Address
 settings-network-wired-networkd-hint = Addresses and DNS are set in /etc/systemd/network.
-# A network's security, shown in its description.
-settings-network-ap-open = open
-settings-network-ap-secured = secured
-settings-network-ap-enterprise = enterprise
-# A nearby network. $security is settings-network-ap-*, $strength a formatted percentage.
-settings-network-ap-description = { $state ->
-    [connected] Connected · { $security } · { $strength }
-    [saved] Saved · { $security } · { $strength }
-   *[other] { $security } · { $strength }
-}
-settings-network-kind-hotspot = hotspot
-settings-network-kind-wired = wired
-# A saved connection in a list. $kind is Wi-Fi, wired, WireGuard and so on.
-settings-network-connection-option = { $name } ({ $kind })
-settings-network-wired = Wired
-# $name is the connection, $addresses its IP addresses.
-settings-network-wired-connected = Connected · { $name } · { $addresses }
 settings-network-wired-unplugged = Cable unplugged
-settings-network-no-wired = No wired network device.
-settings-network-wired-hint = Change a wired connection’s addresses and DNS under Connection settings.
-# $connected is yes or no.
-settings-network-vpn-status = { $connected ->
-    [yes] { $kind } · Connected
-   *[no] { $kind } · Not connected
-}
 settings-network-no-vpn = No VPN connections.
-settings-network-wg-open = Add a WireGuard tunnel…
 settings-network-wg-name = Name
 settings-network-wg-addresses = Addresses (for example 10.0.0.2/24)
 settings-network-wg-dns = DNS servers (optional)
@@ -596,28 +565,17 @@ settings-network-wg-peer = Peer public key
 settings-network-wg-endpoint = Peer endpoint (host:port)
 settings-network-wg-allowed = Allowed IPs (for example 0.0.0.0/0)
 settings-network-add = Add
-settings-network-import-title = Import a VPN file
-settings-network-import-file = File (.conf, .ovpn, …)
-settings-network-import-detect = Detect WireGuard
-settings-network-import = Import
-settings-network-import-no-plugins = OpenVPN and IPsec files need their NetworkManager plugin, such as networkmanager-openvpn.
-settings-network-import-plugins = Plugin VPN files are read by the installed NetworkManager plugin.
+settings-network-import-file = Import file…
 settings-network-hotspot = Hotspot
-settings-network-hotspot-no-wifi = A hotspot needs a Wi-Fi device.
-# $name is the hotspot's network name.
-settings-network-hotspot-sharing = Sharing as { $name }
 settings-network-hotspot-stop = Stop the hotspot
 settings-network-hotspot-start = Start the hotspot
 settings-network-hotspot-password = Password (8 to 63 characters)
-settings-network-hotspot-hint = Wi-Fi disconnects from its network while the hotspot runs.
-settings-network-connections = Connection settings
-settings-network-no-connections = No saved connections.
-settings-network-choose-connection = Choose a saved connection.
+settings-network-hotspot-hint = Wi-Fi disconnects while the hotspot is on.
 settings-network-autoconnect = Connect automatically
-settings-network-metered = Metered connection (limits background downloads)
+settings-network-metered = Metered
 settings-network-metered-auto = Automatic
-settings-network-metered-yes = Metered
-settings-network-metered-no = Not metered
+settings-network-metered-yes = Yes
+settings-network-metered-no = No
 settings-network-ip-dhcp = Automatic (DHCP)
 settings-network-ip-auto = Automatic
 settings-network-ip-manual = Manual
@@ -633,7 +591,67 @@ settings-network-proxy-manual = Manual
 settings-network-proxy-server = Proxy server (host:port)
 settings-network-proxy-url = Configuration URL (PAC)
 settings-network-proxy-hint = Applications that ask the system proxy (PacRunner, libproxy) use this.
-settings-network-forget = Forget this connection
+settings-network-password-length = A Wi-Fi password has 8 to 63 characters.
+settings-network-password-too-short = Use at least 8 characters
+settings-network-wrong-password = Wrong password. Check it and try again.
+settings-network-connect-failed = Couldn't connect. Check the password and try again.
+settings-network-advanced = Advanced
+settings-network-system-certificates = System certificates
+settings-network-import-needs-plugin = Install NetworkManager’s { $kind } plugin to import this file.
+settings-network-not-connected = Not connected
+settings-network-reach-internet = Connected to the internet
+settings-network-reach-none = No internet
+settings-network-sign-in = Sign in required
+settings-network-copy = Copy
+settings-network-copied = Copied
+settings-network-airplane = Airplane mode
+settings-network-airplane-on = Airplane mode is on.
+settings-network-hardware-blocked = A hardware switch keeps a radio off.
+settings-network-wifi-off = Wi-Fi is off.
+settings-network-saved-short = Saved
+settings-network-a11y-open = open
+settings-network-a11y-secured = secured
+settings-network-signal-strong = strong signal
+settings-network-signal-good = good signal
+settings-network-signal-fair = fair signal
+settings-network-signal-weak = weak signal
+settings-network-in-range = In range
+settings-network-out-of-range = Not in range
+settings-network-details-of = { $name } details
+settings-network-password-for = Password for { $network }
+settings-network-show-more = Show { $count } more
+settings-network-join-other = Join other network…
+settings-network-known = Known networks ({ $count })
+settings-network-known-title = Known networks
+settings-network-ethernet = Ethernet
+settings-network-ethernet-numbered = Ethernet { $number }
+settings-network-add-vpn = Add VPN…
+settings-network-add-wireguard = WireGuard…
+settings-network-hotspot-share = Share this connection
+settings-network-hotspot-on = On
+settings-network-hotspot-off = Off
+settings-network-hotspot-forget = Forget this hotspot
+settings-network-forget-vpn = Forget this VPN
+settings-network-gone = This network is no longer available.
+settings-network-router = Router
+settings-network-link-rate = Link rate
+settings-network-band = Band
+settings-network-band-channel = { $band } · channel { $channel }
+settings-network-interface = Interface
+settings-network-hardware-address = Hardware address
+settings-network-ip-settings = IP settings
+settings-network-networkd-file = Addresses come from { $file }.
+settings-network-share = Share
+settings-network-share-network = Share network
+settings-network-show-qr = Show QR code
+settings-network-hide-qr = Hide QR code
+settings-network-qr-shown = QR code shown
+settings-network-qr-label = QR code to join this network
+settings-network-qr-hint = Scan to join
+settings-network-qr-too-long = This network is too long to share as a QR code.
+settings-network-show-password = Show password
+settings-network-hide-password = Hide password
+settings-network-no-password = No password is saved for this network.
 
 ## Service names, in sentences such as "Connecting to the audio server…"
 

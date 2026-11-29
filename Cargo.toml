@@ -98,6 +98,7 @@ image = { version = "0.25.10", default-features = false, features = [
 ] }
 kdl = "6.5.0"
 predicates = "3"
+qrcode = { version = "0.14", default-features = false }
 roxmltree = "0.20"
 resvg = "0.45.1"
 rodio = "0.22.2"

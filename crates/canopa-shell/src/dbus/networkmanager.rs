@@ -1,6 +1,11 @@
-//! Network module subscription over the shared status observer.
-use crate::modules::network::NetworkEvent;
-use canopa_services::{ServiceState, network::status};
+//! Network module subscription over the shared status observer and the
+//! rfkill radios, merged into one reading.
+use crate::modules::network::{NetworkEvent, NetworkState};
+use canopa_services::{
+    ServiceState,
+    network::{NetworkStatus, status},
+    rfkill,
+};
 use iced::futures::StreamExt;
 
 struct NetworkConnData(zbus::Connection);
@@ -13,22 +18,70 @@ impl std::hash::Hash for NetworkConnData {
     }
 }
 
+/// One side of the merged stream.
+enum Update {
+    Status(ServiceState<NetworkStatus>),
+    Radios(ServiceState<rfkill::Airplane>),
+}
+
 fn build_network_stream(
     data: &NetworkConnData,
 ) -> std::pin::Pin<Box<dyn iced::futures::Stream<Item = crate::app::Message> + Send + 'static>> {
-    Box::pin(status::watch(data.0.clone()).map(|state| {
-        let event = match state {
-            ServiceState::Available(status) => NetworkEvent::StateChanged {
-                connectivity: status.connectivity,
-                label: status.label,
-                kind: status.kind,
-                vpn: status.vpn,
-                wireless: status.wireless,
-            },
-            ServiceState::Unavailable => NetworkEvent::Unavailable,
-        };
-        crate::app::Message::Modules(crate::app::messages::ModuleRuntimeEvent::Network(event))
-    }))
+    let updates = iced::futures::stream::select(
+        status::watch(data.0.clone()).map(Update::Status),
+        rfkill::watch().map(Update::Radios),
+    );
+    Box::pin(
+        updates
+            .scan(
+                // The last status (`None` before the first), and the radios.
+                (None::<Option<NetworkStatus>>, rfkill::Airplane::default()),
+                |(status, airplane), update| {
+                    match update {
+                        Update::Status(ServiceState::Available(reading)) => {
+                            *status = Some(Some(reading));
+                        }
+                        Update::Status(ServiceState::Unavailable) => *status = Some(None),
+                        Update::Radios(ServiceState::Available(radios)) => *airplane = radios,
+                        Update::Radios(ServiceState::Unavailable) => {
+                            *airplane = rfkill::Airplane::default();
+                        }
+                    }
+                    // Before the first status reading, the radios alone say nothing.
+                    let event = status.as_ref().map(|status| match status {
+                        Some(status) => NetworkEvent::StateChanged(reading(status, *airplane)),
+                        None => NetworkEvent::Unavailable,
+                    });
+                    std::future::ready(Some(event))
+                },
+            )
+            .filter_map(|event| {
+                std::future::ready(event.map(|event| {
+                    crate::app::Message::Modules(crate::app::messages::ModuleRuntimeEvent::Network(
+                        event,
+                    ))
+                }))
+            }),
+    )
+}
+
+fn reading(status: &NetworkStatus, airplane: rfkill::Airplane) -> NetworkState {
+    let mut wifi = status.wifi.clone();
+    // iwd does not report a hardware switch; rfkill does.
+    if let Some(wifi) = &mut wifi {
+        wifi.hardware_blocked |= airplane.wifi_hard_blocked;
+    }
+    NetworkState {
+        connectivity: status.connectivity.clone(),
+        label: status.label.clone(),
+        kind: status.kind,
+        vpn: status.vpn.clone(),
+        wifi,
+        wired: status.wired,
+        airplane,
+        wifi_refusal: None,
+        airplane_refusal: None,
+    }
 }
 
 /// Returns an Iced subscription for network state.

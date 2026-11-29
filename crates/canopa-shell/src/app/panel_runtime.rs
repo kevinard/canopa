@@ -18,6 +18,9 @@ struct ActivePanel {
     tree: crate::surface::panel::PanelTree,
     return_to_bar: bool,
     focused_module: Option<crate::modules::ModuleId>,
+    /// The focused module shows its ring: focus came from the keyboard, not
+    /// a pointer click.
+    focus_visible: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -374,10 +377,18 @@ impl PanelRuntime {
             ) && panel.tree.origin_window == tree.origin_window
                 && panel.tree.origin == tree.origin
         });
+        // A provider opened from Quick settings remembers the row that
+        // opened it, so Back returns focus there.
+        let focused_module = self
+            .active_panel
+            .as_ref()
+            .filter(|_| return_to_bar)
+            .and_then(|panel| panel.focused_module.clone());
         self.active_panel = Some(ActivePanel {
             tree: tree.clone(),
             return_to_bar,
-            focused_module: None,
+            focused_module,
+            focus_visible: true,
         });
 
         effects.push(PanelRuntimeEffect::PanelPrepared(tree));
@@ -579,10 +590,31 @@ impl PanelRuntime {
             .and_then(|panel| panel.focused_module.as_ref())
     }
 
+    /// Focus a module from the keyboard, with its ring.
     pub(super) fn focus_module(&mut self, id: crate::modules::ModuleId) {
         if let Some(panel) = &mut self.active_panel {
             panel.focused_module = Some(id);
+            panel.focus_visible = true;
         }
+    }
+
+    /// Focus the module a pointer clicked: no ring, unless the keyboard
+    /// already had it there.
+    pub(super) fn select_module(&mut self, id: crate::modules::ModuleId) {
+        if let Some(panel) = &mut self.active_panel
+            && panel.focused_module.as_ref() != Some(&id)
+        {
+            panel.focused_module = Some(id);
+            panel.focus_visible = false;
+        }
+    }
+
+    /// The focused module, when its ring shows.
+    pub(super) fn visibly_focused_module(&self) -> Option<&crate::modules::ModuleId> {
+        self.active_panel
+            .as_ref()
+            .filter(|panel| panel.focus_visible)
+            .and_then(|panel| panel.focused_module.as_ref())
     }
 
     pub(super) fn module_detail_session_for_mut(

@@ -46,6 +46,7 @@ fn item(id: impl Into<String>, title: impl Into<String>) -> PanelItem {
         metadata: Vec::new(),
         actions: Vec::new(),
         slider: None,
+        ..Default::default()
     }
 }
 

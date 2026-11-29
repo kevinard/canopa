@@ -168,7 +168,7 @@ pub(super) fn chip<'a>(
     crate::surface::identity::identify(id, content)
 }
 
-fn mini_switch<'a>(on: bool) -> Element<'a, Message> {
+pub(super) fn mini_switch<'a>(on: bool) -> Element<'a, Message> {
     let knob = container(iced::widget::Space::new().width(8).height(8)).style(move |theme| {
         let colors = canopa_ui::colors(theme);
         container::Style::default()

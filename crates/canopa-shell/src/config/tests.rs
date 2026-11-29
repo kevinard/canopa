@@ -112,7 +112,7 @@ mod config_tests {
             ]
         );
         // Include the optional minimap without putting it on the default rail.
-        assert_eq!(config.modules.len(), 24);
+        assert_eq!(config.modules.len(), 25);
         let taskbar = config
             .modules
             .iter()

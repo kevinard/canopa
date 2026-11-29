@@ -179,13 +179,13 @@ fn render_panel_model<'a>(model: PanelRenderModel<'a>) -> Element<'a, Message> {
     let mut body = column![].spacing(gap).padding(body_padding);
     let mut entries = entries.into_iter().peekable();
     while let Some(entry) = entries.next() {
-        if is_bar_panel
-            && entries
-                .peek()
-                .is_some_and(|next| entry.paired_toggle && next.paired_toggle)
-        {
-            let next = entries.next().expect("peeked panel entry");
-            body = body.push(row![entry.element, next.element].spacing(gap));
+        if is_bar_panel && entry.paired_toggle {
+            let next = entries.next_if(|next| next.paired_toggle);
+            let second = next.map_or_else(
+                || Space::new().width(Length::Fill).into(),
+                |next| next.element,
+            );
+            body = body.push(row![entry.element, second].spacing(gap));
         } else {
             body = body.push(entry.element);
         }

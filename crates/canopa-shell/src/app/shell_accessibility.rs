@@ -283,6 +283,10 @@ pub(super) fn module_summary(
             };
             (fl!("shell-a11y-notifications"), parts)
         }
+        ModuleKind::AirplaneMode => {
+            summary.toggled = Some(get("state") == Some("on"));
+            (fl!("shell-network-airplane"), Vec::new())
+        }
         ModuleKind::IdleInhibitor => {
             summary.description = get("label").map(str::to_owned);
             let parts = match get("state") {

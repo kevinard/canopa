@@ -160,6 +160,7 @@ impl Session {
                     secondary: false,
                     primary: false,
                     symbol: None,
+                    dismiss: false,
                     key: PANEL_UNDO_CLEAR_KEY.into(),
                     label: fl!("notify-center-undo-clear"),
                     value: Some(token.to_string()),
@@ -218,6 +219,7 @@ impl Session {
                     metadata: Vec::new(),
                     actions: Vec::new(),
                     slider: None,
+                    ..Default::default()
                 }],
                 controls: Vec::new(),
             });
@@ -380,6 +382,7 @@ fn group_sections(
                         .collect(),
                     actions: Vec::new(),
                     slider: None,
+                    ..Default::default()
                 }];
             }
             section
@@ -460,6 +463,7 @@ fn navigation(generation: u64, direction: Direction) -> PanelAction {
         secondary: false,
         primary: false,
         symbol: None,
+        dismiss: false,
         key: PAGE_KEY.into(),
         label: match direction {
             Direction::First => fl!("notify-center-first-page"),
@@ -779,6 +783,7 @@ mod tests {
                 metadata: vec![],
                 actions,
                 slider: None,
+                ..Default::default()
             }],
         }
     }

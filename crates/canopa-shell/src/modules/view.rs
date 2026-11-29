@@ -494,7 +494,7 @@ pub(crate) fn embedded_icon(token: &str) -> Option<&'static [u8]> {
         "canopa:battery-3" => include_bytes!("../../assets/battery-3.svg").as_slice(),
         "canopa:battery-4" => include_bytes!("../../assets/battery-4.svg").as_slice(),
         "canopa:battery-charging" => include_bytes!("../../assets/battery-charging.svg").as_slice(),
-        _ => return None,
+        _ => return super::network::icon_source(token),
     })
 }
 
@@ -894,6 +894,8 @@ pub(crate) enum PanelControlEnd {
         toggle: Option<Box<Message>>,
     },
     Toggle(bool),
+    /// A switch alone, its state said by the switch (Airplane mode).
+    Switch(bool),
     Status(String),
 }
 
@@ -909,7 +911,9 @@ pub(crate) fn panel_control<'a>(
     let (title, description): (String, String) = (title.into(), description.into());
     // A switch for toggles, otherwise a button; focus is the panel's own selection.
     let node = match &end {
-        PanelControlEnd::Toggle(on) => Node::switch(title.clone(), *on),
+        PanelControlEnd::Toggle(on) | PanelControlEnd::Switch(on) => {
+            Node::switch(title.clone(), *on)
+        }
         PanelControlEnd::Navigate
         | PanelControlEnd::NavigateActive
         | PanelControlEnd::NavigateSwitch { .. }
@@ -963,7 +967,7 @@ pub(crate) fn panel_control<'a>(
     }
     if context.paired_toggle {
         let (status, active) = match &end {
-            PanelControlEnd::Toggle(on) => (
+            PanelControlEnd::Toggle(on) | PanelControlEnd::Switch(on) => (
                 Some(if *on {
                     fl!("shell-switch-on")
                 } else {
@@ -993,12 +997,13 @@ pub(crate) fn panel_control<'a>(
         );
     }
     let palette = crate::theme::palette();
-    let toggle = matches!(end, PanelControlEnd::Toggle(_));
+    let toggle = matches!(end, PanelControlEnd::Toggle(_) | PanelControlEnd::Switch(_));
     // One meaning for an icon disc everywhere: accent-filled while its
     // feature is on or connected, neutral otherwise.
     let active = matches!(
         end,
         PanelControlEnd::Toggle(true)
+            | PanelControlEnd::Switch(true)
             | PanelControlEnd::NavigateActive
             | PanelControlEnd::NavigateSwitch { on: true, .. }
     );
@@ -1007,12 +1012,25 @@ pub(crate) fn panel_control<'a>(
     } else {
         (palette.text, palette.text.scale_alpha(0.09))
     };
+    // The round "details" mark every row that opens a panel ends with.
+    let circled_chevron = || -> Element<'_, Message> {
+        container(
+            crate::theme::text(canopa_ui::direction::forward_chevron())
+                .size(18)
+                .color(palette.text),
+        )
+        .center(30)
+        .style(move |_| {
+            container::Style::default()
+                .background(palette.text.scale_alpha(0.08))
+                .border(iced::Border::default().rounded(15))
+        })
+        .into()
+    };
     let trailing: Element<'_, Message> = match end {
         PanelControlEnd::NavigateSwitch { on, toggle } => {
             let toggle = toggle.map(|toggle| *toggle);
-            let chevron = crate::theme::text(canopa_ui::direction::forward_chevron())
-                .size(22)
-                .style(canopa_ui::muted);
+            let chevron = circled_chevron();
             canopa_ui::direction::row([
                 canopa_ui::accessibility::semantic(
                     Node::switch(title.clone(), on)
@@ -1024,27 +1042,14 @@ pub(crate) fn panel_control<'a>(
                         .on_press_maybe(toggle)
                         .style(|_, _| iced::widget::button::Style::default()),
                 ),
-                chevron.into(),
+                chevron,
             ])
             .spacing(6)
             .align_y(Alignment::Center)
             .into()
         }
-        PanelControlEnd::Navigate | PanelControlEnd::NavigateActive => {
-            // The same round "details" mark as on the radio tiles.
-            container(
-                crate::theme::text(canopa_ui::direction::forward_chevron())
-                    .size(18)
-                    .color(palette.text),
-            )
-            .center(30)
-            .style(move |_| {
-                container::Style::default()
-                    .background(palette.text.scale_alpha(0.08))
-                    .border(iced::Border::default().rounded(15))
-            })
-            .into()
-        }
+        PanelControlEnd::Navigate | PanelControlEnd::NavigateActive => circled_chevron(),
+        PanelControlEnd::Switch(on) => switch_track(on),
         PanelControlEnd::Status(label) => crate::theme::text(label)
             .size(crate::theme::label_size())
             .style(canopa_ui::muted)
@@ -1104,6 +1109,7 @@ pub(crate) fn panel_control<'a>(
                 .border(iced::Border::default().rounded(17))
         });
     let title = crate::theme::strong_text(title);
+    let description_empty = description.is_empty();
     let description = crate::theme::text(description)
         .size(crate::theme::label_size() + 1.0)
         .style(canopa_ui::muted);
@@ -1126,20 +1132,16 @@ pub(crate) fn panel_control<'a>(
         .width(Length::Fill)
         .into()
     } else {
-        canopa_ui::direction::row([
-            icon.into(),
-            column![
-                title.align_x(canopa_ui::direction::text_start()),
-                description.align_x(canopa_ui::direction::text_start())
-            ]
+        let mut text = column![title.align_x(canopa_ui::direction::text_start())]
             .spacing(3)
-            .width(Length::Fill)
-            .into(),
-            trailing,
-        ])
-        .spacing(12)
-        .align_y(Alignment::Center)
-        .into()
+            .width(Length::Fill);
+        if !description_empty {
+            text = text.push(description.align_x(canopa_ui::direction::text_start()));
+        }
+        canopa_ui::direction::row([icon.into(), text.into(), trailing])
+            .spacing(12)
+            .align_y(Alignment::Center)
+            .into()
     };
     semantic(
         node,
@@ -1147,7 +1149,8 @@ pub(crate) fn panel_control<'a>(
             content,
             context.primary,
             canopa_ui::Action::Quiet,
-            context.focused,
+            // A full row sits in a frame that shows focus itself: one outline.
+            context.focused && context.paired_toggle,
         )
         .padding(if context.paired_toggle {
             [2, 3]

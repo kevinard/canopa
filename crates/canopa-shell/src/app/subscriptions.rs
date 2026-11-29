@@ -103,7 +103,8 @@ impl App {
         };
 
         let needs_tick = self.surfaces.values().any(|s| s.tooltip_pending.is_some())
-            || self.hover_card_closing();
+            || self.hover_card_closing()
+            || self.network_icon_pulses();
         let tick_sub = if needs_tick {
             iced::time::every(Duration::from_millis(16))
                 .map(|_| Message::Surface(messages::SurfaceEvent::Tick))

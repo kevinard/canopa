@@ -475,6 +475,8 @@ pub struct IdleInhibitorConfig {
 /// Module-specific parameters. Extensible for Stories 2.4–2.5.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModuleParams {
+    /// `airplane-mode` takes no settings.
+    AirplaneMode,
     IdleInhibitor(IdleInhibitorConfig),
     Notifications(NotificationsConfig),
     Media(MediaConfig),

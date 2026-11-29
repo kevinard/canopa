@@ -11,13 +11,25 @@
 //!   Activate()                          raise the window
 //!   OpenPage(s page, a{sv} options)     open a page by id, then raise
 //!     options: "display-profile" s      Displays: select a saved layout
+//!              "network" s              Network: a Wi-Fi network by name
+//!              "security" s             with "network": "open", "personal" or
+//!                                       "enterprise", to tell apart networks
+//!                                       sharing a name
+//!              "view" s                 "hidden" (the hidden-network form,
+//!                                       alone or with "network"), or with
+//!                                       "network": "details" (default)
+//!                                       or "join"
 //!   Pages                               as, read-only: visible page ids
 //! ```
 //!
 //! An unknown page id, or an option of the wrong type, is
 //! `org.freedesktop.DBus.Error.InvalidArgs`; unknown options are ignored so
 //! newer callers keep working with an older window.
-use crate::{Page, registry};
+use crate::{
+    Page,
+    network::model::{self, NetworkLink, View},
+    registry,
+};
 use anyhow::{Context, Result};
 use std::{collections::HashMap, time::Duration};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -38,38 +50,149 @@ pub struct Request {
     pub page: Option<Page>,
     /// A saved display layout to select on Displays.
     pub display_profile: Option<String>,
+    /// A Wi-Fi network to show on Network, and how.
+    pub network: Option<NetworkLink>,
+}
+
+/// A name a request may carry (a profile, a network): bounded, without
+/// control characters. Launches and D-Bus callers are held to the same rule.
+pub fn valid_name(name: &str) -> bool {
+    name.len() <= PROFILE_LIMIT && !name.chars().any(char::is_control)
+}
+
+/// The rule for a network deep link, the same on the command line and over
+/// D-Bus: `hidden` names no network (its form asks for one); `details` and
+/// `join` need one.
+pub fn check_network_view(network: bool, view: Option<View>) -> Result<(), String> {
+    match view {
+        Some(View::Hidden) if network => Err("view hidden conflicts with network".into()),
+        Some(View::Details | View::Join) if !network => {
+            Err("views details and join need a network".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn name(value: &OwnedValue, option: &str) -> Result<String, String> {
+    let name = String::try_from(value.try_clone().map_err(|e| e.to_string())?)
+        .map_err(|_| format!("{option} must be a string"))?;
+    if !valid_name(&name) {
+        return Err(format!("invalid {option}"));
+    }
+    Ok(name)
 }
 
 impl Request {
+    /// The request without names the running window would refuse
+    /// ([`valid_name`]): its page still opens, in the one window.
+    pub fn sanitized(mut self) -> Self {
+        if self
+            .display_profile
+            .as_deref()
+            .is_some_and(|name| !valid_name(name))
+        {
+            self.display_profile = None;
+        }
+        // A name the rule refuses, or an empty one where a view needs a
+        // network, is dropped: Network opens without it.
+        if self.network.as_ref().is_some_and(|link| {
+            !valid_name(&link.ssid)
+                || check_network_view(!link.ssid.is_empty(), Some(link.view)).is_err()
+        }) {
+            self.network = None;
+        }
+        self
+    }
+
     /// The request for `OpenPage(page, options)`.
     pub fn open(page: &str, options: &HashMap<String, OwnedValue>) -> Result<Self, String> {
         let page = page.parse::<Page>()?;
         let display_profile = match options.get("display-profile") {
             None => None,
             Some(value) => {
-                let name = String::try_from(value.try_clone().map_err(|e| e.to_string())?)
-                    .map_err(|_| "display-profile must be a string".to_owned())?;
-                if name.len() > PROFILE_LIMIT || name.chars().any(char::is_control) {
-                    return Err("invalid display-profile name".into());
-                }
+                let name = name(value, "display-profile")?;
                 if page != Page::Displays {
                     return Err("display-profile opens the Displays page".into());
                 }
                 Some(name)
             }
         };
+        let asked = match options.get("view") {
+            None => None,
+            Some(value) => Some(View::parse(&name(value, "view")?)),
+        };
+        let given = match options.get("network") {
+            None => None,
+            Some(value) => Some(name(value, "network")?).filter(|network| !network.is_empty()),
+        };
+        // The command line's rule (an empty name is no name).
+        check_network_view(given.is_some(), asked)?;
+        let view = asked.unwrap_or_default();
+        // "hidden" needs no network: it opens the form to name one.
+        let network = match given {
+            None if view == View::Hidden => Some(String::new()),
+            network => network,
+        };
+        let network = match network {
+            None => None,
+            Some(network) => {
+                if page != Page::Network {
+                    return Err("network opens the Network page".into());
+                }
+                // An unknown security matches by name alone.
+                let security = match options.get("security") {
+                    None => None,
+                    Some(value) => model::parse_security(&name(value, "security")?),
+                };
+                Some(NetworkLink {
+                    ssid: network,
+                    security,
+                    view,
+                })
+            }
+        };
         Ok(Self {
             page: Some(page),
             display_profile,
+            network,
         })
     }
 
     /// The `OpenPage` options for this request.
     fn options(&self) -> HashMap<&'static str, zbus::zvariant::Value<'_>> {
-        self.display_profile
+        let mut options: HashMap<_, _> = self
+            .display_profile
             .iter()
             .map(|name| ("display-profile", name.as_str().into()))
-            .collect()
+            .collect();
+        if let Some(link) = &self.network {
+            let view = &link.view;
+            // "hidden" alone names no network.
+            if !link.ssid.is_empty() {
+                options.insert("network", link.ssid.as_str().into());
+            }
+            if let Some(security) = link.security {
+                options.insert(
+                    "security",
+                    match security {
+                        model::Security::Open => "open",
+                        model::Security::Personal => "personal",
+                        model::Security::Enterprise => "enterprise",
+                    }
+                    .into(),
+                );
+            }
+            options.insert(
+                "view",
+                match view {
+                    View::Details => "details",
+                    View::Join => "join",
+                    View::Hidden => "hidden",
+                }
+                .into(),
+            );
+        }
+        options
     }
 }
 
@@ -264,7 +387,7 @@ mod tests {
             Request::open("power", &none),
             Ok(Request {
                 page: Some(Page::Power),
-                display_profile: None
+                ..Default::default()
             })
         );
         assert!(
@@ -293,6 +416,85 @@ mod tests {
     }
 
     #[test]
+    fn network_requests_name_a_network_and_how_to_show_it() {
+        let options = |pairs: &[(&str, &str)]| -> HashMap<String, OwnedValue> {
+            pairs
+                .iter()
+                .map(|(key, value)| {
+                    (
+                        (*key).to_owned(),
+                        OwnedValue::try_from(zbus::zvariant::Value::from(*value)).unwrap(),
+                    )
+                })
+                .collect()
+        };
+        let network =
+            |pairs: &[(&str, &str)]| Request::open("network", &options(pairs)).map(|r| r.network);
+        let link = |ssid: &str, security, view| {
+            Ok(Some(NetworkLink {
+                ssid: ssid.into(),
+                security,
+                view,
+            }))
+        };
+        assert_eq!(
+            network(&[("network", "Home")]),
+            link("Home", None, View::Details)
+        );
+        assert_eq!(
+            network(&[
+                ("network", "eduroam"),
+                ("security", "enterprise"),
+                ("view", "join")
+            ]),
+            link("eduroam", Some(model::Security::Enterprise), View::Join)
+        );
+        // The command line's rule: a view that needs a network without one, or
+        // "hidden" with one, is refused; an unknown view or security is not.
+        assert!(network(&[("view", "join")]).is_err());
+        assert!(network(&[("network", ""), ("view", "details")]).is_err());
+        assert!(network(&[("network", "Attic"), ("view", "hidden")]).is_err());
+        assert_eq!(
+            network(&[("network", "Home"), ("view", "later"), ("security", "wep")]),
+            link("Home", None, View::Details)
+        );
+        assert!(Request::open("power", &options(&[("network", "Home")])).is_err());
+        assert_eq!(network(&[("view", "hidden")]), link("", None, View::Hidden));
+        assert!(network(&[("network", "a\nb")]).is_err());
+        // A launch drops what the window would refuse and opens the page.
+        let launched = Request {
+            page: Some(Page::Network),
+            network: Some(NetworkLink {
+                ssid: "a\nb".into(),
+                security: None,
+                view: View::Join,
+            }),
+            ..Default::default()
+        }
+        .sanitized();
+        assert_eq!(
+            launched,
+            Request {
+                page: Some(Page::Network),
+                ..Default::default()
+            }
+        );
+        // An empty name with a view that needs one is dropped the same way,
+        // while "hidden" keeps its empty name.
+        let link = |ssid: &str, view| Request {
+            page: Some(Page::Network),
+            network: Some(NetworkLink {
+                ssid: ssid.into(),
+                security: None,
+                view,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(link("", View::Details).sanitized().network, None);
+        assert!(link("", View::Hidden).sanitized().network.is_some());
+    }
+
+    #[test]
     fn the_first_launch_owns_the_name_and_later_launches_forward_to_it() {
         let dir = tempfile::tempdir().unwrap();
         let bus = bus(dir.path());
@@ -303,12 +505,27 @@ mod tests {
         let second = Request {
             page: Some(Page::Displays),
             display_profile: Some("Desk".into()),
+            ..Default::default()
         };
         assert!(matches!(
             claim_at(Some(&bus.1), &second).unwrap(),
             Claim::Forwarded
         ));
         assert_eq!(instance.requests.blocking_recv(), Some(second));
+        let third = Request {
+            page: Some(Page::Network),
+            network: Some(NetworkLink {
+                ssid: "eduroam".into(),
+                security: Some(model::Security::Enterprise),
+                view: View::Join,
+            }),
+            ..Default::default()
+        };
+        assert!(matches!(
+            claim_at(Some(&bus.1), &third).unwrap(),
+            Claim::Forwarded
+        ));
+        assert_eq!(instance.requests.blocking_recv(), Some(third));
         assert!(matches!(
             claim_at(Some(&bus.1), &Request::default()).unwrap(),
             Claim::Forwarded
@@ -346,7 +563,7 @@ mod tests {
             instance.requests.blocking_recv(),
             Some(Request {
                 page: Some(Page::Shortcuts),
-                display_profile: None
+                ..Default::default()
             })
         );
     }

@@ -949,7 +949,8 @@ impl App {
             ModuleParams::Tray(c) => (&c.tooltip, td::tray_default()),
             ModuleParams::Taskbar(c) => (&c.tooltip, td::taskbar_default()),
             // Each window on the strip is its own target; the strip has no tooltip.
-            ModuleParams::Minimap(_) => return None,
+            // Airplane mode lives in Quick settings, where its tile says it all.
+            ModuleParams::Minimap(_) | ModuleParams::AirplaneMode => return None,
             #[cfg(test)]
             ModuleParams::None => return None,
         };

@@ -1,4 +1,5 @@
 pub mod agenda;
+pub mod airplane;
 pub mod battery;
 pub mod button;
 pub mod clock;
@@ -196,6 +197,7 @@ impl ModuleId {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModuleKind {
+    AirplaneMode,
     Media,
     IdleInhibitor,
     Battery,
@@ -229,6 +231,7 @@ impl ModuleKind {
 
     pub(crate) fn runtime_name(self) -> &'static str {
         match self {
+            ModuleKind::AirplaneMode => "airplane-mode",
             ModuleKind::IdleInhibitor => "idle-inhibitor",
             ModuleKind::Battery => "battery",
             ModuleKind::Button => "button",
@@ -281,6 +284,7 @@ pub enum ModuleState {
     Unavailable,
     Battery(battery::BatteryState),
     Network(network::NetworkState),
+    Airplane(airplane::AirplaneState),
     Notifications(canopa_notify_client::Summary),
     Volume(volume::VolumeState),
     Clock(clock::ClockState),
@@ -415,6 +419,7 @@ impl ModuleCapabilities {
 macro_rules! config_module_descriptors {
     ($macro:ident) => {
         $macro! {
+            (ModuleKind::AirplaneMode, "airplane-mode", airplane_ctor, Some(airplane_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::IdleInhibitor, "idle-inhibitor", idle_inhibitor_ctor, Some(idle_inhibitor_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Battery, "battery", battery_ctor, Some(battery_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_system_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
             (ModuleKind::Button, "button", button_ctor, None, ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
@@ -511,6 +516,16 @@ fn media_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module
 
 fn notifications_synthesized_params() -> ModuleParams {
     ModuleParams::Notifications(crate::config::NotificationsConfig::default())
+}
+
+fn airplane_synthesized_params() -> ModuleParams {
+    ModuleParams::AirplaneMode
+}
+
+fn airplane_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
+    Ok(Box::new(airplane::AirplaneModule {
+        id: ModuleId::new(&mc.name),
+    }))
 }
 
 fn idle_inhibitor_synthesized_params() -> ModuleParams {
@@ -839,6 +854,7 @@ mod tests {
     #[test]
     fn every_config_facing_kind_has_exactly_one_descriptor() {
         let expected = HashSet::from([
+            ModuleKind::AirplaneMode,
             ModuleKind::IdleInhibitor,
             ModuleKind::Battery,
             ModuleKind::Button,

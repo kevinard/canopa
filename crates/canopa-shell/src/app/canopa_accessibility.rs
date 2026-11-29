@@ -21,6 +21,8 @@ struct Published {
     actions: BTreeMap<NodeId, String>,
     provider: String,
     sliders: BTreeMap<NodeId, canopa_panel_protocol::PanelSlider>,
+    /// Reveal buttons, by node, with the input id they toggle.
+    reveals: BTreeMap<NodeId, String>,
 }
 
 struct Handler {
@@ -39,6 +41,17 @@ impl ActionHandler for Handler {
             return;
         }
         let published = self.published.lock().unwrap();
+        if let Some(input) = published.reveals.get(&request.target_node)
+            && request.action == Action::Click
+        {
+            let _ = self.sender.try_send(Message::ExternalPanel(
+                ExternalPanelEvent::RichInputReveal {
+                    provider_name: published.provider.clone(),
+                    element_id: input.clone(),
+                },
+            ));
+            return;
+        }
         let Some(id) = published.actions.get(&request.target_node).cloned() else {
             return;
         };
@@ -121,7 +134,9 @@ pub(super) struct PanelAccessibility {
     events: Events,
     ids: BTreeMap<SemanticKey, NodeId>,
     next_id: u64,
-    last: Option<(u64, Option<String>)>,
+    /// The generation, focus and host revision last published: typing or a
+    /// reveal toggle re-describes the content without a new generation.
+    last: Option<(u64, Option<String>, u64)>,
     bounds: Bounds,
 }
 
@@ -138,6 +153,7 @@ impl PanelAccessibility {
             actions: BTreeMap::new(),
             provider: String::new(),
             sliders: BTreeMap::new(),
+            reveals: BTreeMap::new(),
         }));
         let handler = || Handler {
             published: published.clone(),
@@ -176,6 +192,7 @@ impl PanelAccessibility {
         let identity = (
             snapshot.generation(),
             snapshot.focused_action_id().map(str::to_owned),
+            snapshot.local_revision(),
         );
         if self.last.as_ref() == Some(&identity) {
             return;
@@ -189,6 +206,7 @@ impl PanelAccessibility {
             nodes: Vec::new(),
             actions: BTreeMap::new(),
             sliders: BTreeMap::new(),
+            reveals: BTreeMap::new(),
             focus: ROOT,
         };
         let mut children = Vec::new();
@@ -214,6 +232,7 @@ impl PanelAccessibility {
                         secondary: false,
                         primary: false,
                         symbol: None,
+                        dismiss: false,
                         key: control.key.clone(),
                         label: option.label.clone(),
                         value: Some(option.value.clone()),
@@ -311,8 +330,17 @@ impl PanelAccessibility {
                             .push(builder.label(&SemanticNode::Body(item.id.clone(), None), &text));
                     }
                     Body::Plain(body) => {
-                        item_children
-                            .push(builder.label(&SemanticNode::Body(item.id.clone(), None), body));
+                        let key = SemanticNode::Body(item.id.clone(), None);
+                        // The status of the row in use or in progress
+                        // ("Connected", "No internet") is announced when it
+                        // changes, without moving focus.
+                        item_children.push(
+                            if item.symbol.is_some() && (item.current || item.busy) {
+                                builder.status(&key, body)
+                            } else {
+                                builder.label(&key, body)
+                            },
+                        );
                     }
                     Body::None => {}
                 }
@@ -325,6 +353,9 @@ impl PanelAccessibility {
                 if let Some(slider) = &item.slider {
                     item_children.push(builder.slider(&item.id, slider));
                 }
+                if let Some(input) = &item.input {
+                    item_children.extend(builder.input(&item.id, input));
+                }
                 for action in &item.actions {
                     item_children.push(builder.action(
                         InteractionTarget::Item {
@@ -336,7 +367,7 @@ impl PanelAccessibility {
                 }
                 group_children.push(builder.group(
                     &SemanticNode::Item(item.id.clone()),
-                    &item.title,
+                    &row_name(item),
                     Role::Group,
                     item_children,
                 ));
@@ -365,6 +396,7 @@ impl PanelAccessibility {
             tree: update.clone(),
             actions: builder.actions,
             sliders: builder.sliders,
+            reveals: builder.reveals,
             provider: provider.to_owned(),
         };
         self.adapter.update_if_active(|| update);
@@ -428,6 +460,7 @@ struct Builder<'a> {
     nodes: Vec<(NodeId, Node)>,
     actions: BTreeMap<NodeId, String>,
     sliders: BTreeMap<NodeId, canopa_panel_protocol::PanelSlider>,
+    reveals: BTreeMap<NodeId, String>,
     focus: NodeId,
 }
 impl Builder<'_> {
@@ -477,6 +510,83 @@ impl Builder<'_> {
         node.set_live(Live::Off);
         self.node(key, node)
     }
+    fn status(&mut self, key: &SemanticNode, text: &str) -> NodeId {
+        let mut node = Node::new(Role::Status);
+        node.set_value(text);
+        node.set_live(Live::Polite);
+        self.node(key, node)
+    }
+    /// A text field; a secret one never exposes what is typed.
+    /// The field, and its reveal button when it is secret.
+    fn input(&mut self, item: &str, input: &canopa_panel_protocol::PanelInput) -> Vec<NodeId> {
+        let mut node = Node::new(if input.secret {
+            Role::PasswordInput
+        } else {
+            Role::TextInput
+        });
+        node.set_label(input.label.clone());
+        node.set_live(Live::Off);
+        if !input.secret {
+            node.set_value(self.snapshot.draft(item, &input.key));
+        }
+        // A refusal is announced while focus stays in the field.
+        let mut refusal = None;
+        if let Some((feedback, rejected)) = self.snapshot.input_feedback(item, input) {
+            if rejected {
+                node.set_invalid(accesskit::Invalid::True);
+                refusal = Some(feedback);
+            }
+            node.set_description(feedback);
+        }
+        if self.snapshot.input_read_only(item, &input.key) {
+            node.set_read_only();
+        }
+        node.add_action(Action::Focus);
+        let focus_id = self.snapshot.input_focus_id(item, input);
+        let id = self.node(&SemanticNode::Input(item.into(), input.key.clone()), node);
+        if self.snapshot.focused_action_id() == Some(focus_id.as_str()) {
+            self.focus = id;
+        }
+        self.actions.insert(id, focus_id);
+        let mut nodes = vec![id];
+        if let Some(refusal) = refusal {
+            let mut status = Node::new(Role::Status);
+            status.set_value(refusal);
+            status.set_live(Live::Assertive);
+            nodes.push(self.node(
+                &SemanticNode::Feedback(item.into(), input.key.clone()),
+                status,
+            ));
+        }
+        if input.secret {
+            let shown = self.snapshot.revealed(item, &input.key);
+            let mut reveal = Node::new(Role::Button);
+            reveal.set_label(if shown {
+                fl!("shell-hide-password")
+            } else {
+                fl!("shell-show-password")
+            });
+            reveal.set_toggled(if shown {
+                accesskit::Toggled::True
+            } else {
+                accesskit::Toggled::False
+            });
+            reveal.add_action(Action::Click);
+            let button = self.node(
+                &SemanticNode::Reveal(item.into(), input.key.clone()),
+                reveal,
+            );
+            if self.snapshot.focused_action_id()
+                == Some(self.snapshot.reveal_focus_id(item, input).as_str())
+            {
+                self.focus = button;
+            }
+            self.reveals
+                .insert(button, self.snapshot.input_id(item, input));
+            nodes.push(button);
+        }
+        nodes
+    }
     fn group(
         &mut self,
         key: &SemanticNode,
@@ -504,8 +614,14 @@ impl Builder<'_> {
         });
         node.set_label(action.label.clone());
         node.set_live(Live::Off);
-        node.add_action(Action::Click);
-        node.add_action(Action::Focus);
+        // Join waits for text it can submit: disabled, not clickable.
+        let inert = self.snapshot.action_inert(&action_id);
+        if inert {
+            node.set_disabled();
+        } else {
+            node.add_action(Action::Click);
+            node.add_action(Action::Focus);
+        }
         if let ActionSemantics::Link { uri } = semantics {
             node.set_url(uri);
         }
@@ -527,9 +643,30 @@ impl Builder<'_> {
         if self.snapshot.focused_action_id() == Some(&action_id) {
             self.focus = id;
         }
-        self.actions.insert(id, action_id);
+        if !inert {
+            self.actions.insert(id, action_id);
+        }
         id
     }
+}
+
+/// A list row's name: its title, then what its glyphs show, as in
+/// "Neighbour, secured, fair signal".
+fn row_name(item: &canopa_panel_protocol::PanelItem) -> String {
+    use canopa_ui::network_glyphs::Glyph;
+    let mut parts = vec![item.title.clone()];
+    if item.badge.as_deref().and_then(Glyph::from_symbol) == Some(Glyph::Lock) {
+        parts.push(fl!("shell-a11y-secured"));
+    }
+    if let Some(Glyph::Signal(bars @ 1..)) = item.symbol.as_deref().and_then(Glyph::from_symbol) {
+        parts.push(match bars {
+            4 => fl!("shell-network-signal-strong"),
+            3 => fl!("shell-network-signal-good"),
+            2 => fl!("shell-network-signal-fair"),
+            _ => fl!("shell-network-signal-weak"),
+        });
+    }
+    parts.join(", ")
 }
 
 fn tree(
@@ -556,6 +693,7 @@ impl Drop for PanelAccessibility {
         let mut published = self.published.lock().unwrap();
         published.actions.clear();
         published.sliders.clear();
+        published.reveals.clear();
     }
 }
 

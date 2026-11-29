@@ -33,6 +33,7 @@ const SETTINGS: &str = "org.freedesktop.NetworkManager.Settings";
 const CONNECTION: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const DEVICE: &str = "org.freedesktop.NetworkManager.Device";
 const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+const WIRED_DEVICE: &str = "org.freedesktop.NetworkManager.Device.Wired";
 const ACCESS_POINT: &str = "org.freedesktop.NetworkManager.AccessPoint";
 const ACTIVE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 /// A polkit prompt waits for the person.
@@ -66,6 +67,17 @@ pub struct Device {
     pub connection: Option<String>,
     /// IPv4 addresses with prefix, as in `192.168.1.10/24`.
     pub addresses: Vec<String>,
+    /// The IPv4 default gateway in use.
+    pub gateway: Option<String>,
+    /// The IPv4 DNS servers in use.
+    pub dns: Vec<String>,
+    /// The MAC address, as `52:54:00:12:34:56`; empty when unknown.
+    pub hw_address: String,
+    /// Mb/s of the current link: Wi-Fi's bitrate or Ethernet's speed.
+    pub bitrate: Option<u32>,
+    /// This link's own reachability (`Ip4Connectivity`), which may differ
+    /// from [`Overview::connectivity`] when another link carries traffic.
+    pub connectivity: super::Connectivity,
 }
 
 impl Device {
@@ -90,6 +102,8 @@ pub struct AccessPoint {
     pub strength: u8,
     pub security: Security,
     pub active: bool,
+    /// MHz; see [`super::channel`].
+    pub frequency: u32,
 }
 
 impl AccessPoint {
@@ -105,6 +119,8 @@ pub enum ConnectionKind {
         security: Security,
         /// `ap` for a hotspot, otherwise `infrastructure`.
         hotspot: bool,
+        /// The network does not broadcast its name.
+        hidden: bool,
     },
     Ethernet,
     WireGuard,
@@ -197,6 +213,7 @@ pub struct VpnPlugin {
 /// One reading of NetworkManager.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overview {
+    pub connectivity: super::Connectivity,
     pub wireless_enabled: bool,
     /// False while a hardware switch or airplane-mode key keeps Wi-Fi off.
     pub wireless_hardware_enabled: bool,
@@ -204,6 +221,9 @@ pub struct Overview {
     pub access_points: Vec<AccessPoint>,
     pub connections: Vec<Connection>,
     pub vpn_plugins: Vec<VpnPlugin>,
+    /// The active connection carrying traffic (`PrimaryConnection`), as its
+    /// active-connection path; `None` while nothing does.
+    pub primary: Option<String>,
 }
 
 impl Overview {
@@ -214,7 +234,7 @@ impl Overview {
     /// The saved Wi-Fi connection for an access point, if any.
     pub fn saved_for(&self, ap: &AccessPoint) -> Option<&Connection> {
         self.connections.iter().find(|connection| {
-            matches!(&connection.kind, ConnectionKind::Wifi { ssid, security, hotspot: false }
+            matches!(&connection.kind, ConnectionKind::Wifi { ssid, security, hotspot: false, .. }
                 if *ssid == ap.ssid && *security == ap.security)
         })
     }
@@ -377,6 +397,7 @@ pub fn connection_from(path: &str, settings: &Settings) -> Option<Connection> {
                         .as_deref(),
                 ),
                 hotspot: text(wireless, "mode").as_deref() == Some("ap"),
+                hidden: get::<bool>(wireless, "hidden").unwrap_or(false),
             }
         }
         "802-3-ethernet" => ConnectionKind::Ethernet,
@@ -444,9 +465,11 @@ pub async fn read_with_plugins(
     }
     let manager = all(conn, PATH, MANAGER).await?;
     let mut overview = Overview {
+        connectivity: super::Connectivity::from_nm(get(&manager, "Connectivity").unwrap_or(0)),
         wireless_enabled: get(&manager, "WirelessEnabled").unwrap_or(false),
         wireless_hardware_enabled: get(&manager, "WirelessHardwareEnabled").unwrap_or(true),
         vpn_plugins: vpn_plugins(plugins),
+        primary: path_or_none(get(&manager, "PrimaryConnection")),
         ..Default::default()
     };
     // Active connections, by their settings path.
@@ -519,7 +542,7 @@ pub async fn read_with_plugins(
                 .and_then(|properties| path_or_none(get(&properties, "Connection"))),
             None => None,
         };
-        let mut addresses = Vec::new();
+        let (mut addresses, mut gateway, mut dns) = (Vec::new(), None, Vec::new());
         if let Some(ip4) = path_or_none(get(&device, "Ip4Config"))
             && let Ok(ip) = all(conn, &ip4, "org.freedesktop.NetworkManager.IP4Config").await
         {
@@ -535,12 +558,30 @@ pub async fn read_with_plugins(
                 })
                 .take(16)
                 .collect();
+            gateway = text(&ip, "Gateway").filter(|gateway| !gateway.is_empty());
+            dns = get::<Vec<HashMap<String, OwnedValue>>>(&ip, "NameserverData")
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|data| text(data, "address"))
+                .take(8)
+                .collect();
         }
-        if kind == DeviceKind::Wifi
-            && let Ok(wireless) = all(conn, path.as_str(), WIRELESS).await
-        {
-            let current = path_or_none(get(&wireless, "ActiveAccessPoint"));
-            for ap in get::<Vec<OwnedObjectPath>>(&wireless, "AccessPoints")
+        let wireless = match kind {
+            DeviceKind::Wifi => all(conn, path.as_str(), WIRELESS).await.ok(),
+            _ => None,
+        };
+        // NetworkManager reports Wi-Fi in kbit/s and Ethernet in Mb/s.
+        let bitrate = match &wireless {
+            Some(wireless) => get::<u32>(wireless, "Bitrate").map(|rate| rate / 1000),
+            None => all(conn, path.as_str(), WIRED_DEVICE)
+                .await
+                .ok()
+                .and_then(|wired| get::<u32>(&wired, "Speed")),
+        }
+        .filter(|rate| *rate > 0);
+        if let Some(wireless) = &wireless {
+            let current = path_or_none(get(wireless, "ActiveAccessPoint"));
+            for ap in get::<Vec<OwnedObjectPath>>(wireless, "AccessPoints")
                 .unwrap_or_default()
                 .into_iter()
                 .take(LIMIT)
@@ -563,6 +604,7 @@ pub async fn read_with_plugins(
                     ),
                     strength: get(&properties, "Strength").unwrap_or(0),
                     active: current.as_deref() == Some(ap.as_str()),
+                    frequency: get(&properties, "Frequency").unwrap_or(0),
                     ssid,
                 };
                 let key = (point.ssid.clone(), point.security);
@@ -581,6 +623,13 @@ pub async fn read_with_plugins(
             state: get(&device, "State").unwrap_or(0),
             connection,
             addresses,
+            gateway,
+            dns,
+            hw_address: text(&device, "HwAddress").unwrap_or_default(),
+            bitrate,
+            connectivity: super::Connectivity::from_nm(
+                get(&device, "Ip4Connectivity").unwrap_or(0),
+            ),
         });
     }
     overview.access_points = best.into_values().collect();
@@ -633,6 +682,38 @@ pub async fn set_wireless_enabled(conn: &zbus::Connection, enabled: bool) -> Res
     .await?;
     reply?;
     Ok(())
+}
+
+/// The stored password of a saved WPA-Personal Wi-Fi profile at
+/// `connection` (its settings path), to share it. `None` for a profile
+/// without one. NetworkManager and polkit decide who may read it.
+pub async fn wifi_password(
+    conn: &zbus::Connection,
+    connection: &str,
+) -> Result<Option<String>, Error> {
+    const SECURITY: &str = "802-11-wireless-security";
+    let profile = proxy(conn, connection, CONNECTION).await?;
+    let reply = tokio::time::timeout(
+        AUTHORIZATION,
+        profile.call_with_flags::<_, _, Settings>(
+            "GetSecrets",
+            zbus::proxy::MethodFlags::AllowInteractiveAuth.into(),
+            &(SECURITY,),
+        ),
+    )
+    .await?;
+    let secrets = match reply {
+        Ok(secrets) => secrets.unwrap_or_default(),
+        // An open network has no security setting to ask for.
+        Err(zbus::Error::MethodError(name, ..)) if name.ends_with(".InvalidSetting") => {
+            return Ok(None);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    Ok(secrets
+        .get(SECURITY)
+        .and_then(|security| get::<String>(security, "psk"))
+        .filter(|psk| !psk.is_empty() && psk.len() <= 64))
 }
 
 /// A connection the page read: its settings path and UUID.

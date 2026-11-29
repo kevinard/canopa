@@ -200,22 +200,21 @@ async fn assert_wifi_provider_v5_closes(current: Option<&str>, legacy: Option<&s
     .unwrap()
     .unwrap();
     assert_eq!(response.revision, 1);
-    let v5::Content::Form(form) = response.content else {
-        panic!("form")
+    let v5::Content::Rich(panel) = response.content else {
+        panic!("the rich panel")
     };
-    assert!(
-        matches!(&form.elements[0], v5::FormElement::Status { title, .. } if title == "Wi-Fi unavailable")
-    );
-    let v5::FormElement::Button { id, label } = &form.elements[1] else {
-        panic!("missing Wi-Fi retry control");
-    };
-    assert_eq!(label, "Check again");
+    assert_eq!(panel.title, "Wi-Fi");
+    assert!(panel.error.is_some());
+    let retry = &panel.actions[0];
+    assert_eq!(retry.label, "Check again");
     input
         .write_all(
             &v5::HostMessage::event(
                 response.revision,
-                v5::Interaction::Form(v5::FormEvent::ButtonActivated {
-                    element_id: id.clone(),
+                v5::Interaction::Rich(canopa_panel_protocol::InteractionEvent::Invoke {
+                    target: canopa_panel_protocol::InteractionTarget::Content,
+                    action_key: retry.key.clone(),
+                    value: None,
                 }),
             )
             .encode()

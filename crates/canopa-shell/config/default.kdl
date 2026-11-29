@@ -164,9 +164,9 @@ bar "main" {
         // Panels keep 8 px from the bar and line up with its top and bottom;
         // the margin away from the bar holds the panel's shadow.
         ui { margin 12 24 16 8; radius 24; border width=1 color="border"; }
-        // Adjacent switches pair into tiles: Wi-Fi and Bluetooth, then
-        // Do Not Disturb and Keep awake.
-        start "network" "bluetooth"
+        // Adjacent switches pair into tiles: Bluetooth and Airplane mode (shown
+        // when the machine has radios), then Do Not Disturb and Keep awake.
+        start "network" "bluetooth" "airplane-mode"
         center "notifications" "idle-inhibitor" "volume" "power-and-brightness"
         // Trailing buttons form a compact footer with two columns.
         // Hibernate appears only when logind answers CanHibernate with "yes".
@@ -327,6 +327,9 @@ modules {
     }
     // Manual keep-awake control in Quick settings, initially off.
     module "idle-inhibitor"
+    // Airplane mode switches every radio off through rfkill; it hides on
+    // machines without radios.
+    module "airplane-mode"
     // Click opens the Center; right-click toggles DND.
     module "notifications" {
         ui { padding 9 0; }

@@ -389,11 +389,9 @@ impl State {
                     direction::row([
                         text(label).width(Length::Fill).into(),
                         kit::glyph(
-                            if open {
-                                "chevron-down"
-                            } else {
-                                "chevron-right"
-                            },
+                            // A disclosure points down while closed and up while open;
+                            // a right chevron is for going to another page.
+                            if open { "chevron-up" } else { "chevron-down" },
                             16.0,
                             kit::Tint::Muted,
                         ),
@@ -1428,7 +1426,10 @@ impl State {
             }
             Message::Power(event) => return self.power.update(event, power::message),
             Message::Sound(event) => return self.sound.update(event, sound::message),
-            Message::Network(event) => return self.network.update(event, network::message),
+            Message::Network(event) => {
+                let update = self.network.update(event.clone(), network::message);
+                return Task::batch([update, self.network_event(&event)]);
+            }
             Message::NetworkForm(edit) => return self.network_edit(edit),
             Message::Bluetooth(event) => return self.bluetooth.update(event, bluetooth::message),
             Message::BluetoothForm(edit) => return self.bluetooth_edit(edit),
@@ -1558,8 +1559,12 @@ impl State {
             self.display_profiles.selected = Some(profile);
             self.display_profiles.prominent = true;
         }
+        let route = match request.network {
+            Some(link) => self.deep_link(link),
+            None => Task::none(),
+        };
         self.search.clear();
-        Task::batch([self.update(Message::Page(page)), raise()])
+        Task::batch([self.update(Message::Page(page)), route, raise()])
     }
     /// A file-backed page saved: adopt the save, then apply the shared-document rule.
     fn file_saved(&mut self, page: Page, saved: Snapshot) {
@@ -1756,6 +1761,22 @@ impl State {
         }
         if self.page == Page::Network {
             subscriptions.push(self.network.subscription(Message::Network));
+            if self.network_forms.escapable() {
+                // Text fields take Escape for themselves; the page still closes.
+                subscriptions.push(iced::event::listen_with(|event, _, _| match event {
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                        modifiers,
+                        ..
+                    }) if modifiers.is_empty() => Some(Message::NetworkForm(network::Edit::Escape)),
+                    _ => None,
+                }));
+            }
+            if self.network_animating() {
+                subscriptions.push(
+                    iced::window::frames().map(|at| Message::NetworkForm(network::Edit::Frame(at))),
+                );
+            }
         }
         if self.page == Page::Bluetooth {
             subscriptions.push(self.bluetooth.subscription(Message::Bluetooth));
@@ -1832,6 +1853,11 @@ impl State {
             // Typed passwords do not outlive the page, and one page's
             // result or error is not shown on another.
             self.users_forms.clear_secrets();
+            self.network_forms.clear_secrets();
+            // Leaving Network ends a deep link's wait.
+            if self.page == Page::Network {
+                self.network_forms.forget_route();
+            }
             self.notice.clear();
         }
         let changed = page != self.page;
@@ -1891,6 +1917,11 @@ impl State {
         .spacing(6);
         // Keep this child present so asynchronous notices do not replace the
         // page's widget tree and discard keyboard focus or typed drafts.
+        // A Network subpage leads with the way back instead of the page title.
+        let title: Element<'_, Message> = match self.page {
+            Page::Network => self.network_heading().unwrap_or(title.into()),
+            _ => title.into(),
+        };
         let title = column![
             title,
             semantic(
@@ -2007,6 +2038,12 @@ impl State {
             }
             _ => content,
         };
+        // Entering or leaving a Network subpage moves the focus to its way
+        // back, or to the row it opened from.
+        let network_focus = match self.page {
+            Page::Network => self.network_forms.focus(),
+            _ => Default::default(),
+        };
         let window = focus::group(
             // The sidebar leads: on the right in right-to-left languages.
             direction::row([
@@ -2016,9 +2053,10 @@ impl State {
             ]),
             self.trial.as_ref().map(|_| Message::Decision(false)),
             format!(
-                "{:?}-{}-{:?}",
+                "{:?}-{}-{}-{:?}",
                 self.page,
                 self.trial.is_some(),
+                network_focus.0,
                 if self.page == Page::Displays {
                     self.monitors
                         .iter()
@@ -2030,6 +2068,8 @@ impl State {
             ),
             if self.trial.is_some() {
                 "settings-button-revert".into()
+            } else if !network_focus.1.is_empty() {
+                network_focus.1
             } else {
                 navigation::link_id(entry)
             },
@@ -4122,8 +4162,14 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
                 .selected
                 .clone_from(&request.display_profile);
             state.display_profiles.prominent = request.display_profile.is_some();
+            // Nothing is loaded yet: the link waits for the networks, with
+            // its fallback timer running from now.
+            let route = match request.network.clone() {
+                Some(link) => state.deep_link(link),
+                None => Task::none(),
+            };
             let page_task = state.update(Message::Page(page));
-            (state, Task::batch([task, page_task]))
+            (state, Task::batch([task, page_task, route]))
         },
         State::update,
         State::view,

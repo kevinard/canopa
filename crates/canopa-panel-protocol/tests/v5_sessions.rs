@@ -138,6 +138,7 @@ fn rich_actions_retain_opaque_values_and_require_the_current_revision() {
         secondary: false,
         primary: false,
         symbol: None,
+        dismiss: false,
         key: "opaque".into(),
         label: "Clear".into(),
         value: Some("domain-revision".into()),
@@ -178,6 +179,7 @@ fn rich_membership_checks_section_options_and_item_actions_including_links() {
         secondary: false,
         primary: false,
         symbol: None,
+        dismiss: false,
         key: key.into(),
         label: key.into(),
         value: Some("domain-token".into()),
@@ -211,6 +213,7 @@ fn rich_membership_checks_section_options_and_item_actions_including_links() {
             }),
             metadata: vec![],
             actions: vec![action("open")],
+            ..Default::default()
         }],
     });
     let mut session = Session::default();
@@ -278,6 +281,7 @@ fn advertised_actions_must_fit_the_event_limit_including_json_escapes() {
                 secondary: false,
                 primary: false,
                 symbol: None,
+                dismiss: false,
                 key: "run".into(),
                 label: "Run".into(),
                 value: Some(large),
@@ -567,6 +571,7 @@ fn activation_is_opted_in_revision_bound_bounded_and_absent_from_legacy_events()
                 ..v4::PanelAction::new("open", "Open")
             }],
             error: None,
+            ..Default::default()
         })
     };
     let event = |revision| {
@@ -619,6 +624,7 @@ fn opted_in_actions_reserve_the_complete_escaped_token_envelope() {
         sections: vec![],
         actions: vec![v4::PanelAction::new("open", "Open")],
         error: None,
+        ..Default::default()
     };
     content.actions[0].value = Some("x".repeat(46 * 1024));
     assert!(Content::Rich(content.clone()).validate().is_ok());
@@ -676,5 +682,116 @@ fn activation_opt_in_keeps_old_strict_host_events_and_permissive_actions_compati
     assert!(
         serde_json::from_slice::<OldEvent>(&new).is_err(),
         "context must never be sent unless the provider opts in"
+    );
+}
+
+#[test]
+fn list_rows_submit_their_input_within_its_bound_and_validate_its_cancel() {
+    let row = |input: v4::PanelInput| v4::PanelItem {
+        id: "home".into(),
+        title: "Home".into(),
+        symbol: Some("network-wireless-signal-good-symbolic".into()),
+        badge: Some("network-wireless-encrypted-symbolic".into()),
+        actions: vec![
+            v4::PanelAction::new("connect", "Connect").primary(),
+            v4::PanelAction::new("cancel", "Cancel"),
+        ],
+        input: Some(input),
+        ..Default::default()
+    };
+    let password = v4::PanelInput {
+        key: "connect".into(),
+        label: "Password for Home".into(),
+        secret: true,
+        max_bytes: 63,
+        min_bytes: 8,
+        cancel: Some("cancel".into()),
+        ..Default::default()
+    };
+    let content = |item| {
+        let mut content = v4::PanelContent::new("Wi-Fi");
+        content.sections.push(v4::PanelSection {
+            id: "networks".into(),
+            title: String::new(),
+            icon: None,
+            items: vec![item],
+            controls: vec![],
+        });
+        Content::Rich(content)
+    };
+    let mut session = Session::default();
+    let response = session
+        .replace(content(row(password.clone())), Update::Replace)
+        .unwrap();
+    let submit = |value: &str| {
+        HostMessage::event(
+            response.revision,
+            Interaction::Rich(RichEvent::Invoke {
+                target: v4::InteractionTarget::Item { id: "home".into() },
+                action_key: "connect".into(),
+                value: Some(value.into()),
+            }),
+        )
+    };
+    assert!(session.accepts(&submit("correct horse")));
+    assert!(session.accepts(&submit(&"x".repeat(63))));
+    assert!(
+        !session.accepts(&submit(&"x".repeat(64))),
+        "longer than the field"
+    );
+    assert!(!session.accepts(&submit("nul\0byte")));
+    assert!(
+        !session.accepts(&submit("short")),
+        "shorter than the field's minimum"
+    );
+
+    let invalid = |input: v4::PanelInput| content(row(input)).validate().is_err();
+    assert!(invalid(v4::PanelInput {
+        max_bytes: 0,
+        ..password.clone()
+    }));
+    assert!(invalid(v4::PanelInput {
+        max_bytes: v4::MAX_INPUT_BYTES + 1,
+        ..password.clone()
+    }));
+    assert!(invalid(v4::PanelInput {
+        cancel: Some("unpublished".into()),
+        ..password.clone()
+    }));
+    assert!(invalid(v4::PanelInput {
+        cancel: Some("connect".into()),
+        ..password.clone()
+    }));
+    assert!(invalid(v4::PanelInput {
+        label: " ".into(),
+        ..password.clone()
+    }));
+    let mut path_symbol = row(password);
+    path_symbol.symbol = Some("../wifi".into());
+    assert!(
+        content(path_symbol).validate().is_err(),
+        "a symbol is a name, not a path"
+    );
+}
+
+#[test]
+fn list_row_fields_are_omitted_at_their_defaults() {
+    let item = v4::PanelItem {
+        id: "plain".into(),
+        title: "Plain".into(),
+        ..Default::default()
+    };
+    let encoded = serde_json::to_value(&item).unwrap();
+    for field in ["symbol", "badge", "current", "busy", "input", "too_short"] {
+        assert!(
+            encoded.get(field).is_none(),
+            "{field} must not change legacy bytes"
+        );
+    }
+    assert!(
+        serde_json::to_value(v4::PanelContent::new("Panel"))
+            .unwrap()
+            .get("busy")
+            .is_none()
     );
 }

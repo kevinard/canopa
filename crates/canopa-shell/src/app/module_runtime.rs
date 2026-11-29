@@ -714,6 +714,14 @@ impl ModuleRuntime {
         self.interactions.retain(|id, _| retained_ids.contains(id));
     }
 
+    /// The states of every module of a kind.
+    pub(super) fn states_of_kind(&self, kind: ModuleKind) -> impl Iterator<Item = &ModuleState> {
+        self.store
+            .ids_by_kind(kind)
+            .iter()
+            .filter_map(|id| self.states.get(id))
+    }
+
     pub(super) fn has_kind(&self, kind: ModuleKind) -> bool {
         !self.store.ids_by_kind(kind).is_empty()
     }
@@ -2767,13 +2775,11 @@ mod tests {
     fn network_state_changed_updates_module() {
         let mut app = make_network_app();
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Network(
-            NetworkEvent::StateChanged {
+            NetworkEvent::StateChanged(crate::modules::network::NetworkState {
                 connectivity: NetworkConnectivity::Full,
                 label: Some("Home".into()),
-                kind: None,
-                vpn: Vec::new(),
-                wireless: None,
-            },
+                ..Default::default()
+            }),
         )));
         let id = ModuleId::new("network");
         match app.modules.state(&id) {
@@ -2802,13 +2808,10 @@ mod tests {
     fn network_state_not_updated_without_network_module() {
         let (mut app, _) = App::boot(Config::default(), vec![]);
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Network(
-            NetworkEvent::StateChanged {
+            NetworkEvent::StateChanged(crate::modules::network::NetworkState {
                 connectivity: NetworkConnectivity::Full,
-                label: None,
-                kind: None,
-                vpn: Vec::new(),
-                wireless: None,
-            },
+                ..Default::default()
+            }),
         )));
         let id = ModuleId::new("network");
         assert!(app.modules.state(&id).is_none());

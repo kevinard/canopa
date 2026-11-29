@@ -185,17 +185,13 @@ impl App {
             .width
             .unwrap_or_else(|| bar.panel.max_width.unwrap_or(360).min(360));
         let content_width = panel_width as f32 - ui.padding.horizontal();
-        // Switches pair into two-up tiles: Do Not Disturb, Keep awake, and the
-        // Wi-Fi and Bluetooth radios when their services report a state.
+        // Switches become two-up tiles: Do Not Disturb, Keep awake, Airplane
+        // mode, and radios linked to a provider that reports a switch. The
+        // network keeps its row, which names the Wi-Fi network.
         let tileable = |id: &crate::modules::ModuleId| match self.modules.kind_for(id) {
-            Some(ModuleKind::Notifications | ModuleKind::IdleInhibitor) => true,
-            Some(ModuleKind::Network) => matches!(
-                self.module_render_state(ModuleKind::Network, id, &origin_surface),
-                crate::modules::ModuleState::Network(crate::modules::network::NetworkState {
-                    wireless: Some(_),
-                    ..
-                })
-            ),
+            Some(
+                ModuleKind::Notifications | ModuleKind::IdleInhibitor | ModuleKind::AirplaneMode,
+            ) => true,
             Some(ModuleKind::Button) => self.modules.has_provider_switch(id),
             _ => false,
         };
@@ -209,17 +205,20 @@ impl App {
                 .max(168.0);
             content_width >= 2.0 * tile_width + ui.gap.px()
         };
+        // Runs of two or more switches flow into a two-column grid; an odd
+        // last tile keeps half the width, beside the others.
         if is_bar_panel && adaptive && tiles_fit() {
             let mut index = 0;
-            while index + 1 < layout.len() {
-                let (first, second) = (&layout[index], &layout[index + 1]);
-                if first.zone == second.zone && tileable(&first.id) && tileable(&second.id) {
-                    paired_toggles.insert(first.id.clone());
-                    paired_toggles.insert(second.id.clone());
-                    index += 2;
-                } else {
-                    index += 1;
+            while index < layout.len() {
+                let end = (index..layout.len())
+                    .find(|&next| {
+                        layout[next].zone != layout[index].zone || !tileable(&layout[next].id)
+                    })
+                    .unwrap_or(layout.len());
+                if end - index >= 2 {
+                    paired_toggles.extend(layout[index..end].iter().map(|entry| entry.id.clone()));
                 }
+                index = end.max(index + 1);
             }
         }
         // Use the configured order so an invisible module still separates
@@ -315,9 +314,11 @@ impl App {
                     .iter()
                     .any(|(zone, id)| *zone == Zone::End && id == origin),
                 // Quick settings opened from a key or the bar itself sits by
-                // the status group that also opens it.
+                // the status group that also opens it, and so does a panel
+                // opened from it (Wi-Fi), so Back returns to the same place.
                 _ => {
-                    matches!(tree.content, crate::surface::panel::PanelContent::BarPanel)
+                    (matches!(tree.content, crate::surface::panel::PanelContent::BarPanel)
+                        || self.foreground.panel_return_to_bar())
                         && layout.iter().any(|(zone, id)| {
                             *zone == Zone::End
                                 && matches!(

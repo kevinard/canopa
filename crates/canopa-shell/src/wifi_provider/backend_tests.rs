@@ -89,3 +89,22 @@ async fn open_provider_tracks_the_status_bundle_and_retires_credentials() {
     provider.synchronize().await.unwrap();
     assert_eq!(provider.backend_name(), BackendName::Iwd);
 }
+
+#[test]
+fn a_credential_prompt_never_formats_the_password() {
+    let prompt = CredentialPrompt {
+        device_id: "device".into(),
+        network: WifiNetwork {
+            id: "home".into(),
+            label: "Home".into(),
+            signal_strength: 80,
+            security: WifiSecurity::Personal,
+            known: false,
+            active: false,
+        },
+        value: "hunter22".into(),
+        error: None,
+        hidden: false,
+    };
+    assert!(!format!("{prompt:?}").contains("hunter22"));
+}

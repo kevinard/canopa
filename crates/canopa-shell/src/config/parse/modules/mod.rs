@@ -35,6 +35,13 @@ pub(super) fn dispatch(
     command_policy: &CommandPolicy,
 ) -> ConfigResult<ModuleParams> {
     match kind {
+        ModuleKind::AirplaneMode => {
+            if let Some(children) = node.children() {
+                let fields = &["type", "actions"];
+                ctx.validate_child_schema(children, fields, fields)?;
+            }
+            Ok(ModuleParams::AirplaneMode)
+        }
         ModuleKind::IdleInhibitor => {
             idle_inhibitor::parse_ctx(node, ctx).map(ModuleParams::IdleInhibitor)
         }
@@ -79,6 +86,7 @@ mod tests {
         matches!(
             kind,
             ModuleKind::Battery
+                | ModuleKind::AirplaneMode
                 | ModuleKind::IdleInhibitor
                 | ModuleKind::Clock
                 | ModuleKind::Notifications
