@@ -80,7 +80,7 @@ Paths are relative to `crates/canopa-files/src/`.
 | `recovery_catalog.rs` | Read-only, coalescing Recovery catalog reader. |
 | `local_volumes.rs`, `local_volumes/`, `local_activity.rs`, `storage.rs` | GIO helper process, device requests and questions, network mounts, the global activity gate for device removal, and the persisted known-volume roots. |
 | `network.rs` | Server address parsing, GVFS backend packages, FUSE paths. |
-| `file_clipboard.rs`, `file_clipboard/` | File clipboard formats and the private Wayland `ext-data-control-v1` connection. |
+| `file_clipboard.rs`, `file_clipboard/` | File clipboard formats, Cut remainders and the `canopa-clipboard` worker that publishes them. |
 | `archives.rs`, `bulk_rename.rs`, `templates.rs` | Archive create/extract, bulk rename rules and preview, Templates folder. |
 | `configuration.rs`, `configuration/`, `interface.rs`, `interface_config.rs`, `preferences.rs` | The `files` config namespace, live reload, commands and shortcuts, global and per-folder view preferences. |
 | `personal_folders.rs`, `file_properties.rs`, `history_labels.rs`, `i18n.rs` | XDG user directories, Properties metadata, operation labels, Fluent strings (`i18n/en`, `i18n/fr`). |
@@ -483,8 +483,9 @@ reader per owner (150 ms), in pages of 256. Saved versions live in hidden
 
 Copy and Cut publish `x-special/gnome-copied-files`, `text/uri-list` and
 `application/x-kde-cutselection` on Files' own Wayland connection using
-`ext-data-control-v1`, separate from Iced's text clipboard
-(`file_clipboard/wayland/`). This interoperates with GTK and KDE file managers.
+Wayland data control, separate from Iced's text clipboard
+(`file_clipboard/wayland.rs` on a [`canopa-clipboard`](foundations.md#clipboard)
+worker). This interoperates with GTK and KDE file managers.
 Reads accept local file URIs only, up to 16 MiB within 5 s; `..` spellings and
 unescaped whitespace are refused.
 

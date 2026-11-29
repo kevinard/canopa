@@ -13,6 +13,7 @@ members = [
   "crates/canopa-pinentry",
   "crates/canopa-widgets",
   "crates/canopa-assets",
+  "crates/canopa-clipboard",
   "crates/canopa-file",
   "crates/canopa-files",
   "crates/canopa-config",
@@ -38,6 +39,7 @@ canopa-session-ui = { path = "crates/canopa-session-ui" }
 canopa-widgets = { path = "crates/canopa-widgets" }
 canopa-assets = { path = "crates/canopa-assets" }
 canopa-notify-client = { path = "crates/canopa-notify-client" }
+canopa-clipboard = { path = "crates/canopa-clipboard" }
 canopa-file = { path = "crates/canopa-file" }
 canopa-config = { path = "crates/canopa-config" }
 canopa-theme = { path = "crates/canopa-theme" }

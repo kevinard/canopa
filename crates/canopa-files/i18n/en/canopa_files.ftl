@@ -1138,16 +1138,13 @@ files-network-connect = Connect
 
 ## Clipboard, drag and drop, search
 
-files-clipboard-cut-update-stopped = The file clipboard stopped before updating the Cut selection
 files-clipboard-unavailable-retry = The file clipboard is starting or unavailable. Try again.
 files-clipboard-storage-not-ready = Source storage is not ready. Try again after it becomes available.
 files-clipboard-identities-exhausted = Clipboard identities exhausted. Restart Files.
 files-clipboard-prepare-stopped = The operation worker stopped before preparing the selection
 files-clipboard-nothing-ready = The clipboard contains no ready file selection. Wait for Copy or Cut to finish, then try again.
-files-clipboard-stopped = The file clipboard stopped before replying
 files-clipboard-selection-gone = The prepared selection is no longer available
 files-clipboard-unavailable = The file clipboard is unavailable
-files-clipboard-not-accepted = The file clipboard stopped before accepting the selection
 files-clipboard-original-gone = The original selection is unavailable. Copy or Cut the files again.
 files-drag-worker-stopped = The drag preparation worker stopped before replying
 files-drag-changed = The dragged file list changed or was cancelled. Start a new drag.
@@ -1485,9 +1482,8 @@ files-clipboard-compositor-silent = The compositor did not respond while startin
 files-clipboard-starting = The file clipboard is starting. Try again.
 files-clipboard-disconnected = The Wayland file clipboard was disconnected
 files-clipboard-replaced = The clipboard was replaced before Copy or Cut finished
-files-clipboard-unsupported = The compositor does not support the file clipboard protocol (ext-data-control-v1)
+files-clipboard-unsupported = The compositor supports no clipboard data-control protocol (ext-data-control-v1 or wlr-data-control)
 files-clipboard-no-seat = No Wayland input seat is available
-files-clipboard-read-unfinished = The clipboard did not finish reading
 files-clipboard-worker-stopped = The file clipboard worker stopped unexpectedly
 files-clipboard-busy-unavailable = The file clipboard is busy or unavailable. Try again.
 files-clipboard-no-files = The clipboard contains no files

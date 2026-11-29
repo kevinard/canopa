@@ -334,6 +334,37 @@ headless profiles can use it.
 | `watch` | inotify watching of paths, including atomic replacement and missing parents |
 | `executable` | `current()` and `installed()`: paths that still start the right release after a package upgrade replaced the running executable |
 
+## Clipboard
+
+[`canopa-clipboard`](../../crates/canopa-clipboard/src/lib.rs) is the one
+data-control client: Shell clipboard history, Files' file clipboard and
+the portal's Clipboard bridge each start their own worker
+([ADR 0162](../adr/0162-share-one-data-control-clipboard-worker.md)). A worker is
+a thread with a second, named Wayland connection (it never consumes
+`WAYLAND_SOCKET`), optionally pinned to the compositor's process ID. It owns the
+current offer, every source it published and every transfer pipe; callers queue
+requests and watch a `Snapshot` (generation, offered types, own ownership).
+
+- It binds `ext-data-control-v1`, or `zwlr_data_control_manager_v1` (version 2
+  at most) when the compositor offers only the wlroots protocol, so the Shell and
+  Files keep their clipboard on other wlroots-based compositors. The two share
+  every object and event the worker uses. `CANOPA_CLIPBOARD_PROTOCOL=ext|wlr`
+  limits the choice, to diagnose one protocol on a compositor that offers both.
+
+- Each source also offers a private `application/x-canopa-owner-…` marker, so a
+  worker recognises its own selection even beside other Canopa processes. Markers
+  never appear in snapshots, and the portal refuses them from remote peers.
+- Sources serve in-memory payloads, or forward each paste request to the caller
+  with a serial (the portal streams them from the remote peer, and the peer sees
+  end of file only after the caller reports success).
+- Reads are bounded per type, finish within 5 s and confirm with a round trip
+  that the selection did not change. Streams are idle-limited to 30 s and live at
+  most 300 s. A selection change voids every read, stream and forwarded transfer
+  of the previous offer. At most 16 pipes are open per worker; offers beyond 128
+  types or 256-byte names are marked invalid.
+- Policy stays with the caller: which types to read, how to word errors, what an
+  empty selection means.
+
 ## Translations
 
 Crate: [`canopa-i18n`](../../crates/canopa-i18n/src/lib.rs). How to add strings

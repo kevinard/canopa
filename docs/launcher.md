@@ -464,21 +464,43 @@ running Shell.
 Both recording and image capture are off by default. You can also type `clip`
 in Applications and select **Turn on clipboard history**.
 
-Use `clip invoice` to find recent text and `clip PNG` to find PNG images. Image
-rows show a thumbnail, format and dimensions. Enter copies the selected entry
-to the system clipboard. Images retain their original bytes and format. Tab
-offers **Remove from history** for either kind and **Save as snippet** for text.
-**Clear clipboard history** removes all recent copies. Turning off recording
-clears the list, while turning off image capture clears its images.
+Each copy becomes one entry. History keeps what Canopa understands of it:
 
-History deduplicates copies.
-Text entries are limited to 16 KiB of UTF-8. Image history accepts PNG, JPEG, GIF
-and WebP offers up to 8 MiB and 4096 pixels per side, with a 32 MiB total budget
-for encoded images and thumbnails. Shell skips offers marked sensitive.
-Recording requires `wl-clipboard` (`wl-paste` and `wl-copy`) and Wayland data
-control support. History is kept in memory only and is lost when the Shell
-restarts. Enabled
-recording can capture the current clipboard selection when Shell starts.
+| Copy | Kept | Row |
+| --- | --- | --- |
+| Files from a file manager | The file list | First file name and how many others, then its folder |
+| An image, with image capture on | The image and any plain text offered with it | Thumbnail, format and dimensions |
+| Formatted text | Plain text and its HTML | The text, described as a formatted copy |
+| Plain text | The text | The text |
+
+Use `clip invoice` to find recent text, `clip report.pdf` to find copied files and
+`clip PNG` to find PNG images. Enter puts the entry back on the clipboard with
+everything history kept: formatting for apps that accept HTML, the original bytes
+and format of an image, and files ready to paste in a file manager. Files always
+come back as a copy, so pasting an old Cut never moves them. Tab offers **Remove
+from history** for every kind and **Save as snippet** for text, including the
+text of an image. **Clear clipboard history** removes all recent copies. Turning
+off recording clears the list, while turning off image capture clears its images.
+
+History deduplicates copies. Text is limited to 16 KiB of UTF-8 and its HTML to
+256 KiB; a larger HTML part is dropped and the text kept. A file list holds up to
+1,024 local files in 64 KiB. Images can be PNG, JPEG, GIF or WebP up to 8 MiB and 4096
+pixels per side. All entries share a 32 MiB memory budget.
+
+Some copies never enter history:
+
+- copies marked sensitive by a password manager;
+- copies that only offer HTML, such as a browser's Copy Image while image capture
+  is off;
+- an emptied clipboard. Wayland does not tell a deliberate clear apart from the
+  copying application quitting, so history keeps the entry either way. Remove it
+  with Tab, or rely on the password manager marking it sensitive.
+
+Recording needs Wayland data control: `ext-data-control-v1`, which Canopa's
+compositor provides, or the older `wlr-data-control` of wlroots-based compositors. History is kept in memory only and is lost when the Shell
+restarts; an entry you put back stays on the clipboard until something else is
+copied or the Shell exits. Enabled recording can capture the current clipboard
+selection when Shell starts.
 
 Type `snip` and select **New snippet from clipboard** to save the current text
 with a name. This works with recording off. For example, `snip invoice footer`
@@ -498,4 +520,5 @@ local search keywords.
 - Calculations need `qalc`; zoned times need GNU `date`.
 - Currency conversion, compound quantities (`5 ft 2 in`) and scientific-notation
   input are not supported.
-- Clipboard history is not kept across Shell restarts.
+- Clipboard history is not kept across Shell restarts, and an entry put back on
+  the clipboard leaves it when the Shell exits.

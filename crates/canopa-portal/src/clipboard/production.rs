@@ -2,6 +2,11 @@ use super::*;
 use crate::clipboard_transport::{Bridge, Snapshot};
 use futures_util::StreamExt;
 
+/// A session stays open while its worker runs and the offer stays within limits.
+fn open(snapshot: &Snapshot) -> bool {
+    snapshot.ready && !snapshot.invalid
+}
+
 struct Monitor(tokio::task::JoinHandle<()>);
 impl Drop for Monitor {
     fn drop(&mut self) {
@@ -32,7 +37,7 @@ impl Production {
                     biased;
                     _ = async {while !*closing.borrow() {if closing.changed().await.is_err() {break;}}} => {revoker.revoke(); break;},
                     result=changed.changed()=> {
-                        if result.is_err() || !changed.borrow().ready { ended.send_replace(true); break; }
+                        if result.is_err() || !open(&changed.borrow()) { ended.send_replace(true); break; }
                     }
                 }
             }
@@ -42,7 +47,7 @@ impl Production {
         let events = futures_util::stream::unfold((snapshots, transfers, true), |(mut snapshots, mut transfers, mut initial)| async move {
             loop {
                 fn info(snapshot: &Snapshot) -> Option<Event> {
-                    snapshot.ready.then(|| Event::OwnerChanged { mime_types: snapshot.mime_types.clone(), session_is_owner: snapshot.session_is_owner })
+                    open(snapshot).then(|| Event::OwnerChanged { mime_types: snapshot.types.to_vec(), session_is_owner: snapshot.owner.is_some() })
                 }
                 if initial {
                     initial = false;
@@ -59,9 +64,9 @@ impl Production {
                     transfer=transfers.recv()=> {
                         let transfer = transfer?;
                         let current = snapshots.borrow().clone();
-                        if !current.ready { return None; }
-                        if current.session_is_owner && current.generation == transfer.generation {
-                            return Some((Event::Transfer {mime_type: transfer.mime_type, serial: transfer.serial}, (snapshots, transfers, initial)));
+                        if !open(&current) { return None; }
+                        if current.owner.is_some() && current.generation == transfer.generation {
+                            return Some((Event::Transfer {mime_type: transfer.mime, serial: transfer.serial}, (snapshots, transfers, initial)));
                         }
                     }
                 }
@@ -74,7 +79,7 @@ impl Production {
         })
     }
     pub fn is_closed(&self) -> bool {
-        !self.bridge.snapshots().borrow().ready
+        !open(&self.bridge.snapshots().borrow())
     }
     pub(crate) fn revoker(&self) -> std::io::Result<crate::clipboard_transport::Revoker> {
         self.bridge.revoker()

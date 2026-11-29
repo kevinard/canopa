@@ -45,46 +45,62 @@ impl Session {
                         let remove =
                             named(&fl!("shell-clipboard-remove"), Command::Forget(entry.id));
                         let id = format!("recent:{}", entry.id);
+                        let save = || {
+                            named(
+                                &fl!("shell-clipboard-save-as-snippet"),
+                                Command::DraftFromHistory(entry.id),
+                            )
+                        };
                         match &entry.content {
-                            Content::Text(text) if matches_text(query, text.as_str()) => {
+                            Content::Text { text, html } if matches_text(query, text.as_str()) => {
+                                let description = if html.is_some() {
+                                    fl!("shell-clipboard-formatted-copy")
+                                } else {
+                                    fl!("shell-clipboard-recent-copy")
+                                };
                                 Some(self.clipboard_entry(
                                     id,
                                     text.preview(),
-                                    &fl!("shell-clipboard-recent-copy"),
-                                    vec![
-                                        copy,
-                                        named(
-                                            &fl!("shell-clipboard-save-as-snippet"),
-                                            Command::DraftFromHistory(entry.id),
-                                        ),
-                                        remove,
-                                    ],
+                                    &description,
+                                    vec![copy, save(), remove],
                                 ))
                             }
-                            Content::Image(image) => {
+                            Content::Image { image, text } => {
                                 let description = image.description();
                                 // English words always match, beside the translated ones.
-                                if !matches_text(query, &format!("Image {description}"))
-                                    && !matches_text(
-                                        query,
-                                        &fl!(
-                                            "shell-clipboard-image-named",
-                                            description = description.clone()
-                                        ),
-                                    )
+                                let named_image = fl!(
+                                    "shell-clipboard-image-named",
+                                    description = description.clone()
+                                );
+                                let companion = text.as_ref().map_or("", |text| text.as_str());
+                                if !matches_text(
+                                    query,
+                                    &format!("Image {description}\n{companion}"),
+                                ) && !matches_text(query, &format!("{named_image}\n{companion}"))
                                 {
                                     return None;
                                 }
+                                let mut actions = vec![copy];
+                                actions.extend(text.as_ref().map(|_| save()));
+                                actions.push(remove);
                                 let mut row = self.clipboard_entry(
                                     id,
                                     fl!("shell-clipboard-image"),
                                     &description,
-                                    vec![copy, remove],
+                                    actions,
                                 );
                                 if let PanelMenuEntryTarget::Launcher(target) = &mut row.target {
                                     target.thumbnail = Some(image.thumbnail().clone());
                                 }
                                 Some(row)
+                            }
+                            Content::Files(files) if matches_text(query, &files.search_text()) => {
+                                Some(self.clipboard_entry(
+                                    id,
+                                    files.label(),
+                                    &files.folder(),
+                                    vec![copy, remove],
+                                ))
                             }
                             _ => None,
                         }
@@ -174,7 +190,7 @@ impl Session {
             return fl!("shell-clipboard-loading");
         }
         if scope == Scope::Clipboard {
-            if let Some(error) = self.clipboard.status.iter().flatten().next() {
+            if let Some(error) = &self.clipboard.status {
                 return error.clone();
             }
             if !self.clipboard.saved.options().recording {
@@ -321,26 +337,25 @@ impl super::super::App {
         };
         let result = match command {
             Command::CopyHistory(id) => {
-                return match history(id).map(|entry| &entry.content) {
-                    Some(Content::Text(text)) => copy(Some(text)),
-                    Some(Content::Image(image)) => {
-                        let image = image.clone();
-                        iced::Task::perform(async move { image.copy().await }, move |result| {
-                            Message::Panel(PanelEvent::Launcher(Event::ActionFinished {
-                                session,
-                                generation,
-                                result,
-                            }))
-                        })
-                    }
+                return match self.launcher_clipboard.copy(id) {
+                    Some(copied) => iced::Task::perform(copied, move |result| {
+                        Message::Panel(PanelEvent::Launcher(Event::ActionFinished {
+                            session,
+                            generation,
+                            result,
+                        }))
+                    }),
                     None => copy(None),
                 };
             }
             Command::CopySnippet(id) => return copy(snippet(id).map(|entry| &entry.text)),
             Command::DraftFromHistory(id) => history(id)
                 .and_then(|entry| match &entry.content {
-                    Content::Text(text) => Some(Draft::New(text.clone())),
-                    Content::Image(_) => None,
+                    Content::Text { text, .. }
+                    | Content::Image {
+                        text: Some(text), ..
+                    } => Some(Draft::New(text.clone())),
+                    Content::Image { text: None, .. } | Content::Files(_) => None,
                 })
                 .map(Some)
                 .ok_or_else(unavailable),

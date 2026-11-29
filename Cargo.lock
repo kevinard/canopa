@@ -942,6 +942,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "canopa-clipboard"
+version = "0.1.0"
+dependencies = [
+ "futures-channel",
+ "rustix 1.1.4",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "canopa-config"
 version = "0.1.0"
 dependencies = [
@@ -969,6 +983,7 @@ dependencies = [
  "bzip2",
  "canopa-apps",
  "canopa-assets",
+ "canopa-clipboard",
  "canopa-config",
  "canopa-file",
  "canopa-i18n",
@@ -1004,8 +1019,6 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uucore",
- "wayland-client",
- "wayland-protocols",
  "xxhash-rust",
  "zbus",
  "zip",
@@ -1205,6 +1218,7 @@ dependencies = [
  "base64 0.22.1",
  "canopa-apps",
  "canopa-assets",
+ "canopa-clipboard",
  "canopa-config",
  "canopa-file",
  "canopa-files",
@@ -1373,6 +1387,7 @@ dependencies = [
  "anyhow",
  "canopa-apps",
  "canopa-assets",
+ "canopa-clipboard",
  "canopa-config",
  "canopa-file",
  "canopa-i18n",

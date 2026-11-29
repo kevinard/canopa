@@ -3,9 +3,9 @@ use canopa_files::{
     file_clipboard::{GNOME, KDE, Selection, URIS, wayland::Clipboard},
     transfers::TransferKind,
 };
-use futures_channel::oneshot;
 use std::{
     ffi::OsString,
+    future::Future,
     io::{Read, Write},
     os::unix::{ffi::OsStringExt, net::UnixListener},
     path::PathBuf,
@@ -23,8 +23,23 @@ fn wait<T>(mut check: impl FnMut() -> Option<T>) -> T {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
-fn receive<T>(mut reply: oneshot::Receiver<Result<T, String>>) -> T {
-    wait(|| reply.try_recv().unwrap()).unwrap_or_else(|error| panic!("{error}"))
+/// A clipboard answer polled without an executor, so a test can observe it pending.
+struct Reply<T>(std::pin::Pin<Box<dyn Future<Output = Result<T, String>> + Send>>);
+impl<T> Reply<T> {
+    fn try_recv(&mut self) -> Option<Result<T, String>> {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        match self.0.as_mut().poll(&mut context) {
+            std::task::Poll::Ready(result) => Some(result),
+            std::task::Poll::Pending => None,
+        }
+    }
+}
+fn reply<T>(future: impl Future<Output = Result<T, String>> + Send + 'static) -> Reply<T> {
+    Reply(Box::pin(future))
+}
+fn receive<T>(future: impl Future<Output = Result<T, String>> + Send + 'static) -> T {
+    let mut reply = reply(future);
+    wait(|| reply.try_recv()).unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn private_home() -> PathBuf {
@@ -205,12 +220,8 @@ fn clipboard_startup_helper() {
     let clipboard = Clipboard::start().unwrap();
     if mode == "deadline" {
         let start = Instant::now();
-        let mut request = clipboard.read().unwrap();
-        let response = wait(|| {
-            request
-                .try_recv()
-                .expect("startup request was silently abandoned")
-        });
+        let mut request = reply(clipboard.read().unwrap());
+        let response = wait(|| request.try_recv());
         assert!(response.unwrap_err().contains("starting"));
         let failure = wait(|| {
             assert!(
@@ -333,8 +344,8 @@ fn an_unresponsive_owner_has_a_deadline_and_does_not_block_clipboard_dispatch() 
     let clipboard = ready();
     let peer = stopped_peer(&clipboard, "stalled-first.ready");
     let start = Instant::now();
-    let mut read = clipboard.read().unwrap();
-    let result = wait(|| read.try_recv().unwrap());
+    let mut read = reply(clipboard.read().unwrap());
+    let result = wait(|| read.try_recv());
     assert!(result.unwrap_err().contains("did not respond"));
     assert!(start.elapsed() < Duration::from_secs(8));
     drop(peer);
@@ -342,9 +353,9 @@ fn an_unresponsive_owner_has_a_deadline_and_does_not_block_clipboard_dispatch() 
         Selection::new(vec![home.join("responsive.txt")], TransferKind::Copy).unwrap();
     receive(clipboard.publish(replacement.clone()).unwrap());
     let _peer = stopped_peer(&clipboard, "stalled-second.ready");
-    let mut read = clipboard.read().unwrap();
+    let mut read = reply(clipboard.read().unwrap());
     std::thread::sleep(Duration::from_millis(50));
-    assert!(read.try_recv().unwrap().is_none());
+    assert!(read.try_recv().is_none());
     let start = Instant::now();
     let token = receive(clipboard.publish(replacement).unwrap());
     assert!(
@@ -353,7 +364,7 @@ fn an_unresponsive_owner_has_a_deadline_and_does_not_block_clipboard_dispatch() 
     );
     assert_eq!(clipboard.snapshot().owned, Some(token));
     assert!(
-        wait(|| read.try_recv().unwrap())
+        wait(|| read.try_recv())
             .unwrap_err()
             .contains("clipboard changed")
     );
@@ -389,12 +400,8 @@ fn oversized_external_data_is_refused_without_poisoning_later_reads() {
     let oversized = vec![b'x'; canopa_files::file_clipboard::LIMIT + 1];
     let peer = external(URIS, &oversized);
     wait(|| (clipboard.snapshot().revision > before).then_some(()));
-    let mut read = clipboard.read().unwrap();
-    assert!(
-        wait(|| read.try_recv().unwrap())
-            .unwrap_err()
-            .contains("too large")
-    );
+    let mut read = reply(clipboard.read().unwrap());
+    assert!(wait(|| read.try_recv()).unwrap_err().contains("too large"));
     drop(peer);
     let uri = format!(
         "copy\nfile://{}\n",

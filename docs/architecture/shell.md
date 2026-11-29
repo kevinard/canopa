@@ -38,8 +38,7 @@ on failure). The same executable is also:
 - `--check-config [--show-source]`, a validator that prints one JSON line;
 - internal helpers that other processes spawn: `--hardware-panel bluetooth|power`
   (built-in providers), `--launcher-extension web|date-time ...` (bundled launcher
-  extensions), `--clipboard-frame` and `--clipboard-image-frame` (`wl-paste`
-  callbacks) and `--app-scope ID -- PROGRAM...` (launch helper, see
+  extensions) and `--app-scope ID -- PROGRAM...` (launch helper, see
   [Application launches](#application-launches)).
 
 The CLI is hand-written in `src/cli.rs`, not clap. The instance owns
@@ -360,11 +359,18 @@ introduces no new window or placement: the Panel Menu and Foreground own those.
   file every second off-thread and keeps the last valid snapshot. The Shell also
   writes a read-only extension catalog
   (`$XDG_STATE_HOME/canopa/shell/launcher-extensions.json`) for Settings.
-- **Clipboard.** When recording is turned on (off by default), the Shell runs
-  separate bounded `wl-paste --watch` subscriptions for text and, if enabled,
-  images. History (up to 64 entries) lives in memory only; saved snippets and the
-  options persist in `$XDG_STATE_HOME/canopa/shell/clipboard.json`. Selecting an
-  image hands its original bytes and MIME type to `wl-copy`.
+- **Clipboard.** When recording is first turned on (off by default), the Shell
+  starts a [`canopa-clipboard`](foundations.md#clipboard) worker
+  (`src/launcher/clipboard.rs`) and keeps it for its lifetime. Each selection
+  another client owns becomes at most one entry: copied files
+  (`text/uri-list` or `x-special/gnome-copied-files`), else an image with its
+  plain text when image capture is on, else plain text with its `text/html`.
+  Offers marked `x-kde-passwordManagerHint`, HTML-only offers and empty
+  selections never change history. Selecting an entry republishes every kept
+  representation from the same worker (files as a copy, never a Cut), so it stays
+  available until another client copies or the Shell exits. History (up to 64
+  entries, 32 MiB) lives in memory only; saved snippets and the options persist in
+  `$XDG_STATE_HOME/canopa/shell/clipboard.json`.
 
 ## Device keys and OSD
 

@@ -20,7 +20,9 @@ pub use dispatch::Clipboard;
 
 pub(crate) const MAX_TYPES: usize = 128;
 pub(crate) const MAX_MIME_BYTES: usize = 256;
-pub(crate) const OWNER_PREFIX: &str = "application/x-canopa-portal-owner-";
+/// Ownership markers of every Canopa clipboard worker; remote types may not use it.
+/// Equal to `canopa_clipboard::MARKER_PREFIX`, which desktop builds link.
+pub(crate) const OWNER_PREFIX: &str = "application/x-canopa-owner-";
 pub(crate) fn validate_mime(mime: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         !mime.is_empty()
