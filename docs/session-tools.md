@@ -399,7 +399,7 @@ Global options: `--stasis PATH` (default `stasis` from `PATH`) and `--session ID
 `canopa-idle run` gives Stasis `CANOPA_LOCK`, `CANOPA_IDLE` and `CANOPA_NIRI`
 (absolute paths used by the Rune commands) and `XDG_SESSION_ID`. `CANOPA_NIRI` is
 `CANOPA_NIRI_BIN` when set, else the bundled `/usr/lib/canopa/niri`, else `niri`
-from `PATH`, as in Settings. `canopa-lock` must
+from `PATH`. `canopa-lock` must
 be installed next to `canopa-idle`. Run one Stasis per user and do not also start
 Stasis's own service. Stopping `canopa-idle.service` stops Stasis; an active lock
 screen stays.

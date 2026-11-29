@@ -2,12 +2,30 @@ pub mod subscription;
 
 use niri_ipc::{Event, Window, Workspace};
 
-/// Live Niri compositor state stored in shared app state.
+/// Where the compositor state comes from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Source {
+    /// Nothing yet, or the compositor offers neither interface.
+    #[default]
+    None,
+    /// Niri's IPC socket: everything below, including layout and workspace membership.
+    Niri,
+    /// Standard Wayland protocols ([`crate::wayland_windows`]): workspaces and windows,
+    /// without layout, workspace membership or overview.
+    Wayland,
+}
+
+/// Live compositor state stored in shared app state.
 ///
-/// Populated by the niri subscription; consumed by the workspace and focused-window modules
-/// (Stories 4.2 and 4.4). Until a WorkspacesChanged event arrives, workspaces is empty.
+/// Filled by Niri's event stream or, without Niri, by the standard Wayland
+/// protocols (ADR 0164); consumed by the workspace, taskbar, focused-window and
+/// minimap modules. Niri's IPC types are the shape of the state either way; the
+/// Wayland backend leaves the fields only Niri reports empty. Until a
+/// workspace list arrives, `workspaces` is empty.
 #[derive(Debug, Clone, Default)]
 pub struct NiriState {
+    /// Which interface fills this state.
+    pub source: Source,
     /// Current workspace list in Niri's scrollable-tiling order (matches FR18).
     pub workspaces: Vec<Workspace>,
     /// ID of the currently focused window, or None if no window is focused.
@@ -30,6 +48,12 @@ pub struct NiriState {
 }
 
 impl NiriState {
+    /// Whether Niri's IPC fills this state, so Niri-only actions (placed
+    /// spawns, workspace moves and names, the overview) and layout are available.
+    pub fn has_niri(&self) -> bool {
+        self.source == Source::Niri
+    }
+
     /// Returns the output name of the currently focused workspace,
     /// i.e., the output where the globally focused window lives.
     pub fn focused_output(&self) -> Option<&str> {
@@ -142,18 +166,20 @@ impl NiriState {
     }
 }
 
-/// Events emitted by the niri IPC subscription into the Iced message bus.
+/// Events from the compositor subscription into the Iced message bus.
 #[derive(Debug, Clone)]
 // Moved once per IPC line into the message bus; see `DecodedNiriEvent`.
 #[allow(clippy::large_enum_variant)]
 pub enum NiriEvent {
     /// Connection established; niri will immediately follow with WorkspacesChanged etc.
     Connected,
-    /// Niri IPC socket unavailable — running on a non-Niri compositor. Graceful degradation.
-    /// This is NOT an error; it is a valid operational state (FR21, architecture §Niri IPC).
+    /// Neither Niri's socket nor the standard protocols are available. Graceful
+    /// degradation, not an error: the compositor modules show as unavailable.
     Unavailable,
     /// A compositor event from the niri-ipc event stream.
     Event(Event),
+    /// The whole workspace and window state from the standard Wayland protocols.
+    Snapshot(crate::wayland_windows::Snapshot),
 }
 
 #[cfg(test)]

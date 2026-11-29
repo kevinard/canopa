@@ -123,7 +123,8 @@ reading the snapshot, and only while the page is shown.
 | `Launcher` | `launcher.json`; `~/.local/state/canopa/shell/clipboard.json` | `canopa-launcher` schemas | Shell (rereads preferences) |
 | `Shortcuts` | `shortcuts.kdl` → generated `niri-shortcuts.kdl` | `niri validate` | Niri `LoadConfigFile` |
 
-Niri is `CANOPA_NIRI_BIN`, else `/usr/lib/canopa/niri`, else `niri` from `PATH`.
+Niri is `CANOPA_NIRI_BIN`, else `/usr/lib/canopa/niri`; Settings never uses another
+Niri build ([ADR 0164](../adr/0164-companions-on-any-wayland-compositor.md)).
 `session::Paths::active()` requires `~/.config/canopa/niri.kdl` to exist and
 `NIRI_CONFIG` to point at it. Niri removes `NIRI_CONFIG` from its environment after
 loading, so applications it spawns (launcher entries, key bindings) lack it; when it

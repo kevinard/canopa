@@ -265,10 +265,14 @@ workspace binaries) produces `dist/canopa-x86_64-unknown-linux-gnu.tar.gz`:
 | `share/man/man1/canopa-notify.1` | Notify manual. |
 
 The archive has no compositor, Niri defaults, `canopa-session` or portal routing
-file. It runs on your own Niri session (`niri-session` with `niri.service`), with
-your own `~/.config/niri/config.kdl`. Features that need the Niri fork (window
-previews, pinned columns, overview typing, window restore) are unavailable on
-upstream Niri.
+file. The companions run on your own Wayland session: Niri (`niri-session` with
+`niri.service`), or another compositor with layer-shell such as Sway, Hyprland or
+labwc. Files needs only ordinary windows. Without Niri the Shell reads workspaces
+and windows from standard protocols and drops its Niri-only features (see
+[Other compositors](shell.md#other-compositors)). Features that need the Niri fork
+(window previews, pinned columns, overview typing, window restore) are unavailable
+on upstream Niri. Settings edits the Canopa compositor's configuration, so its
+display, input, shortcut and motion pages need the Canopa session.
 
 ### Install the companions
 
@@ -292,8 +296,8 @@ never overwrites it. Make sure `~/.local/bin` is on your `PATH`.
 
 `canopa-session.target` is wanted by `graphical-session.target` and starts the
 Shell, Notify, Wallpaper, Lock, Polkit and Idle units. The session launcher must
-import `WAYLAND_DISPLAY` and `NIRI_SOCKET` into the user manager before those units
-start; `niri-session` does this. In another launcher, run this inside the session
+import `WAYLAND_DISPLAY` (and on Niri `NIRI_SOCKET`) into the user manager before
+those units start; `niri-session` does this. In another launcher, run this inside the session
 first:
 
 ```sh

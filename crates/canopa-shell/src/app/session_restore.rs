@@ -219,9 +219,10 @@ impl App {
     /// the record current.
     pub(super) fn sync_window_session(&mut self) -> Task<Message> {
         // Nothing is decided before Niri has said which windows are open:
-        // a Shell restart inside a session must not start them again.
+        // a Shell restart inside a session must not start them again. Placed
+        // launches and layout positions exist only on Niri.
         if !self.config.windows.restore
-            || !self.niri.state().connected
+            || !self.niri.state().has_niri()
             || !self.niri.state().windows_known
         {
             return Task::none();
@@ -363,8 +364,8 @@ impl App {
             .iter()
             .find(|template| template.name == name)
             .ok_or_else(|| format!("unknown template {name:?}"))?;
-        if !self.niri.state().connected {
-            return Err("Niri is unavailable".into());
+        if !self.niri.state().has_niri() {
+            return Err("workspace templates need Niri".into());
         }
         let index =
             template_workspace(self.niri.state()).ok_or_else(|| "no focused output".to_string())?;
@@ -389,7 +390,7 @@ fn focus_workspace(index: u8) {
         let action = niri_ipc::Action::FocusWorkspace {
             reference: niri_ipc::WorkspaceReferenceArg::Index(index),
         };
-        if let Err(error) = crate::command::niri_action(action).await {
+        if let Err(error) = crate::command::compositor_action(action).await {
             tracing::warn!(target: "canopa_shell::session", %error, "template workspace not focused");
         }
     });

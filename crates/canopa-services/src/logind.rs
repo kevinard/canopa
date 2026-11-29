@@ -410,6 +410,12 @@ impl Session {
         self.proxy.path()
     }
 
+    /// End this session: logind stops its processes, which logs out on a
+    /// compositor without a quit request of its own.
+    pub async fn terminate(&self) -> Result<(), Error> {
+        Ok(tokio::time::timeout(DEADLINE, self.proxy.call::<_, _, ()>("Terminate", &())).await??)
+    }
+
     /// Ask logind to lock this session; the session's locker answers its
     /// `Lock` signal.
     pub async fn lock(&self) -> Result<(), Error> {

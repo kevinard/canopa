@@ -38,6 +38,9 @@ desktop = [
     "dep:unicode-segmentation",
     "dep:sha2",
     "dep:tempfile",
+    "dep:wayland-client",
+    "dep:wayland-protocols",
+    "dep:wayland-protocols-wlr",
 ]
 
 [[bin]]
@@ -82,6 +85,10 @@ anyhow.workspace = true
 chrono = { workspace = true, optional = true }
 # The Wi-Fi provider hands the programs it opens to Niri.
 niri-ipc.workspace = true
+# Workspaces and windows on compositors without Niri's IPC (`src/wayland_windows.rs`).
+wayland-client = { workspace = true, optional = true }
+wayland-protocols = { workspace = true, optional = true }
+wayland-protocols-wlr = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

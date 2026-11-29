@@ -395,7 +395,7 @@ impl App {
                 .map(|entry| entry.windows.clone())
                 .unwrap_or_default();
             for id in windows {
-                super::niri::run_niri_action(niri_ipc::Action::CloseWindow { id: Some(id) });
+                super::niri::run_compositor_action(niri_ipc::Action::CloseWindow { id: Some(id) });
             }
             return;
         }

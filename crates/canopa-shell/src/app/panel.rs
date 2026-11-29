@@ -825,7 +825,7 @@ impl App {
             }
             crate::config::PanelAction::Session(action) => self.request_session_action(action),
             crate::config::PanelAction::Compositor(action) => {
-                super::niri::run_niri_action(action.niri_action());
+                super::niri::run_compositor_action(action.niri_action());
                 Task::none()
             }
             crate::config::PanelAction::OpenProvider(provider_name) => {

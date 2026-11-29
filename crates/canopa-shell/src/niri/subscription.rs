@@ -121,10 +121,18 @@ fn event_stream(path: Option<PathBuf>) -> impl iced::futures::Stream<Item = Mess
     )
 }
 
-/// Async socket ownership follows the subscription, including cancellation.
+/// Compositor state from Niri's event stream when `NIRI_SOCKET` names one,
+/// otherwise from the standard Wayland protocols (ADR 0164). Async socket
+/// ownership follows the subscription, including cancellation.
 pub fn niri_subscription() -> iced::Subscription<Message> {
+    use iced::futures::StreamExt;
     iced::Subscription::run_with(NiriSubscriptionKey, |_: &NiriSubscriptionKey| {
-        event_stream(std::env::var_os(SOCKET_PATH_ENV).map(PathBuf::from))
+        match std::env::var_os(SOCKET_PATH_ENV) {
+            Some(path) => event_stream(Some(PathBuf::from(path))).boxed(),
+            None => crate::wayland_windows::events()
+                .map(|event| Message::Niri(AppNiriEvent::Ipc(event)))
+                .boxed(),
+        }
     })
 }
 

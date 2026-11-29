@@ -18,7 +18,30 @@ pub async fn launch_application(argv: &[String]) -> io::Result<SpawnResult> {
 }
 
 pub async fn focus_window(id: u64) -> io::Result<()> {
-    run_niri_action(niri_ipc::Action::FocusWindow { id }).await
+    compositor_action(niri_ipc::Action::FocusWindow { id }).await
+}
+
+/// Ask the compositor to perform `action`: over Niri's socket in a Niri
+/// session, otherwise through the standard protocols, with log out through
+/// logind (ADR 0164). Niri-only actions fail as unsupported elsewhere.
+pub async fn compositor_action(action: niri_ipc::Action) -> io::Result<()> {
+    if std::env::var_os(niri_ipc::socket::SOCKET_PATH_ENV).is_some() {
+        return run_niri_action(action).await;
+    }
+    match action {
+        niri_ipc::Action::Quit { .. } => {
+            let system = canopa_services::bus::system()
+                .await
+                .map_err(io::Error::other)?;
+            canopa_services::logind::Session::find(&system)
+                .await
+                .map_err(io::Error::other)?
+                .terminate()
+                .await
+                .map_err(io::Error::other)
+        }
+        action => crate::wayland_windows::perform(&action),
+    }
 }
 /// The compositor accepts a spawn before `gio launch` resolves the entry, and
 /// the child's output is discarded, so check what would otherwise fail unseen.

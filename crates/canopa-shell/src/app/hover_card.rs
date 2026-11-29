@@ -212,7 +212,7 @@ impl App {
     pub(super) fn handle_hover_card_event(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::FocusWindow(id) => {
-                run_niri_action(niri_ipc::Action::FocusWindow { id });
+                run_compositor_action(niri_ipc::Action::FocusWindow { id });
                 self.close_hover_cards()
             }
             Event::Open {
@@ -221,7 +221,7 @@ impl App {
                 bounds,
             } => self.open_hover_card(window, module, bounds),
             Event::CloseWindow(id) => {
-                run_niri_action(niri_ipc::Action::CloseWindow { id: Some(id) });
+                run_compositor_action(niri_ipc::Action::CloseWindow { id: Some(id) });
                 Task::none()
             }
             Event::Previews(previews) => {
@@ -464,10 +464,10 @@ async fn capture_previews(
     previews
 }
 
-fn run_niri_action(action: niri_ipc::Action) {
+fn run_compositor_action(action: niri_ipc::Action) {
     #[cfg(not(test))]
     tokio::spawn(async move {
-        if let Err(error) = crate::command::niri_action(action).await {
+        if let Err(error) = crate::command::compositor_action(action).await {
             tracing::warn!(target: "canopa_shell::modules", %error, "hover card action failed");
         }
     });
