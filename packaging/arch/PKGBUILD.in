@@ -64,7 +64,7 @@ package_canopa() {
         'xdg-desktop-portal>=1.22.1' xdg-desktop-portal-gtk bubblewrap
         glib2 json-glib libgudev libpipewire gvfs)
     optdepends=('stasis: automatic idle locking, display power and suspend policy'
-        'niri: the stock niri msg CLI and a separate Niri session for recovery'
+        'niri: a separate stock Niri session for recovery'
         'networkmanager: Wi-Fi management' 'iwd: Wi-Fi management with networkd'
         'bluez: Bluetooth discovery, pairing and device controls'
         'power-profiles-daemon: system power profile selection'

@@ -111,7 +111,8 @@ fn confirmation(menus: &[MenuConfig], contains: impl Fn(&PanelAction) -> bool) -
         .map(|menu| menu.name.clone())
 }
 
-/// `session "log-out"`, or a configuration's own `niri msg action quit`.
+/// `session "log-out"`, or a configuration's own `niri msg action quit`
+/// (`canopa-niri` is the packaged link to the bundled compositor).
 fn quits_session(action: &PanelAction) -> bool {
     let argv: Vec<&str> = match action {
         PanelAction::Compositor(crate::config::CompositorAction::LogOut) => return true,
@@ -125,7 +126,7 @@ fn quits_session(action: &PanelAction) -> bool {
         _ => return false,
     };
     argv.first()
-        .is_some_and(|program| program.rsplit('/').next() == Some("niri"))
+        .is_some_and(|program| matches!(program.rsplit('/').next(), Some("niri" | "canopa-niri")))
         && argv.get(1..4) == Some(&["msg", "action", "quit"][..])
 }
 
@@ -495,6 +496,19 @@ mod tests {
             commands(&offered_session_rows(&[], &Capabilities::default(), lock)),
             [SessionCommand::Lock, SessionCommand::Suspend]
         );
+    }
+
+    #[test]
+    fn configured_compositor_quit_counts_as_log_out() {
+        let quit = |argv: &[&str]| {
+            quits_session(&PanelAction::Launch(
+                argv.iter().map(|arg| (*arg).to_owned()).collect(),
+            ))
+        };
+        assert!(quit(&["niri", "msg", "action", "quit"]));
+        assert!(quit(&["/usr/bin/canopa-niri", "msg", "action", "quit"]));
+        assert!(!quit(&["canopa-niri", "msg", "outputs"]));
+        assert!(!quit(&["sniri", "msg", "action", "quit"]));
     }
 
     #[test]
