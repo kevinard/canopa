@@ -32,7 +32,7 @@ At startup, capture reads the store off the UI thread and merges it below
 anything copied since, rebuilding entries through the same validation as fresh
 copies. Nothing is written before that merge, so the Shell never overwrites the
 store before reading it. Clear before the merge discards the stored history.
-Images persist too, within the same 64-entry and 32 MiB limits.
+Images persist too, within the same entry and memory limits as history.
 
 Removing an entry, Clear, and turning off `persist` or recording delete the
 stored copies. A store found while `persist` is off at startup is deleted.
@@ -43,6 +43,6 @@ stored copies. A store found while `persist` is off at startup is deleted.
 - The files are not encrypted. Owner-only permissions protect them from other
   accounts, not from software running as the user or from disk access. The
   launcher guide says so where the option is described.
-- Starting the Shell with a stored history decodes up to 32 MiB of images off the
-  UI thread before capture begins.
+- Starting the Shell with a stored history decodes its images, up to the memory
+  budget, off the UI thread before capture begins.
 - Sensitive offers never enter history, so they are never written either.

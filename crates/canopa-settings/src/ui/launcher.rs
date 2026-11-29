@@ -277,15 +277,36 @@ impl State {
                     editor.persist,
                     Message::ClipboardPersist(!editor.persist),
                 ));
+                let limit = fl!(
+                    "settings-clipboard-limit",
+                    limit = canopa_launcher::clipboard::HISTORY_LIMIT.to_string()
+                );
                 rows.push(kit::row(
-                    fl!("settings-clipboard-limit", limit = "64"),
+                    limit.clone(),
                     None,
                     super::bare_field(
                         "launcher-clipboard-limit",
-                        fl!("settings-clipboard-limit", limit = "64"),
-                        "64",
+                        limit,
+                        "750",
                         &editor.limit,
                         Message::ClipboardLimit,
+                        Length::Fixed(96.),
+                    ),
+                ));
+                let memory = fl!(
+                    "settings-clipboard-memory",
+                    min = canopa_launcher::clipboard::MEMORY_MIB.start().to_string(),
+                    max = canopa_launcher::clipboard::MEMORY_MIB.end().to_string()
+                );
+                rows.push(kit::row(
+                    memory.clone(),
+                    None,
+                    super::bare_field(
+                        "launcher-clipboard-memory",
+                        memory,
+                        "64",
+                        &editor.memory,
+                        Message::ClipboardMemory,
                         Length::Fixed(96.),
                     ),
                 ));

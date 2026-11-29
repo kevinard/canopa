@@ -36,8 +36,6 @@ const FILE_BYTES: usize = 64 * 1024;
 const FILE_LIMIT: usize = 1024;
 /// Password managers mark copies that history must not keep.
 const SENSITIVE: &str = "x-kde-passwordManagerHint";
-/// Encoded bytes, thumbnails and companions across all entries.
-const MEMORY: usize = 32 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Command {
@@ -56,6 +54,25 @@ pub struct Entry {
     pub id: u64,
     pub content: Content,
     received: Instant,
+    /// What the launcher searches, lowercased once rather than per keystroke.
+    folded: Arc<str>,
+}
+impl Entry {
+    fn new(id: u64, content: Content, received: Instant) -> Self {
+        let folded = content.search_text().to_lowercase().into();
+        Self {
+            id,
+            content,
+            received,
+            folded,
+        }
+    }
+    /// Whether every word of `query` occurs, ignoring case.
+    pub fn matches(&self, query: &str) -> bool {
+        query
+            .split_whitespace()
+            .all(|word| self.folded.contains(&word.to_lowercase()))
+    }
 }
 
 /// One stored representation: its MIME type and bytes.
@@ -108,6 +125,23 @@ impl Content {
                 Planned::Files { gnome: false },
                 vec![(URIS, files.payload().get(URIS).cloned().unwrap_or_default())],
             ),
+        }
+    }
+    /// The text the launcher matches: the text, an image's format and size in
+    /// English and in the session language, or file paths.
+    fn search_text(&self) -> String {
+        match self {
+            Self::Text { text, .. } => text.as_str().to_owned(),
+            Self::Image { image, text } => {
+                let description = image.description();
+                let named = fl!(
+                    "shell-clipboard-image-named",
+                    description = description.clone()
+                );
+                let companion = text.as_ref().map_or("", |text| text.as_str());
+                format!("Image {description}\n{named}\n{companion}")
+            }
+            Self::Files(files) => files.search_text(),
         }
     }
     /// The representation `clipboard decode` writes when no type is named.
@@ -570,11 +604,7 @@ impl Runtime {
                     },
                     None => {
                         self.next_id += 1;
-                        Entry {
-                            id: self.next_id,
-                            content,
-                            received,
-                        }
+                        Entry::new(self.next_id, content, received)
                     }
                 };
                 // Image decoding can finish after a newer copy was observed.
@@ -608,19 +638,19 @@ impl Runtime {
             .last()
             .map_or_else(Instant::now, |entry| entry.received);
         let mut older = oldest;
+        // Stored entries are distinct; only copies made since startup can repeat them.
+        let fresh = history.len();
         for content in contents {
             if (!options.images && matches!(content, Content::Image { .. }))
-                || history.iter().any(|entry| entry.content == content)
+                || history[..fresh]
+                    .iter()
+                    .any(|entry| entry.content == content)
             {
                 continue;
             }
             older = older.checked_sub(Duration::from_millis(1)).unwrap_or(older);
             self.next_id += 1;
-            history.push(Entry {
-                id: self.next_id,
-                content,
-                received: older,
-            });
+            history.push(Entry::new(self.next_id, content, older));
         }
         trim_history(history, options);
         self.persist();
@@ -647,7 +677,7 @@ fn trim_history(history: &mut Vec<Entry>, options: Options) {
     let mut used = 0;
     history.retain(|entry| {
         used += entry.content.memory();
-        used <= MEMORY
+        used <= options.memory_mib as usize * 1024 * 1024
     });
     history.truncate(options.max_entries);
 }
@@ -852,6 +882,7 @@ mod tests {
             recording: true,
             images,
             max_entries,
+            memory_mib: 64,
             persist,
         });
         runtime.commit(saved.clone());
@@ -923,6 +954,49 @@ mod tests {
                 _ => "other",
             })
             .collect()
+    }
+
+    #[test]
+    fn search_ignores_case_and_finds_images_by_english_name() {
+        let entry = Entry::new(1, plain("Invoice Footer"), Instant::now());
+        assert!(entry.matches("invoice FOOTER"));
+        assert!(entry.matches(""));
+        assert!(!entry.matches("invoice header"));
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(4, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let image = Content::Image {
+            image: Image::decode(png.into_inner()).unwrap(),
+            text: Text::new("Caption".into()),
+        };
+        let entry = Entry::new(2, image, Instant::now());
+        assert!(entry.matches("image png"));
+        assert!(entry.matches("caption"));
+    }
+
+    #[test]
+    fn history_stops_at_its_memory_budget() {
+        let (mut runtime, mut saved) = recording_with(false, 10_000, false);
+        let mut options = saved.options();
+        options.memory_mib = 8;
+        saved.set_options(options);
+        runtime.commit(saved);
+        let body = "x".repeat(TEXT_BYTES - 8);
+        for index in 0..600 {
+            let content = plain(&format!("{index:05}{body}"));
+            runtime.observe(observed(&runtime, content, Instant::now()));
+        }
+        let used: usize = runtime
+            .view
+            .history
+            .iter()
+            .map(|entry| entry.content.memory())
+            .sum();
+        assert!(runtime.view.history.len() < 600);
+        assert!(used <= 8 * 1024 * 1024);
+        // The newest copies are the ones kept.
+        assert!(texts(&runtime)[0].starts_with("00599"));
     }
 
     #[test]

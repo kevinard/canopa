@@ -6,7 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const HISTORY_LIMIT: usize = 64;
+/// The most recent entries history may keep; `max_entries` defaults to 750.
+pub const HISTORY_LIMIT: usize = 10_000;
+const DEFAULT_ENTRIES: usize = 750;
+/// The memory budget for history, in MiB.
+pub const MEMORY_MIB: std::ops::RangeInclusive<u32> = 8..=1024;
+const DEFAULT_MEMORY_MIB: u32 = 64;
 const SNIPPET_LIMIT: usize = 64;
 pub const TEXT_BYTES: usize = 16 * 1024;
 const STORE_BYTES: usize = SNIPPET_LIMIT * (6 * (TEXT_BYTES + 256) + 128) + 256;
@@ -63,6 +68,8 @@ pub struct Saved {
     images: bool,
     #[serde(default = "default_entries")]
     max_entries: usize,
+    #[serde(default = "default_memory")]
+    memory_mib: u32,
     /// Keep recent copies on disk across Shell restarts.
     #[serde(default)]
     persist: bool,
@@ -76,6 +83,7 @@ impl Default for Saved {
             recording: false,
             images: false,
             max_entries: default_entries(),
+            memory_mib: default_memory(),
             persist: false,
             snippets: Vec::new(),
         }
@@ -95,11 +103,17 @@ pub struct Options {
     pub recording: bool,
     pub images: bool,
     pub max_entries: usize,
+    /// Encoded images, thumbnails and text across all entries.
+    pub memory_mib: u32,
     pub persist: bool,
 }
 
 const fn default_entries() -> usize {
-    HISTORY_LIMIT
+    DEFAULT_ENTRIES
+}
+
+const fn default_memory() -> u32 {
+    DEFAULT_MEMORY_MIB
 }
 
 impl Default for Options {
@@ -108,6 +122,7 @@ impl Default for Options {
             recording: false,
             images: false,
             max_entries: default_entries(),
+            memory_mib: default_memory(),
             persist: false,
         }
     }
@@ -119,6 +134,7 @@ impl Saved {
             recording: self.recording,
             images: self.images,
             max_entries: self.max_entries,
+            memory_mib: self.memory_mib,
             persist: self.persist,
         }
     }
@@ -127,6 +143,7 @@ impl Saved {
         self.recording = options.recording;
         self.images = options.images;
         self.max_entries = options.max_entries;
+        self.memory_mib = options.memory_mib;
         self.persist = options.persist;
     }
 
@@ -136,6 +153,7 @@ impl Saved {
         if self.version != 1
             || self.snippets.len() > SNIPPET_LIMIT
             || !(1..=HISTORY_LIMIT).contains(&self.max_entries)
+            || !MEMORY_MIB.contains(&self.memory_mib)
             || self.snippets.iter().any(|entry| {
                 entry.id == 0
                     || !ids.insert(entry.id)
@@ -248,6 +266,34 @@ pub fn history_path() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_size_and_memory_stay_within_their_ranges() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("clipboard.json");
+        for (max_entries, memory_mib) in [(0, 64), (HISTORY_LIMIT + 1, 64), (750, 7), (750, 1025)] {
+            let refused = Saved::update(&path, |state| {
+                state.set_options(Options {
+                    max_entries,
+                    memory_mib,
+                    ..Options::default()
+                });
+                Ok(())
+            });
+            assert!(refused.is_err(), "{max_entries} entries, {memory_mib} MiB");
+        }
+        let largest = Saved::update(&path, |state| {
+            state.set_options(Options {
+                max_entries: HISTORY_LIMIT,
+                memory_mib: *MEMORY_MIB.end(),
+                ..Options::default()
+            });
+            Ok(())
+        });
+        assert!(largest.is_ok());
+        assert_eq!(Options::default().max_entries, 750);
+        assert_eq!(Options::default().memory_mib, 64);
+    }
     fn text(value: &str) -> Text {
         Text::new(value.to_owned()).unwrap()
     }
@@ -273,6 +319,7 @@ mod tests {
                 recording: true,
                 images: true,
                 max_entries: 3,
+                memory_mib: 16,
                 persist: true,
             });
             Ok(())

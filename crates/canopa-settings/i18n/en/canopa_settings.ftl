@@ -1252,6 +1252,7 @@ settings-error-shortcut-duplicate = { $key } is assigned to more than one shortc
 settings-error-shortcut-invalid = { $action } needs a valid shortcut.
 settings-error-launcher-not-loaded = Load launcher preferences before saving.
 settings-error-history-limit = Enter a history limit from 1 to { $limit }.
+settings-error-history-memory = Enter a memory limit from { $min } to { $max } MiB.
 settings-error-bar-exists = A bar with that name already exists.
 settings-error-widgets-changed = The shared configuration changed outside the Widgets page. Reload Widgets before saving.
 settings-error-bar-name = Enter a bar name of 1 to 80 bytes.
@@ -1420,6 +1421,7 @@ settings-clipboard-images = Include images when recording
 settings-clipboard-persist = Keep history after the Shell restarts
 # $limit is the largest number allowed.
 settings-clipboard-limit = Maximum recent entries (1–{ $limit })
+settings-clipboard-memory = Maximum memory in MiB ({ $min }–{ $max })
 settings-clipboard-loading = Loading clipboard settings…
 settings-error-launcher-changed = Launcher preferences changed outside this editor; reload before saving.
 settings-error-launcher-keywords = Enabled extension keywords must be unique.

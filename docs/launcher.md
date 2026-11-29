@@ -459,8 +459,9 @@ Glyph appearance depends on installed fonts. A configured extension that uses
 
 Open **Canopa Settings → Launcher → Clipboard history** to choose whether to
 record history and, while recording, whether to include images, whether to keep
-history after the Shell restarts, and how many recent entries to keep (1 to 64).
-**Save changes** applies those options to the running Shell.
+history after the Shell restarts, how many recent entries to keep (1 to 10,000,
+750 by default) and how much memory they may use (8 to 1,024 MiB, 64 MiB by
+default). **Save changes** applies those options to the running Shell.
 Recording, image capture and keeping history are off by default. You can also type `clip`
 in Applications and select **Turn on clipboard history**.
 
@@ -485,7 +486,9 @@ off recording clears the list, while turning off image capture clears its images
 History deduplicates copies. Text is limited to 16 KiB of UTF-8 and its HTML to
 256 KiB; a larger HTML part is dropped and the text kept. A file list holds up to
 1,024 local files in 64 KiB. Images can be PNG, JPEG, GIF or WebP up to 8 MiB and 4096
-pixels per side. All entries share a 32 MiB memory budget.
+pixels per side. All entries share the memory budget, counting encoded images,
+thumbnails, text and HTML; once it is used up, the oldest entries leave history
+even below the entry count.
 
 Some copies never enter history:
 
@@ -517,7 +520,7 @@ with a name. This works with recording off. For example, `snip invoice footer`
 searches snippet names and text. Enter copies the original text, including
 line breaks and indentation. Use Tab to rename or delete a snippet.
 
-The `recording`, `images`, `persist` and `max_entries` preferences share an owner-only
+The `recording`, `images`, `persist`, `max_entries` and `memory_mib` preferences share an owner-only
 file with up to 64 named text snippets. The file is
 `$XDG_STATE_HOME/canopa/shell/clipboard.json`, with
 `~/.local/state` as the default state directory. `clip` and `snip` are reserved

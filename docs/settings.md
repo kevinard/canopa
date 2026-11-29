@@ -412,8 +412,8 @@ and see their actions and last status. Saved to `~/.config/canopa/launcher.json`
 Shell's pins and aliases in that file are kept, and the open launcher picks up the
 change. **Save changes** also saves the **Clipboard history** section: recording
 (off by default) and, while recording, including images, keeping history after
-the Shell restarts (off by default) and the number of recent copies (1–64,
-default 64). Browse them with `clip` in the Applications menu. See
+the Shell restarts (off by default), the number of recent copies (1–10,000,
+default 750) and their memory budget (8–1,024 MiB, default 64 MiB). Browse them with `clip` in the Applications menu. See
 [Launcher](launcher.md).
 
 ## Shortcuts
