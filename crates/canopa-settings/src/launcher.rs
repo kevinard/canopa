@@ -105,6 +105,8 @@ pub struct ClipboardEditor {
     pub images: bool,
     pub persist: bool,
     pub limit: String,
+    /// The memory budget in MiB.
+    pub memory: String,
 }
 
 impl ClipboardEditor {
@@ -115,6 +117,7 @@ impl ClipboardEditor {
             images: options.images,
             persist: options.persist,
             limit: options.max_entries.to_string(),
+            memory: options.memory_mib.to_string(),
         }
     }
 
@@ -124,6 +127,7 @@ impl ClipboardEditor {
             || self.images != self.saved.images
             || self.persist != self.saved.persist
             || self.limit != self.saved.max_entries.to_string()
+            || self.memory != self.saved.memory_mib.to_string()
     }
 
     pub fn load() -> Result<Self> {
@@ -146,10 +150,21 @@ impl ClipboardEditor {
                 limit = clipboard::HISTORY_LIMIT.to_string()
             ),
         );
+        let memory = self.memory.parse().unwrap_or_default();
+        ensure!(
+            clipboard::MEMORY_MIB.contains(&memory),
+            "{}",
+            fl!(
+                "settings-error-history-memory",
+                min = clipboard::MEMORY_MIB.start().to_string(),
+                max = clipboard::MEMORY_MIB.end().to_string()
+            ),
+        );
         let options = clipboard::Options {
             recording: self.recording,
             images: self.images,
             max_entries: limit,
+            memory_mib: memory,
             persist: self.persist,
         };
         let saved = clipboard::Saved::update(path, |current| {
@@ -183,12 +198,16 @@ mod tests {
         editor.limit = "0".into();
         assert!(editor.save_at(&path).is_err());
         editor.limit = "4".into();
+        editor.memory = "4".into();
+        assert!(editor.save_at(&path).is_err());
+        editor.memory = "128".into();
         editor.recording = true;
         editor.images = true;
         assert!(editor.save_at(&path).is_ok());
         let saved = clipboard::Saved::load(&path).unwrap();
         assert_eq!(saved.snippets[0].name, "New snippet");
         assert_eq!(saved.options().max_entries, 4);
+        assert_eq!(saved.options().memory_mib, 128);
         assert!(saved.options().recording && saved.options().images);
 
         editor.limit = "5".into();

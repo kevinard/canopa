@@ -14,7 +14,8 @@ use std::{
 };
 
 const INDEX: &str = "index.json";
-const INDEX_BYTES: usize = 64 * 1024;
+/// Room for the largest history (10,000 entries).
+const INDEX_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -200,6 +201,21 @@ impl Writer {
 mod tests {
     use super::*;
     use canopa_launcher::clipboard::Text;
+
+    #[test]
+    fn the_largest_history_index_fits_its_read_budget() {
+        let index = Index {
+            version: 1,
+            entries: (0..canopa_launcher::clipboard::HISTORY_LIMIT as u64)
+                .map(|id| Stored {
+                    id: u64::MAX - id,
+                    kind: Kind::Image,
+                    parts: vec!["image/webp".into(), "text/plain;charset=utf-8".into()],
+                })
+                .collect(),
+        };
+        assert!(serde_json::to_vec(&index).unwrap().len() <= INDEX_BYTES);
+    }
 
     #[test]
     fn stored_history_round_trips_and_forgets_removed_parts() {

@@ -369,8 +369,9 @@ introduces no new window or placement: the Panel Menu and Foreground own those.
   Offers marked `x-kde-passwordManagerHint`, HTML-only offers and empty
   selections never change history. Selecting an entry republishes every kept
   representation from the same worker (files as a copy, never a Cut), so it stays
-  available until another client copies or the Shell exits. History holds up to 64
-  entries and 32 MiB. With `persist` on, a writer thread
+  available until another client copies or the Shell exits. History holds `max_entries`
+  (up to 10,000, 750 by default) within `memory_mib` (8 to 1,024 MiB, 64 by
+  default); each entry's search text is lowercased once when it is recorded. With `persist` on, a writer thread
   (`src/launcher/clipboard/store.rs`) mirrors it to
   `$XDG_STATE_HOME/canopa/shell/clipboard-history/` as an index plus one
   owner-only file per kept representation, written once per session and removed

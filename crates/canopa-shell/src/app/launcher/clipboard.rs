@@ -39,7 +39,8 @@ impl Session {
                 self.clipboard
                     .history
                     .iter()
-                    .filter_map(|entry| {
+                    .filter(|entry| entry.matches(query))
+                    .map(|entry| {
                         let copy =
                             named(&fl!("shell-clipboard-copy"), Command::CopyHistory(entry.id));
                         let remove =
@@ -52,34 +53,21 @@ impl Session {
                             )
                         };
                         match &entry.content {
-                            Content::Text { text, html } if matches_text(query, text.as_str()) => {
+                            Content::Text { text, html } => {
                                 let description = if html.is_some() {
                                     fl!("shell-clipboard-formatted-copy")
                                 } else {
                                     fl!("shell-clipboard-recent-copy")
                                 };
-                                Some(self.clipboard_entry(
+                                self.clipboard_entry(
                                     id,
                                     text.preview(),
                                     &description,
                                     vec![copy, save(), remove],
-                                ))
+                                )
                             }
                             Content::Image { image, text } => {
                                 let description = image.description();
-                                // English words always match, beside the translated ones.
-                                let named_image = fl!(
-                                    "shell-clipboard-image-named",
-                                    description = description.clone()
-                                );
-                                let companion = text.as_ref().map_or("", |text| text.as_str());
-                                if !matches_text(
-                                    query,
-                                    &format!("Image {description}\n{companion}"),
-                                ) && !matches_text(query, &format!("{named_image}\n{companion}"))
-                                {
-                                    return None;
-                                }
                                 let mut actions = vec![copy];
                                 actions.extend(text.as_ref().map(|_| save()));
                                 actions.push(remove);
@@ -92,17 +80,14 @@ impl Session {
                                 if let PanelMenuEntryTarget::Launcher(target) = &mut row.target {
                                     target.thumbnail = Some(image.thumbnail().clone());
                                 }
-                                Some(row)
+                                row
                             }
-                            Content::Files(files) if matches_text(query, &files.search_text()) => {
-                                Some(self.clipboard_entry(
-                                    id,
-                                    files.label(),
-                                    &files.folder(),
-                                    vec![copy, remove],
-                                ))
-                            }
-                            _ => None,
+                            Content::Files(files) => self.clipboard_entry(
+                                id,
+                                files.label(),
+                                &files.folder(),
+                                vec![copy, remove],
+                            ),
                         }
                     })
                     .take(launcher::RESULT_LIMIT),

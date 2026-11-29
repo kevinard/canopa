@@ -75,6 +75,7 @@ enum Message {
     ClipboardImages(bool),
     ClipboardPersist(bool),
     ClipboardLimit(String),
+    ClipboardMemory(String),
     ClipboardSave,
     LauncherEnabled(String, bool),
     LauncherKeyword(String, String),
@@ -694,9 +695,17 @@ impl State {
                     editor.persist = enabled;
                 }
             }
+            Message::ClipboardMemory(value) if !self.busy => {
+                if let Some(editor) = &mut self.clipboard
+                    && value.len() <= 4
+                    && value.bytes().all(|byte| byte.is_ascii_digit())
+                {
+                    editor.memory = value;
+                }
+            }
             Message::ClipboardLimit(value) if !self.busy => {
                 if let Some(editor) = &mut self.clipboard
-                    && value.len() <= 2
+                    && value.len() <= 5
                     && value.bytes().all(|byte| byte.is_ascii_digit())
                 {
                     editor.limit = value;
