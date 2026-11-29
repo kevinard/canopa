@@ -362,9 +362,7 @@ fn reload_keeps_disconnected_compositor_modules_unavailable() {
     let mut config = Config::default();
     config.bars[0].modules.start = vec!["focused-window".into(), "workspaces".into()];
     let mut app = app(config);
-    let _ = app.update(Message::Niri(crate::app::messages::AppNiriEvent::Ipc(
-        crate::niri::NiriEvent::Unavailable,
-    )));
+    let _ = app.update(Message::Niri(crate::niri::NiriEvent::Unavailable));
     let mut config = app.config.clone();
     config.bars[0].tooltip_delay_ms += 1;
     install(&mut app, config);

@@ -515,7 +515,7 @@ An optional connection to a Wayland compositor that enriches **Modules** with co
 _Avoid_: Runtime requirement, platform
 
 **Niri Integration**:
-The **Compositor Integration** that connects Canopa Shell to Niri IPC.
+The **Compositor Integration** for Canopa's Niri: the `canopa-niri-v1` Wayland extension for state, Niri IPC for actions no protocol covers.
 _Avoid_: Niri runtime, Wayland output source
 
 **Workspace**:
@@ -1017,7 +1017,7 @@ Configured names and child identities are structurally distinct. A child identit
 - Compositor-backed **Modules** use generic names for portable user-facing concepts and compositor-specific names only for non-portable concepts.
 - Workspace-capable **Modules** render **Workspaces** relevant to the **Bar Surface**'s **Output** by default.
 - A focused-window **Module** shows the **Focused Window** on the focused **Output** and the **Active Window** for non-focused **Outputs**.
-- Niri is the first **Compositor Integration**, but Canopa Shell's **Bar Surface** model is not limited to Niri IPC.
+- Niri is the first **Compositor Integration**, but Canopa Shell's **Bar Surface** model is not limited to Niri.
 
 ### Configuration Errors
 

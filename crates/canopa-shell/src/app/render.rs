@@ -1298,9 +1298,11 @@ mod tests {
         assert!(!app.bar_render_model(origin).start[0].active);
 
         for is_open in [true, false] {
-            let _ = app.handle_niri_event(crate::niri::NiriEvent::Event(
-                niri_ipc::Event::OverviewOpenedOrClosed { is_open },
-            ));
+            let snapshot = crate::wayland_windows::Snapshot {
+                overview_open: is_open,
+                ..crate::wayland_windows::Snapshot::niri(vec![], vec![])
+            };
+            let _ = app.handle_niri_event(crate::niri::NiriEvent::Snapshot(snapshot));
             assert_eq!(app.bar_render_model(origin).start[0].active, is_open);
         }
     }

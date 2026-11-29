@@ -1,26 +1,25 @@
-pub mod subscription;
-
-use niri_ipc::{Event, Window, Workspace};
+use niri_ipc::{Window, Workspace};
 
 /// Where the compositor state comes from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Source {
-    /// Nothing yet, or the compositor offers neither interface.
+    /// Nothing yet, or the compositor offers neither protocol.
     #[default]
     None,
-    /// Niri's IPC socket: everything below, including layout and workspace membership.
-    Niri,
-    /// Standard Wayland protocols ([`crate::wayland_windows`]): workspaces and windows,
-    /// without layout, workspace membership or overview.
+    /// Standard Wayland protocols ([`crate::wayland_windows`]): workspaces and
+    /// windows, without layout, workspace membership or overview.
     Wayland,
+    /// The standard protocols with the Canopa compositor's `canopa-niri-v1`:
+    /// everything below, including layout and workspace membership.
+    Niri,
 }
 
 /// Live compositor state stored in shared app state.
 ///
-/// Filled by Niri's event stream or, without Niri, by the standard Wayland
-/// protocols (ADR 0164); consumed by the workspace, taskbar, focused-window and
-/// minimap modules. Niri's IPC types are the shape of the state either way; the
-/// Wayland backend leaves the fields only Niri reports empty. Until a
+/// Filled from Wayland protocols on every compositor (ADR 0164, ADR 0165);
+/// consumed by the workspace, taskbar, focused-window and minimap modules.
+/// Niri's IPC types are the shape of the state; without the Canopa
+/// compositor's extension the fields only it reports stay empty. Until a
 /// workspace list arrives, `workspaces` is empty.
 #[derive(Debug, Clone, Default)]
 pub struct NiriState {
@@ -36,11 +35,11 @@ pub struct NiriState {
     /// Populated by WindowsChanged and WindowOpenedOrChanged events.
     /// Used to look up the title of the currently focused window.
     pub windows: std::collections::HashMap<u64, Window>,
-    /// True once the IPC connection has established and initial state received.
+    /// True once the compositor's state has arrived.
     pub connected: bool,
-    /// True once Niri has sent its window list since connecting.
+    /// True once the compositor has sent its window list since connecting.
     pub windows_known: bool,
-    /// Logical (width, height) of each output by name, from Niri's output list.
+    /// Logical (width, height) of each output by name.
     pub output_sizes: std::collections::HashMap<String, (f64, f64)>,
     /// Room the Shell's own bars reserve at the left and right of each output,
     /// in logical pixels. Windows scrolled under a bar are off screen.
@@ -48,8 +47,9 @@ pub struct NiriState {
 }
 
 impl NiriState {
-    /// Whether Niri's IPC fills this state, so Niri-only actions (placed
-    /// spawns, workspace moves and names, the overview) and layout are available.
+    /// Whether this is the Canopa compositor, so layout, workspace membership
+    /// and Niri-only actions (placed spawns, workspace moves and names, the
+    /// overview) are available. Its ids are Niri's, so IPC actions can name them.
     pub fn has_niri(&self) -> bool {
         self.source == Source::Niri
     }
@@ -99,30 +99,6 @@ impl NiriState {
     }
 }
 
-/// The logical size of each enabled output, by name, or `None` when Niri
-/// cannot be asked.
-pub async fn output_sizes() -> Option<std::collections::HashMap<String, (f64, f64)>> {
-    tokio::task::spawn_blocking(|| {
-        let mut socket = niri_ipc::socket::Socket::connect().ok()?;
-        match socket.send(niri_ipc::Request::Outputs).ok()? {
-            Ok(niri_ipc::Response::Outputs(outputs)) => Some(
-                outputs
-                    .into_iter()
-                    .filter_map(|(name, output)| {
-                        output.logical.map(|logical| {
-                            (name, (f64::from(logical.width), f64::from(logical.height)))
-                        })
-                    })
-                    .collect(),
-            ),
-            _ => None,
-        }
-    })
-    .await
-    .ok()
-    .flatten()
-}
-
 /// Where the focused window sits in the scrolling layout, all 1-based.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayoutPlace {
@@ -168,18 +144,37 @@ impl NiriState {
 
 /// Events from the compositor subscription into the Iced message bus.
 #[derive(Debug, Clone)]
-// Moved once per IPC line into the message bus; see `DecodedNiriEvent`.
-#[allow(clippy::large_enum_variant)]
 pub enum NiriEvent {
-    /// Connection established; niri will immediately follow with WorkspacesChanged etc.
-    Connected,
-    /// Neither Niri's socket nor the standard protocols are available. Graceful
+    /// The compositor offers neither workspace nor window protocol. Graceful
     /// degradation, not an error: the compositor modules show as unavailable.
     Unavailable,
-    /// A compositor event from the niri-ipc event stream.
-    Event(Event),
-    /// The whole workspace and window state from the standard Wayland protocols.
+    /// The whole workspace and window state.
     Snapshot(crate::wayland_windows::Snapshot),
+    /// Text typed in Niri's overview, to search the launcher with.
+    OverviewTyped(String),
+    /// A workspace's label was clicked in Niri's overview, to rename it.
+    WorkspaceLabelClicked(u64),
+}
+
+impl NiriEvent {
+    pub fn diagnostic_label(&self) -> &'static str {
+        match self {
+            NiriEvent::Unavailable => "Niri::Unavailable",
+            NiriEvent::Snapshot(_) => "Niri::Snapshot",
+            NiriEvent::OverviewTyped(_) => "Niri::OverviewTyped",
+            NiriEvent::WorkspaceLabelClicked(_) => "Niri::WorkspaceLabelClicked",
+        }
+    }
+}
+
+/// Compositor state for the compositor modules; restarted with the subscription.
+pub fn subscription() -> iced::Subscription<crate::app::Message> {
+    use iced::futures::StreamExt;
+    #[derive(Hash)]
+    struct Key;
+    iced::Subscription::run_with(Key, |_: &Key| {
+        crate::wayland_windows::events().map(crate::app::Message::Niri)
+    })
 }
 
 #[cfg(test)]

@@ -3,7 +3,6 @@ use std::time::Duration;
 use super::{App, Message, messages};
 use crate::ipc::ipc_subscription;
 use crate::modules::{ModuleCapabilities, ModuleKind};
-use crate::niri::subscription::niri_subscription;
 use crate::surface::input::surface_input_subscription;
 
 fn dbus_subscription<F>(
@@ -55,7 +54,7 @@ impl App {
 
         let module_subs = self.modules.module_subscriptions();
         let niri_sub = if self.needs_niri_subscription() {
-            niri_subscription()
+            crate::niri::subscription()
         } else {
             iced::Subscription::none()
         };

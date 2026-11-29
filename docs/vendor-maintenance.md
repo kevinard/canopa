@@ -18,7 +18,7 @@ fork's `canopa/main` branch; `Cargo.lock` records the exact commits.
 | [kevinard/exwlshelleventloop](https://github.com/kevinard/exwlshelleventloop) | waycrate/exwlshelleventloop | iced_layershell, iced_layershell_macros, iced_exdevtools, layershellev, waycrate_xkbkeycode | v0.19.1 (`5e39311c`) |
 | [kevinard/reis](https://github.com/kevinard/reis) | ids1024/reis | reis | 0.7.1 (`02bc1b52`) |
 | [kevinard/coreutils](https://github.com/kevinard/coreutils) | uutils/coreutils | uucore, uucore_procs | uucore 0.12.0 (`dc1efd89`) |
-| [kevinard/niri](https://github.com/kevinard/niri) | niri-wm/niri | niri-ipc | Niri `b22eb842`; the `rev` is always the compositor pin in `packaging/forks.json`, so the Shell and Settings speak the IPC of the compositor they ship with (`scripts/test-fork-sources.py` checks it) |
+| [kevinard/niri](https://github.com/kevinard/niri) | niri-wm/niri | niri-ipc, canopa-niri-protocol | Niri `b22eb842`; the `rev` is always the compositor pin in `packaging/forks.json`, so the Shell and Settings speak the IPC and the `canopa-niri-v1` protocol of the compositor they ship with (`scripts/test-fork-sources.py` checks it) |
 
 The layer-shell crates also pull crates.io `dpi` 0.1.2 through `winit-core`
 0.31; that copy is unpatched and its types never meet winit 0.30's.
@@ -198,7 +198,9 @@ The topics that make up the pin, each a tracking PR in the fork:
 | `canopa/input-capture`, `canopa/input-capture-keyboard` | `canopa/fixes` | Compositor-owned InputCapture pointer and keyboard leases |
 | `canopa/global-shortcuts` | `canopa/fixes` | Compositor-owned GlobalShortcuts leases |
 | `canopa/viewport-ipc` (#14) | `canopa/base` | Minimap visible-area frame |
-| `canopa/window-parent-ipc` (#15) | `canopa/base` | Taskbar dialog grouping; the Shell's `niri-ipc` comes from the fork pin |
+| `canopa/window-parent-ipc` (#15) | `canopa/base` | IPC `Window.parent_id`; no longer read since the Shell takes parents from the wlr protocol |
+| `canopa/foreign-toplevel-parent` (#28) | `canopa/base` | Taskbar dialog grouping: the wlr-foreign-toplevel `parent` event |
+| `canopa/shell-protocol` (#29) | `canopa/main` | `canopa-niri-v1`: the Shell's compositor state ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)); the `canopa-niri-protocol` crate comes from the fork pin |
 | `canopa/spawn-placement` (#16) | `canopa/base` | Window session restore and workspace templates |
 | `canopa/overview-typing` (#17) | `canopa/global-shortcuts` | Type to search from the overview (`overview { emit-typed-text; }` in the shipped defaults) |
 | `canopa/touch-gestures` (#18) | `canopa/remote-input-touch` | Touchscreen strip and overview gestures |

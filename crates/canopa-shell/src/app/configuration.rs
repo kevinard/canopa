@@ -378,9 +378,8 @@ impl App {
         self.reconcile_workspace_dynamic_modules(&workspaces);
         if self.niri.state().connected {
             self.push_focused_window_state();
-            if self.niri.state().output_sizes.is_empty() {
-                tasks.push(self.refresh_niri_output_sizes());
-            }
+            // Bars may have moved to another edge or changed size.
+            tasks.push(self.refresh_view_insets());
         } else {
             for kind in [
                 crate::modules::ModuleKind::Workspaces,

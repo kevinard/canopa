@@ -478,7 +478,6 @@ fn run_compositor_action(action: niri_ipc::Action) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::messages::AppNiriEvent;
     use crate::niri::NiriEvent;
 
     fn window(id: u64, workspace: u64, column: usize, app: &str) -> niri_ipc::Window {
@@ -537,21 +536,16 @@ mod tests {
             ..crate::config::Config::default()
         };
         let (mut app, _) = App::boot(config, vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            niri_ipc::Event::WorkspacesChanged {
-                workspaces: vec![workspace(1, 1), workspace(2, 2)],
-            },
-        ))));
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            niri_ipc::Event::WindowsChanged {
-                windows: vec![
-                    window(3, 2, 1, "foot"),
-                    window(2, 1, 2, "foot"),
-                    window(1, 1, 1, "foot"),
-                    window(4, 1, 3, "mpv"),
-                ],
-            },
-        ))));
+        let snapshot = crate::wayland_windows::Snapshot::niri(
+            vec![workspace(1, 1), workspace(2, 2)],
+            vec![
+                window(3, 2, 1, "foot"),
+                window(2, 1, 2, "foot"),
+                window(1, 1, 1, "foot"),
+                window(4, 1, 3, "mpv"),
+            ],
+        );
+        let _ = app.update(Message::Niri(NiriEvent::Snapshot(snapshot)));
         app
     }
 
@@ -601,9 +595,11 @@ mod tests {
         hidden.is_floating = true;
         hidden.layout.pos_in_scrolling_layout = None;
         hidden.layout.in_scratchpad = true;
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            niri_ipc::Event::WindowOpenedOrChanged { window: hidden },
-        ))));
+        let state = app.niri.state();
+        let mut windows: Vec<_> = state.windows.values().cloned().collect();
+        windows.push(hidden);
+        let snapshot = crate::wayland_windows::Snapshot::niri(state.workspaces.clone(), windows);
+        let _ = app.update(Message::Niri(NiriEvent::Snapshot(snapshot)));
         let module = crate::modules::taskbar::TaskbarItemModule::module_id("taskbar", "foot");
         let Some(HoverCard::Windows(list)) = app.hover_card_for(&module) else {
             panic!("a window list");

@@ -913,7 +913,7 @@ fn render_bar_form<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::messages::{AppNiriEvent, ModuleRuntimeEvent, TrayRuntimeEvent};
+    use super::super::messages::{ModuleRuntimeEvent, TrayRuntimeEvent};
     use super::super::{App, Message};
     use crate::config::{Config, Edge, ModuleConfig, ModuleParams};
     use crate::dbus::sni::host::{ItemStatus, TrayEvent, TrayItem};
@@ -2865,7 +2865,6 @@ mod tests {
     #[test]
     fn workspace_rebuild_handles_multiple_placeholders_after_existing_items() {
         use crate::config::WorkspacesConfig;
-        use niri_ipc::Event;
 
         let mut config = Config {
             modules: vec![
@@ -2890,12 +2889,10 @@ mod tests {
         let first = vec![make_workspace(0, true), make_workspace(1, false)];
         let second = vec![make_workspace(0, false), make_workspace(1, true)];
 
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged { workspaces: first },
-        ))));
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged { workspaces: second },
-        ))));
+        for workspaces in [first, second] {
+            let snapshot = crate::wayland_windows::Snapshot::niri(workspaces, vec![]);
+            let _ = app.update(Message::Niri(NiriEvent::Snapshot(snapshot)));
+        }
 
         let layout: Vec<(ModuleKind, String)> = app
             .modules
@@ -3046,8 +3043,6 @@ mod tests {
 
     #[test]
     fn workspace_item_inherits_actions_from_workspaces_placeholder() {
-        use niri_ipc::Event;
-
         let mut config = Config {
             modules: vec![ModuleConfig {
                 name: "workspaces".into(),
@@ -3069,11 +3064,9 @@ mod tests {
         config.bars[0].modules.start = vec!["workspaces".into()];
         let (mut app, _) = App::boot(config, vec![]);
 
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![make_workspace(0, true)],
-            },
-        ))));
+        let snapshot =
+            crate::wayland_windows::Snapshot::niri(vec![make_workspace(0, true)], vec![]);
+        let _ = app.update(Message::Niri(NiriEvent::Snapshot(snapshot)));
 
         assert_eq!(
             app.modules.action_for(
