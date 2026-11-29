@@ -138,7 +138,10 @@ profile "Desk" priority=10 {
 | `output` | Selectors `connector`, `make`, `model`, `serial` (`"*"` matches anything); `enabled`, `width`/`height`/`refresh-mhz` (all three), `custom-mode`, `scale`, `transform` (`normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270`), `x`, `y` |
 
 A profile must cover every connected display, each selector must match exactly one
-display, and at least one display must be on. `canopa-settings outputs` prints the
+display, and at least one display must be on. Saved layouts select monitors by
+make, model and serial so they follow a monitor to another port. Identical monitors
+that report the same identity are saved by connector instead, so keep each one on
+the same port. `canopa-settings outputs` prints the
 connector names and monitor identities. The session unit
 `canopa-display-profiles.service` follows hotplug; file edits apply at the next
 change.

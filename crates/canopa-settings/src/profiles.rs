@@ -56,7 +56,26 @@ impl Selector {
             && field(self.serial.as_deref(), output.serial.as_deref())
     }
 
+    /// The selector a saved profile uses for `output` among the connected `outputs`.
+    /// Make, model and serial follow a monitor between ports. When two monitors report
+    /// the same identity, niri unnames whichever connects second, so the name moves
+    /// between them across hotplugs; both are then selected by connector alone.
     fn for_output(output: &Output, outputs: &HashMap<String, Output>) -> Self {
+        let has_unnamed_twin = || {
+            outputs.values().any(|other| {
+                other.name != output.name
+                    && unnamed(other)
+                    && output
+                        .physical_size
+                        .is_some_and(|size| other.physical_size == Some(size))
+            })
+        };
+        if unnamed(output) || has_unnamed_twin() {
+            return Self {
+                connector: Some(output.name.clone()),
+                ..Self::default()
+            };
+        }
         let serial = output
             .serial
             .as_ref()
@@ -75,6 +94,12 @@ impl Selector {
         }
         selector
     }
+}
+
+/// Whether niri reports no identity for `output`: its EDID is missing or duplicates
+/// another connected output's.
+fn unnamed(output: &Output) -> bool {
+    output.make == "Unknown" && output.model == "Unknown" && output.serial.is_none()
 }
 
 #[derive(Clone, Debug)]

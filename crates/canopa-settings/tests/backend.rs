@@ -783,6 +783,43 @@ fn display_profiles_round_trip_without_connector_lock_in_or_overwriting_edits() 
 }
 
 #[test]
+fn identical_monitors_are_saved_by_connector_so_niri_renaming_them_keeps_the_layout() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    // niri names whichever twin connects first and unnames the other.
+    let connect = |named: &str, unnamed: &str| {
+        let mut first = output();
+        first.name = named.into();
+        let mut second = output();
+        second.name = unnamed.into();
+        second.make = "Unknown".into();
+        second.model = "Unknown".into();
+        second.serial = None;
+        HashMap::from([(first.name.clone(), first), (second.name.clone(), second)])
+    };
+    let before = connect("DP-1", "HDMI-A-1");
+    let layout = ["DP-1", "HDMI-A-1"].map(|name| {
+        let mut monitor = Monitor::from_output(&before[name]);
+        monitor.x = if name == "DP-1" { 1280 } else { 0 };
+        monitor
+    });
+    let saved = Book::load(&paths)
+        .unwrap()
+        .save_layout("Desk", &layout, &before)
+        .unwrap();
+    assert!(
+        !saved.source.text.contains("make="),
+        "{}",
+        saved.source.text
+    );
+
+    let after = connect("HDMI-A-1", "DP-1");
+    let resolved = saved.get("Desk").unwrap().resolve(&after).unwrap();
+    let x = |name: &str| resolved.iter().find(|m| m.name == name).unwrap().x;
+    assert_eq!((x("DP-1"), x("HDMI-A-1")), (1280, 0));
+}
+
+#[test]
 fn matching_requires_a_complete_unique_assignment_and_respects_hotplug_priority() {
     let root = tempfile::tempdir().unwrap();
     let paths = paths(root.path());
