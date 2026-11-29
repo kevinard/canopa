@@ -149,7 +149,9 @@ private sockets.
 | Change | Topic, base | Why | Upstream | Verdict |
 | --- | --- | --- | --- | --- |
 | `tile_pos_in_workspace_view` for scrolling tiles (settled view position) | `canopa/viewport-ipc`, base (#14) | Shell minimap frames the visible area | Not upstream | **Upstream** |
-| IPC `Window.parent_id` | `canopa/window-parent-ipc`, base (#15) | Taskbar groups dialogs under their parent (11) | Not upstream | **Upstream** |
+| IPC `Window.parent_id` | `canopa/window-parent-ipc`, base (#15) | No longer read: the Shell takes parents from the wlr protocol | Not upstream | **Drop** once nothing reads it |
+| wlr-foreign-toplevel `parent` events | `canopa/foreign-toplevel-parent`, base (#28) | Taskbar groups dialogs under their parent (11), on any compositor that sends it | Upstream still has `FIXME: parent` | **Upstream** |
+| `canopa-niri-v1` (`canopa-niri-protocol` crate): Niri's ids, workspace membership, layout, focused workspace, active window, overview state, typed text and label clicks on the wlr and ext-workspace handles | `canopa/shell-protocol`, on canopa/main (#29) | The Shell reads the Canopa compositor through Wayland ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)) | Canopa-specific | **Keep**, private |
 | `SpawnPlaced` action bound to the activation token | `canopa/spawn-placement`, base (#16) | Session restore and workspace templates (09) | Not upstream | **Discuss upstream** |
 | `overview { emit-typed-text; }` and `Event::OverviewTyped` | `canopa/overview-typing`, on global-shortcuts (#17) | Type to search from the overview (04) | Related upstream branch `focus-on-type` | **Keep**, compare with upstream |
 | Touchscreen 3/4-finger swipes, `gestures { touchscreen-swipe }` | `canopa/touch-gestures`, on remote-input-touch (#18) | Strip and overview by touch (13) | Touchpad-only upstream | **Upstream** after hardware tests |

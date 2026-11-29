@@ -1,6 +1,6 @@
 # 0164. Run the companions on any Wayland compositor
 
-Status: accepted
+Status: accepted; the Shell's Niri source is amended by [0165](0165-read-niri-through-a-wayland-extension.md)
 
 ## Context
 

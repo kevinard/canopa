@@ -180,11 +180,15 @@ class PinTests(unittest.TestCase):
         self.assertNotIn("vendor", recipe)
 
     def test_shell_niri_ipc_is_the_pinned_compositor_commit(self):
-        # The Shell and Settings speak the IPC of the compositor they ship with.
+        # The Shell and Settings speak the IPC and protocol of the compositor they ship with.
         commit = fork_sources.pins()["niri"]["commit"]
         manifest = (ROOT / "Cargo.toml").read_text()
         self.assertIn(
             f'niri-ipc = {{ git = "https://github.com/kevinard/niri", rev = "{commit}" }}',
+            manifest,
+        )
+        self.assertIn(
+            f'canopa-niri-protocol = {{ git = "https://github.com/kevinard/niri", rev = "{commit}", features = ["client"] }}',
             manifest,
         )
         lock = (ROOT / "Cargo.lock").read_text()

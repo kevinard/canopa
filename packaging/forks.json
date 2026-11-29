@@ -1,15 +1,15 @@
 {
   "niri": {
-    "description": "Canopa compositor: Niri with Canopa's drag-source, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label and label drag changes",
+    "description": "Canopa compositor: Niri with Canopa's drag-source, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent and canopa-niri-v1 Shell protocol changes",
     "repository": "https://github.com/kevinard/niri",
     "upstream": "https://github.com/niri-wm/niri",
     "branch": "canopa/main",
-    "commit": "103bff0aba8a86d8de2d5f322769d00beccbd06f",
+    "commit": "93c4b38e03bdd301bc3d4e2f350d639a258bb900",
     "base": "b22eb842ca9506d4e2ff997b116031cdb3f650f8",
-    "archive": "niri-103bff0aba8a86d8de2d5f322769d00beccbd06f.tar.gz",
-    "url": "https://codeload.github.com/kevinard/niri/tar.gz/103bff0aba8a86d8de2d5f322769d00beccbd06f",
-    "archive_sha256": "94de665317ea00a162a355e7b8fc48dcef5f01b6b1acf6a3c2b02c1c83a84b57",
-    "archive_root": "niri-103bff0aba8a86d8de2d5f322769d00beccbd06f",
+    "archive": "niri-93c4b38e03bdd301bc3d4e2f350d639a258bb900.tar.gz",
+    "url": "https://codeload.github.com/kevinard/niri/tar.gz/93c4b38e03bdd301bc3d4e2f350d639a258bb900",
+    "archive_sha256": "953313c8b0b2a4a85c0dcf13afb2f6017127d5484d2663be96c74645d4d303db",
+    "archive_root": "niri-93c4b38e03bdd301bc3d4e2f350d639a258bb900",
     "license": "GPL-3.0-or-later",
     "notices": {
       "LICENSE": "e57f1c320b8cf8798a7d2ff83a6f9e06a33a03585f6e065fea97f1d86db84052"

@@ -113,13 +113,6 @@ pub(super) fn run_compositor_action(action: niri_ipc::Action) {
     let _ = action;
 }
 
-fn workspace_outputs(workspaces: &[niri_ipc::Workspace]) -> std::collections::BTreeSet<&str> {
-    workspaces
-        .iter()
-        .filter_map(|workspace| workspace.output.as_deref())
-        .collect()
-}
-
 pub(super) fn workspace_render_state_equal(
     a: &[niri_ipc::Workspace],
     b: &[niri_ipc::Workspace],
@@ -140,16 +133,6 @@ pub(super) fn workspace_render_state_equal(
 impl App {
     pub(super) fn handle_niri_event(&mut self, event: NiriEvent) -> Task<Message> {
         match event {
-            NiriEvent::Connected => {
-                let state = self.niri.state_mut();
-                state.connected = true;
-                state.source = crate::niri::Source::Niri;
-                tracing::info!(
-                    target: "canopa_shell::niri",
-                    "niri ipc connected"
-                );
-                self.refresh_niri_output_sizes()
-            }
             NiriEvent::Unavailable => {
                 *self.niri.state_mut() = crate::niri::NiriState::default();
                 self.reconcile_workspace_dynamic_modules(&[]);
@@ -175,169 +158,68 @@ impl App {
                 );
                 Task::none()
             }
-            NiriEvent::Snapshot(snapshot) => {
-                let state = self.niri.state_mut();
-                if state.source != crate::niri::Source::Wayland {
-                    tracing::info!(
-                        target: "canopa_shell::niri",
-                        "compositor state from standard Wayland protocols"
-                    );
+            NiriEvent::Snapshot(snapshot) => self.apply_compositor_snapshot(snapshot),
+            NiriEvent::OverviewTyped(text) => self.search_from_overview(&text),
+            // Clicking a workspace's name in the overview renames it.
+            NiriEvent::WorkspaceLabelClicked(id) => {
+                let workspace = (self.niri.state().workspaces.iter())
+                    .find(|workspace| workspace.id == id)
+                    .cloned();
+                match workspace {
+                    Some(workspace) => self.prompt_workspace_name(&workspace),
+                    None => Task::none(),
                 }
-                state.connected = true;
-                state.source = crate::niri::Source::Wayland;
-                let task = self.replace_workspaces(snapshot.workspaces);
-                self.replace_windows(snapshot.windows);
-                self.refresh_taskbar();
-                task
-            }
-            NiriEvent::Event(event) => {
-                use niri_ipc::Event;
-                let mut task = Task::none();
-                match event {
-                    Event::WorkspacesChanged { workspaces } => {
-                        task = self.replace_workspaces(workspaces);
-                    }
-                    Event::WindowFocusChanged { id } => {
-                        tracing::trace!(
-                            target: "canopa_shell::niri",
-                            focused = id.is_some(),
-                            "niri focused window changed"
-                        );
-                        self.niri.state_mut().focused_window_id = id;
-                        self.push_focused_window_state();
-                    }
-                    Event::WorkspaceActivated { id, focused } => {
-                        let output = self
-                            .niri
-                            .state()
-                            .workspaces
-                            .iter()
-                            .find(|ws| ws.id == id)
-                            .and_then(|ws| ws.output.clone());
-
-                        for ws in &mut self.niri.state_mut().workspaces {
-                            if output.is_some() && ws.output == output {
-                                ws.is_active = ws.id == id;
-                            }
-                            if focused {
-                                ws.is_focused = ws.id == id;
-                            }
-                        }
-
-                        let updated = self.niri.state().workspaces.clone();
-                        self.reconcile_workspace_dynamic_modules(&updated);
-                        self.push_focused_window_state();
-                    }
-                    Event::WorkspaceActiveWindowChanged {
-                        workspace_id,
-                        active_window_id,
-                    } => {
-                        if let Some(workspace) = self
-                            .niri
-                            .state_mut()
-                            .workspaces
-                            .iter_mut()
-                            .find(|workspace| workspace.id == workspace_id)
-                        {
-                            workspace.active_window_id = active_window_id;
-                        }
-                        self.push_focused_window_state();
-                    }
-                    Event::WindowsChanged { windows } => self.replace_windows(windows),
-                    Event::WindowOpenedOrChanged { window } => {
-                        tracing::trace!(
-                            target: "canopa_shell::niri",
-                            focused = window.is_focused,
-                            "niri window opened or changed"
-                        );
-                        if window.is_focused {
-                            self.niri.state_mut().focused_window_id = Some(window.id);
-                        }
-                        self.niri.state_mut().windows.insert(window.id, window);
-                        self.push_focused_window_state();
-                    }
-                    Event::WindowClosed { id } => {
-                        let had_focus = self.niri.state().focused_window_id == Some(id);
-                        tracing::trace!(
-                            target: "canopa_shell::niri",
-                            had_focus,
-                            "niri window closed"
-                        );
-                        self.niri.state_mut().windows.remove(&id);
-                        if had_focus {
-                            self.niri.state_mut().focused_window_id = None;
-                        }
-                        self.push_focused_window_state();
-                    }
-                    Event::WindowLayoutsChanged { changes } => {
-                        let windows = &mut self.niri.state_mut().windows;
-                        for (id, layout) in changes {
-                            if let Some(window) = windows.get_mut(&id) {
-                                window.layout = layout;
-                            }
-                        }
-                    }
-                    Event::WindowUrgencyChanged { id, urgent } => {
-                        if let Some(window) = self.niri.state_mut().windows.get_mut(&id) {
-                            window.is_urgent = urgent;
-                        }
-                    }
-                    Event::OverviewTyped { text } => {
-                        task = self.search_from_overview(&text);
-                    }
-                    // Clicking a workspace's name in the overview renames it.
-                    Event::OverviewWorkspaceLabelClicked { id } => {
-                        let workspace = self
-                            .niri
-                            .state()
-                            .workspaces
-                            .iter()
-                            .find(|workspace| workspace.id == id)
-                            .cloned();
-                        if let Some(workspace) = workspace {
-                            task = self.prompt_workspace_name(&workspace);
-                        }
-                    }
-                    Event::OverviewOpenedOrClosed { is_open } => {
-                        self.niri.state_mut().overview_open = is_open;
-                    }
-                    Event::ConfigLoaded { .. } => {
-                        // Output modes and scales live in the configuration.
-                        task = self.refresh_niri_output_sizes();
-                    }
-                    _ => {}
-                }
-                self.refresh_taskbar();
-                self.niri.announce_place();
-                Task::batch([task, self.sync_window_session()])
             }
         }
     }
 
+    /// Take the compositor's whole state.
+    fn apply_compositor_snapshot(
+        &mut self,
+        snapshot: crate::wayland_windows::Snapshot,
+    ) -> Task<Message> {
+        let source = if snapshot.niri {
+            crate::niri::Source::Niri
+        } else {
+            crate::niri::Source::Wayland
+        };
+        let state = self.niri.state_mut();
+        if state.source != source {
+            tracing::info!(
+                target: "canopa_shell::niri",
+                canopa_compositor = snapshot.niri,
+                "compositor state from Wayland protocols"
+            );
+        }
+        state.connected = true;
+        state.source = source;
+        state.overview_open = snapshot.overview_open;
+        state.output_sizes = snapshot.output_sizes;
+        let insets = self.bar_view_insets(&self.niri.state().output_sizes);
+        self.niri.state_mut().view_insets = insets;
+        self.replace_workspaces(snapshot.workspaces);
+        self.replace_windows(snapshot.windows);
+        self.refresh_taskbar();
+        self.niri.announce_place();
+        self.sync_window_session()
+    }
+
     /// Take a new workspace list, rebuilding the workspace modules when what
     /// they draw changed.
-    fn replace_workspaces(&mut self, workspaces: Vec<niri_ipc::Workspace>) -> Task<Message> {
+    fn replace_workspaces(&mut self, workspaces: Vec<niri_ipc::Workspace>) {
         let changed = !workspace_render_state_equal(&self.niri.state().workspaces, &workspaces);
-        tracing::debug!(
+        tracing::trace!(
             target: "canopa_shell::niri",
             workspace_count = workspaces.len(),
             changed,
             "workspaces changed"
         );
         if !changed {
-            return Task::none();
+            return;
         }
-        // Outputs come and go with their workspaces.
-        let outputs_changed =
-            workspace_outputs(&self.niri.state().workspaces) != workspace_outputs(&workspaces);
         self.rebuild_workspace_item_modules(&workspaces);
         self.niri.state_mut().workspaces = workspaces;
         self.push_focused_window_state();
-        if outputs_changed && self.niri.state().has_niri() {
-            self.refresh_niri_output_sizes()
-        } else {
-            Task::none()
-        }
     }
 
     /// Take the full window list.
@@ -459,46 +341,20 @@ impl App {
         insets
     }
 
-    /// Ask Niri for output sizes, which set the minimap's scale.
-    pub(super) fn refresh_niri_output_sizes(&self) -> Task<Message> {
-        // The minimap and the workspace hover cards draw to the output's scale.
-        if cfg!(test)
-            || self.modules.count_by_kind(ModuleKind::Minimap)
-                + self.modules.count_by_kind(ModuleKind::Workspaces)
-                + self.modules.count_by_kind(ModuleKind::WorkspaceItem)
-                == 0
-        {
+    /// Recompute the room the Shell's bars reserve on each output after the
+    /// bars changed; the minimap's view and the window session follow it.
+    pub(super) fn refresh_view_insets(&mut self) -> Task<Message> {
+        let insets = self.bar_view_insets(&self.niri.state().output_sizes);
+        if self.niri.state().view_insets == insets {
             return Task::none();
         }
-        Task::perform(crate::niri::output_sizes(), |sizes| {
-            Message::Niri(super::messages::AppNiriEvent::OutputSizes(
-                sizes.unwrap_or_default(),
-            ))
-        })
+        self.niri.state_mut().view_insets = insets;
+        Task::batch([self.sync_window_session(), self.refresh_hover_cards()])
     }
 
-    pub(super) fn handle_app_niri_event(
-        &mut self,
-        event: super::messages::AppNiriEvent,
-    ) -> Task<Message> {
-        match event {
-            super::messages::AppNiriEvent::Ipc(event) => {
-                let task = self.handle_niri_event(event);
-                Task::batch([task, self.refresh_hover_cards()])
-            }
-            super::messages::AppNiriEvent::OutputSizes(sizes) => {
-                let insets = self.bar_view_insets(&sizes);
-                let state = self.niri.state_mut();
-                let changed = state.output_sizes != sizes || state.view_insets != insets;
-                state.output_sizes = sizes;
-                state.view_insets = insets;
-                if changed {
-                    Task::batch([self.sync_window_session(), self.refresh_hover_cards()])
-                } else {
-                    self.sync_window_session()
-                }
-            }
-        }
+    pub(super) fn handle_app_niri_event(&mut self, event: NiriEvent) -> Task<Message> {
+        let task = self.handle_niri_event(event);
+        Task::batch([task, self.refresh_hover_cards()])
     }
 
     /// Rebuild one `WorkspaceItemModule` per workspace for each `WorkspacesModule` placeholder.
@@ -513,36 +369,53 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::messages::AppNiriEvent;
     use super::super::{App, Message};
     use crate::config::Config;
     use crate::modules::{ModuleId, ModuleKind, ModuleState};
     use crate::niri::NiriEvent;
+    use crate::wayland_windows::Snapshot;
 
     fn make_config() -> Config {
         Config::default()
     }
 
-    // --- Story 4.1 tests ---
+    fn send(app: &mut App, event: NiriEvent) {
+        let _ = app.update(Message::Niri(event));
+    }
+
+    fn send_snapshot(
+        app: &mut App,
+        workspaces: Vec<niri_ipc::Workspace>,
+        windows: Vec<niri_ipc::Window>,
+    ) {
+        send(
+            app,
+            NiriEvent::Snapshot(Snapshot::niri(workspaces, windows)),
+        );
+    }
 
     #[test]
-    fn niri_connected_event_sets_connected() {
+    fn a_snapshot_connects_and_says_which_compositor_it_is() {
         let (mut app, _) = App::boot(make_config(), vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Connected)));
+        send(&mut app, NiriEvent::Snapshot(Snapshot::default()));
         assert!(app.niri.state().connected);
+        assert!(!app.niri.state().has_niri());
+
+        send_snapshot(&mut app, vec![], vec![]);
+        assert!(app.niri.state().has_niri());
     }
 
     #[test]
     fn niri_unavailable_event_does_not_crash() {
         let (mut app, _) = App::boot(make_config(), vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Unavailable)));
+        send(&mut app, NiriEvent::Unavailable);
         assert!(!app.niri.state().connected);
     }
 
     #[test]
     fn niri_unavailable_sets_workspaces_module_unavailable() {
         let mut app = make_workspaces_app();
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Unavailable)));
+        send(&mut app, NiriEvent::Unavailable);
         let id = ModuleId::new("workspaces");
         assert!(matches!(
             app.modules.state(&id),
@@ -553,7 +426,7 @@ mod tests {
     #[test]
     fn niri_unavailable_sets_focused_window_module_unavailable() {
         let mut app = make_focused_window_app();
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Unavailable)));
+        send(&mut app, NiriEvent::Unavailable);
         let id = ModuleId::new("focused-window");
         assert!(matches!(
             app.modules.state(&id),
@@ -575,7 +448,7 @@ mod tests {
         };
         config.bars[0].modules.center = vec!["clock".into()];
         let (mut app, _) = App::boot(config, vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Unavailable)));
+        send(&mut app, NiriEvent::Unavailable);
         let id = ModuleId::new("clock");
         assert!(!matches!(
             app.modules.state(&id),
@@ -584,65 +457,23 @@ mod tests {
     }
 
     #[test]
-    fn niri_workspaces_changed_stores_workspaces() {
-        use niri_ipc::{Event, Workspace};
+    fn a_snapshot_stores_workspaces_and_the_focused_window() {
         let (mut app, _) = App::boot(make_config(), vec![]);
-        let ws = Workspace {
-            id: 1,
-            idx: 0,
-            name: None,
-            output: Some("eDP-1".to_string()),
-            is_urgent: false,
-            is_active: true,
-            is_focused: true,
-            active_window_id: None,
-        };
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws],
-            },
-        ))));
+        send_snapshot(
+            &mut app,
+            vec![make_workspace(0, true)],
+            vec![make_window(42, Some("Editor"), true)],
+        );
         assert_eq!(app.niri.state().workspaces.len(), 1);
-    }
-
-    #[test]
-    fn niri_window_focus_changed_stores_id() {
-        use niri_ipc::Event;
-        let (mut app, _) = App::boot(make_config(), vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowFocusChanged { id: Some(42) },
-        ))));
         assert_eq!(app.niri.state().focused_window_id, Some(42));
-    }
 
-    #[test]
-    fn niri_window_focus_cleared() {
-        use niri_ipc::Event;
-        let (mut app, _) = App::boot(make_config(), vec![]);
-        app.niri.state_mut().focused_window_id = Some(99);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowFocusChanged { id: None },
-        ))));
+        send_snapshot(
+            &mut app,
+            vec![make_workspace(0, true)],
+            vec![make_window(42, Some("Editor"), false)],
+        );
         assert_eq!(app.niri.state().focused_window_id, None);
     }
-
-    #[test]
-    fn niri_unknown_event_is_ignored() {
-        use niri_ipc::Event;
-        let (mut app, _) = App::boot(make_config(), vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::KeyboardLayoutsChanged {
-                keyboard_layouts: niri_ipc::KeyboardLayouts {
-                    names: vec![],
-                    current_idx: 0,
-                },
-            },
-        ))));
-        assert!(!app.niri.state().connected);
-        assert!(app.niri.state().workspaces.is_empty());
-    }
-
-    // --- Story 4.2 tests ---
 
     fn make_workspaces_app() -> App {
         use crate::config::{ModuleConfig, ModuleParams};
@@ -692,43 +523,28 @@ mod tests {
         }
     }
 
-    #[test]
-    fn workspaces_module_state_updated_on_workspace_change() {
-        use niri_ipc::Event;
-        let mut app = make_workspaces_app();
-        let ws = make_workspace(0, true);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws],
-            },
-        ))));
-        let items: Vec<_> = app
-            .modules
+    fn workspace_items(app: &App) -> Vec<String> {
+        app.modules
             .iter()
             .filter(|(_, m)| m.kind() == ModuleKind::WorkspaceItem)
-            .collect();
-        assert_eq!(items.len(), 1);
+            .map(|(_, m)| m.id().display_name())
+            .collect()
+    }
+
+    #[test]
+    fn workspaces_module_state_updated_on_workspace_change() {
+        let mut app = make_workspaces_app();
+        send_snapshot(&mut app, vec![make_workspace(0, true)], vec![]);
+        assert_eq!(workspace_items(&app).len(), 1);
     }
 
     #[test]
     fn unavailable_clears_workspace_children_and_cached_compositor_state() {
         let mut app = make_workspaces_app();
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            niri_ipc::Event::WorkspacesChanged {
-                workspaces: vec![make_workspace(0, true)],
-            },
-        ))));
-        assert!(
-            app.modules
-                .iter()
-                .any(|(_, module)| module.kind() == ModuleKind::WorkspaceItem)
-        );
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Unavailable)));
-        assert!(
-            !app.modules
-                .iter()
-                .any(|(_, module)| module.kind() == ModuleKind::WorkspaceItem)
-        );
+        send_snapshot(&mut app, vec![make_workspace(0, true)], vec![]);
+        assert!(!workspace_items(&app).is_empty());
+        send(&mut app, NiriEvent::Unavailable);
+        assert!(workspace_items(&app).is_empty());
         assert!(app.niri.state().workspaces.is_empty());
     }
 
@@ -743,136 +559,15 @@ mod tests {
     }
 
     #[test]
-    fn equivalent_workspace_event_keeps_module_count() {
-        use niri_ipc::Event;
-        let mut app = make_workspaces_app();
-        let workspaces = vec![make_workspace(0, true)];
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: workspaces.clone(),
-            },
-        ))));
-        let count = app.modules.len();
-
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged { workspaces },
-        ))));
-
-        assert_eq!(app.modules.len(), count);
-    }
-
-    #[test]
-    fn workspace_module_focused_workspace_reflected_in_state() {
-        use niri_ipc::Event;
-        let mut app = make_workspaces_app();
-        let ws0 = make_workspace(0, false);
-        let ws1 = make_workspace(1, true);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws0, ws1],
-            },
-        ))));
-        let items: Vec<_> = app
-            .modules
-            .iter()
-            .filter(|(_, m)| m.kind() == ModuleKind::WorkspaceItem)
-            .collect();
-        assert_eq!(items.len(), 2);
-        assert!(
-            items
-                .iter()
-                .any(|(_, m)| m.id().display_name() == "workspace:2")
-        );
-    }
-
-    #[test]
-    fn workspaces_module_state_not_updated_without_workspaces_module_in_config() {
-        use niri_ipc::Event;
-        let (mut app, _) = App::boot(make_config(), vec![]);
-        let ws = make_workspace(0, true);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws],
-            },
-        ))));
-        let id = ModuleId::new("workspaces");
-        assert!(app.modules.state(&id).is_none());
-    }
-
-    #[test]
-    fn workspaces_changed_order_preserved_in_state() {
-        use niri_ipc::Event;
-        let mut app = make_workspaces_app();
-        let ws2 = make_workspace(2, false);
-        let ws0 = make_workspace(0, true);
-        let ws1 = make_workspace(1, false);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws2, ws0, ws1],
-            },
-        ))));
-        let items: Vec<_> = app
-            .modules
-            .iter()
-            .filter(|(_, m)| m.kind() == ModuleKind::WorkspaceItem)
-            .collect();
-        assert_eq!(items.len(), 3);
-        assert_eq!(items[0].1.id().display_name(), "workspace:1");
-        assert_eq!(items[1].1.id().display_name(), "workspace:2");
-        assert_eq!(items[2].1.id().display_name(), "workspace:3");
-    }
-
-    #[test]
-    fn workspace_activated_updates_focused_pill() {
-        use niri_ipc::Event;
-        let mut app = make_workspaces_app();
-        let ws0 = make_workspace(0, true);
-        let ws1 = make_workspace(1, false);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws0, ws1],
-            },
-        ))));
-
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspaceActivated {
-                id: 2,
-                focused: true,
-            },
-        ))));
-
-        let focused: Vec<_> = app
-            .niri
-            .state()
-            .workspaces
-            .iter()
-            .filter(|w| w.is_focused)
-            .collect();
-        assert_eq!(focused.len(), 1);
-        assert_eq!(focused[0].idx, 1);
-    }
-
-    #[test]
-    fn workspace_activated_does_not_rebuild_workspace_items() {
-        use niri_ipc::Event;
+    fn an_unchanged_workspace_list_does_not_rebuild_workspace_items() {
         let mut app = make_workspaces_app();
         app.perf = Some(super::super::perf::PerfTracker::default());
-        let ws0 = make_workspace(0, true);
-        let ws1 = make_workspace(1, false);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![ws0, ws1],
-            },
-        ))));
+        let workspaces = vec![make_workspace(0, true)];
+        send_snapshot(&mut app, workspaces.clone(), vec![]);
         let _ = app.perf.as_ref().unwrap().snapshot_and_reset();
         let count = app.modules.len();
 
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspaceActivated {
-                id: 2,
-                focused: true,
-            },
-        ))));
+        send_snapshot(&mut app, workspaces, vec![make_window(1, None, true)]);
 
         let snapshot = app.perf.as_ref().unwrap().snapshot_and_reset();
         assert_eq!(snapshot.workspace_rebuilds, 0);
@@ -880,19 +575,46 @@ mod tests {
     }
 
     #[test]
-    fn workspace_activated_no_panic_when_workspaces_empty() {
-        use niri_ipc::Event;
+    fn workspace_items_follow_the_snapshot_order_and_focus() {
         let mut app = make_workspaces_app();
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspaceActivated {
-                id: 1,
-                focused: true,
-            },
-        ))));
-        assert!(app.niri.state().workspaces.is_empty());
+        send_snapshot(
+            &mut app,
+            vec![
+                make_workspace(2, false),
+                make_workspace(0, true),
+                make_workspace(1, false),
+            ],
+            vec![],
+        );
+        assert_eq!(
+            workspace_items(&app),
+            ["workspace:1", "workspace:2", "workspace:3"]
+        );
+
+        send_snapshot(
+            &mut app,
+            vec![
+                make_workspace(2, false),
+                make_workspace(0, false),
+                make_workspace(1, true),
+            ],
+            vec![],
+        );
+        let focused: Vec<_> = (app.niri.state().workspaces.iter())
+            .filter(|w| w.is_focused)
+            .map(|w| w.idx)
+            .collect();
+        assert_eq!(focused, [1]);
+        assert_eq!(workspace_items(&app).len(), 3);
     }
 
-    // --- Story 4.4 helpers and tests ---
+    #[test]
+    fn workspaces_module_state_not_updated_without_workspaces_module_in_config() {
+        let (mut app, _) = App::boot(make_config(), vec![]);
+        send_snapshot(&mut app, vec![make_workspace(0, true)], vec![]);
+        let id = ModuleId::new("workspaces");
+        assert!(app.modules.state(&id).is_none());
+    }
 
     fn make_focused_window_app() -> App {
         use crate::config::{ModuleConfig, ModuleParams};
@@ -933,124 +655,51 @@ mod tests {
         }
     }
 
-    fn focused_window_state_with_title(
-        title: &str,
-    ) -> crate::modules::focused_window::FocusedWindowState {
-        crate::modules::focused_window::FocusedWindowState {
-            window: Some(crate::modules::focused_window::FocusedWindowInfo {
-                title: Some(title.into()),
-                app_id: None,
-                application_icon: None,
-            }),
-        }
-    }
-
-    fn focused_window_state_title(
-        state: &crate::modules::focused_window::FocusedWindowState,
-    ) -> Option<&str> {
-        state.window.as_ref().and_then(|info| info.title.as_deref())
-    }
-
-    #[test]
-    fn focused_window_state_updated_on_window_focus_changed() {
-        use niri_ipc::Event;
-        let mut app = make_focused_window_app();
-        let win = make_window(1, Some("Firefox"), false);
-        app.niri.state_mut().windows.insert(1, win);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowFocusChanged { id: Some(1) },
-        ))));
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
-            Some(ModuleState::FocusedWindow(s)) => {
-                assert_eq!(focused_window_state_title(s), Some("Firefox"));
-            }
-            other => panic!("expected FocusedWindow state, got {:?}", other),
+    /// The focused-window module's window: its title, or `None` without a window.
+    fn focused_title(app: &App) -> Option<Option<String>> {
+        match app.modules.state(&ModuleId::new("focused-window")) {
+            Some(ModuleState::FocusedWindow(s)) => s.window.as_ref().map(|info| info.title.clone()),
+            other => panic!("expected FocusedWindow state, got {other:?}"),
         }
     }
 
     #[test]
-    fn focused_window_state_cleared_when_focus_moves_to_none() {
-        use niri_ipc::Event;
+    fn focused_window_state_follows_focus() {
         let mut app = make_focused_window_app();
-        let win = make_window(1, Some("Firefox"), false);
-        app.niri.state_mut().windows.insert(1, win);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowFocusChanged { id: Some(1) },
-        ))));
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowFocusChanged { id: None },
-        ))));
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
-            Some(ModuleState::FocusedWindow(s)) => {
-                assert!(s.window.is_none());
-            }
-            other => panic!("expected FocusedWindow state, got {:?}", other),
-        }
+        send_snapshot(
+            &mut app,
+            vec![],
+            vec![make_window(1, Some("Firefox"), true)],
+        );
+        assert_eq!(focused_title(&app), Some(Some("Firefox".into())));
+
+        send_snapshot(
+            &mut app,
+            vec![],
+            vec![make_window(1, Some("Firefox"), false)],
+        );
+        assert_eq!(focused_title(&app), None);
     }
 
     #[test]
     fn focused_window_state_uses_active_window_when_layer_shell_takes_focus() {
-        use niri_ipc::Event;
         let mut app = make_focused_window_app();
-        let workspace = make_workspace_on_output(1, 0, "eDP-1", true, true, Some(1));
-        let focused_window = make_window(1, Some("Firefox"), true);
-
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspacesChanged {
-                workspaces: vec![workspace],
-            },
-        ))));
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowsChanged {
-                windows: vec![focused_window],
-            },
-        ))));
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowFocusChanged { id: None },
-        ))));
-
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
-            Some(ModuleState::FocusedWindow(s)) => {
-                assert_eq!(focused_window_state_title(s), Some("Firefox"));
-            }
-            other => panic!("expected FocusedWindow state, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn focused_window_state_updated_on_windows_changed() {
-        use niri_ipc::Event;
-        let mut app = make_focused_window_app();
-        assert!(app.niri.state().focused_window_id.is_none());
-        let win = make_window(2, Some("Helix"), true);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowsChanged { windows: vec![win] },
-        ))));
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
-            Some(ModuleState::FocusedWindow(s)) => {
-                assert_eq!(focused_window_state_title(s), Some("Helix"));
-            }
-            other => panic!("expected FocusedWindow state, got {:?}", other),
-        }
+        send_snapshot(
+            &mut app,
+            vec![make_workspace_on_output(1, 0, "eDP-1", true, true, Some(1))],
+            vec![make_window(1, Some("Firefox"), false)],
+        );
+        assert_eq!(focused_title(&app), Some(Some("Firefox".into())));
     }
 
     #[test]
     fn focused_window_state_keeps_window_with_missing_title_and_app_id() {
-        use niri_ipc::Event;
         let mut app = make_focused_window_app();
         let mut win = make_window(2, None, true);
         win.app_id = Some("org.example.App".into());
+        send_snapshot(&mut app, vec![], vec![win]);
 
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowsChanged { windows: vec![win] },
-        ))));
-
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
+        match app.modules.state(&ModuleId::new("focused-window")) {
             Some(ModuleState::FocusedWindow(s)) => {
                 let info = s.window.as_ref().expect("window should be present");
                 assert!(info.title.is_none());
@@ -1061,143 +710,72 @@ mod tests {
     }
 
     #[test]
-    fn focused_window_state_updated_on_window_opened_or_changed() {
-        use niri_ipc::Event;
+    fn focused_window_state_cleared_when_the_window_closes() {
         let mut app = make_focused_window_app();
-        let win = make_window(3, Some("Terminal"), true);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowOpenedOrChanged { window: win },
-        ))));
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
-            Some(ModuleState::FocusedWindow(s)) => {
-                assert_eq!(focused_window_state_title(s), Some("Terminal"));
-            }
-            other => panic!("expected FocusedWindow state, got {:?}", other),
-        }
-    }
-
-    #[test]
-    fn focused_window_state_cleared_on_window_closed() {
-        use niri_ipc::Event;
-        let mut app = make_focused_window_app();
-        let win = make_window(4, Some("Nautilus"), true);
-        app.niri.state_mut().windows.insert(4, win);
-        app.niri.state_mut().focused_window_id = Some(4);
-        let _ = app.modules.handle(
-            super::super::module_runtime::ModuleRuntimeIntent::ApplyModuleState {
-                id: ModuleId::new("focused-window"),
-                state: ModuleState::FocusedWindow(focused_window_state_with_title("Nautilus")),
-            },
+        send_snapshot(
+            &mut app,
+            vec![],
+            vec![make_window(4, Some("Nautilus"), true)],
         );
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowClosed { id: 4 },
-        ))));
-        let id = ModuleId::new("focused-window");
-        match app.modules.state(&id) {
-            Some(ModuleState::FocusedWindow(s)) => {
-                assert!(s.window.is_none());
-            }
-            other => panic!("expected FocusedWindow state, got {:?}", other),
-        }
+        send_snapshot(&mut app, vec![], vec![]);
+        assert_eq!(focused_title(&app), None);
     }
 
     #[test]
     fn focused_window_state_not_updated_without_focused_window_module() {
-        use niri_ipc::Event;
         let (mut app, _) = App::boot(make_config(), vec![]);
-        let win = make_window(1, Some("Firefox"), true);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowsChanged { windows: vec![win] },
-        ))));
+        send_snapshot(
+            &mut app,
+            vec![],
+            vec![make_window(1, Some("Firefox"), true)],
+        );
         let id = ModuleId::new("focused-window");
         assert!(app.modules.state(&id).is_none());
     }
 
     #[test]
-    fn workspace_active_window_change_updates_output_focused_window_title() {
+    fn each_output_shows_its_workspace_active_window() {
         use crate::surface::SurfaceState;
-        use niri_ipc::Event;
 
         let mut app = make_focused_window_app();
-        let focused_window = make_window(1, Some("Focused"), true);
-        let output_window = make_window(2, Some("Output Active"), false);
-        app.niri.state_mut().focused_window_id = Some(1);
-        app.niri.state_mut().windows.insert(1, focused_window);
-        app.niri.state_mut().windows.insert(2, output_window);
-        app.niri.state_mut().workspaces = vec![
-            make_workspace_on_output(10, 1, "eDP-1", true, true, Some(1)),
-            make_workspace_on_output(20, 2, "DP-1", true, false, None),
-        ];
-        let _ = app.modules.handle(
-            super::super::module_runtime::ModuleRuntimeIntent::ApplyModuleState {
-                id: ModuleId::new("focused-window"),
-                state: ModuleState::FocusedWindow(focused_window_state_with_title("Focused")),
-            },
-        );
         let window = iced::window::Id::unique();
         app.surfaces
             .surfaces
             .insert(window, SurfaceState::new("DP-1".into(), String::new()));
-
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WorkspaceActiveWindowChanged {
-                workspace_id: 20,
-                active_window_id: Some(2),
-            },
-        ))));
+        send_snapshot(
+            &mut app,
+            vec![
+                make_workspace_on_output(10, 1, "eDP-1", true, true, Some(1)),
+                make_workspace_on_output(20, 2, "DP-1", true, false, Some(2)),
+            ],
+            vec![
+                make_window(1, Some("Focused"), true),
+                make_window(2, Some("Output Active"), false),
+            ],
+        );
 
         let model = app.bar_render_model(window);
         match &model.center[0].state {
             ModuleState::FocusedWindow(state) => {
-                assert_eq!(focused_window_state_title(state), Some("Output Active"));
+                let title = state.window.as_ref().and_then(|info| info.title.as_deref());
+                assert_eq!(title, Some("Output Active"));
             }
             state => panic!("expected focused-window state, got {state:?}"),
         }
     }
 
     #[test]
-    fn layout_and_urgency_changes_update_the_window_cache() {
-        use niri_ipc::Event;
+    fn output_sizes_and_the_overview_come_with_the_snapshot() {
         let (mut app, _) = App::boot(make_config(), vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowsChanged {
-                windows: vec![make_window(1, Some("Files"), false)],
-            },
-        ))));
-        let mut layout = app.niri.state().windows[&1].layout.clone();
-        layout.pos_in_scrolling_layout = Some((3, 1));
-        layout.tile_size = (960.0, 1000.0);
-
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowLayoutsChanged {
-                changes: vec![(1, layout.clone()), (99, layout)],
-            },
-        ))));
-        let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(
-            Event::WindowUrgencyChanged {
-                id: 1,
-                urgent: true,
-            },
-        ))));
-
-        let window = &app.niri.state().windows[&1];
-        assert_eq!(window.layout.pos_in_scrolling_layout, Some((3, 1)));
-        assert_eq!(window.layout.tile_size, (960.0, 1000.0));
-        assert!(window.is_urgent);
-        assert_eq!(app.niri.state().windows.len(), 1);
-    }
-
-    #[test]
-    fn output_sizes_are_stored() {
-        let (mut app, _) = App::boot(make_config(), vec![]);
-        let _ = app.update(Message::Niri(AppNiriEvent::OutputSizes(
-            [("eDP-1".to_owned(), (1920.0, 1080.0))].into(),
-        )));
+        let mut snapshot = Snapshot::niri(vec![], vec![]);
+        snapshot.output_sizes = [("eDP-1".to_owned(), (1920.0, 1080.0))].into();
+        snapshot.overview_open = true;
+        send(&mut app, NiriEvent::Snapshot(snapshot));
         assert_eq!(
             app.niri.state().output_sizes.get("eDP-1"),
             Some(&(1920.0, 1080.0))
         );
+        assert!(app.niri.state().overview_open);
     }
 
     #[test]
@@ -1210,9 +788,9 @@ mod tests {
         let (mut app, _) = App::boot(config, vec![]);
         // A bar surface on every output.
         let _ = app.surfaces.surface_mut(iced::window::Id::unique());
-        let _ = app.update(Message::Niri(AppNiriEvent::OutputSizes(
-            [("eDP-1".to_owned(), (1920.0, 1080.0))].into(),
-        )));
+        let mut snapshot = Snapshot::niri(vec![], vec![]);
+        snapshot.output_sizes = [("eDP-1".to_owned(), (1920.0, 1080.0))].into();
+        send(&mut app, NiriEvent::Snapshot(snapshot));
         assert_eq!(
             app.niri.state().view_insets.get("eDP-1"),
             Some(&(reserved, 0.0))
@@ -1221,35 +799,25 @@ mod tests {
 
     #[test]
     fn moving_focus_between_columns_is_announced_once_per_place() {
-        use niri_ipc::Event;
         let (mut app, _) = App::boot(make_config(), vec![]);
-        let tiled = |id, column, tile| {
-            let mut window = make_window(id, Some("Window"), false);
-            window.workspace_id = Some(2);
-            window.layout.pos_in_scrolling_layout = Some((column, tile));
-            window
+        let focus = |app: &mut App, focused: Option<u64>| {
+            let windows = [(1, 1, 1), (2, 2, 1), (3, 2, 2)]
+                .into_iter()
+                .map(|(id, column, tile)| {
+                    let mut window = make_window(id, Some("Window"), Some(id) == focused);
+                    window.workspace_id = Some(2);
+                    window.layout.pos_in_scrolling_layout = Some((column, tile));
+                    window
+                })
+                .collect();
+            send_snapshot(app, vec![make_workspace(1, true)], windows);
         };
-        let send = |app: &mut App, event| {
-            let _ = app.update(Message::Niri(AppNiriEvent::Ipc(NiriEvent::Event(event))));
-        };
-        send(
-            &mut app,
-            Event::WorkspacesChanged {
-                workspaces: vec![make_workspace(1, true)],
-            },
-        );
-        send(
-            &mut app,
-            Event::WindowsChanged {
-                windows: vec![tiled(1, 1, 1), tiled(2, 2, 1), tiled(3, 2, 2)],
-            },
-        );
-        send(&mut app, Event::WindowFocusChanged { id: Some(1) });
-        send(&mut app, Event::WindowFocusChanged { id: Some(3) });
+        focus(&mut app, Some(1));
+        focus(&mut app, Some(3));
         // The same place again, and the Shell taking the keyboard, say nothing.
-        send(&mut app, Event::WindowFocusChanged { id: Some(3) });
-        send(&mut app, Event::WindowFocusChanged { id: None });
-        send(&mut app, Event::WindowFocusChanged { id: Some(2) });
+        focus(&mut app, Some(3));
+        focus(&mut app, None);
+        focus(&mut app, Some(2));
 
         assert_eq!(
             app.niri.announcements,

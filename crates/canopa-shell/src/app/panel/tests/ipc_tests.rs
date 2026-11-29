@@ -140,20 +140,18 @@ fn open_menu_uses_focused_output_and_falls_back_when_it_has_no_bar() {
     app.surface_mut(focused).output_name = "eDP-1".into();
 
     for (output, expected) in [("eDP-1", focused), ("missing", fallback)] {
-        let _ = app.update(Message::Niri(crate::app::messages::AppNiriEvent::Ipc(
-            crate::niri::NiriEvent::Event(niri_ipc::Event::WorkspacesChanged {
-                workspaces: vec![niri_ipc::Workspace {
-                    id: 1,
-                    idx: 1,
-                    name: None,
-                    output: Some(output.into()),
-                    is_urgent: false,
-                    is_active: true,
-                    is_focused: true,
-                    active_window_id: None,
-                }],
-            }),
-        )));
+        let workspaces = vec![niri_ipc::Workspace {
+            id: 1,
+            idx: 1,
+            name: None,
+            output: Some(output.into()),
+            is_urgent: false,
+            is_active: true,
+            is_focused: true,
+            active_window_id: None,
+        }];
+        let snapshot = crate::wayland_windows::Snapshot::niri(workspaces, vec![]);
+        let _ = app.update(Message::Niri(crate::niri::NiriEvent::Snapshot(snapshot)));
         assert_eq!(open_menu(&mut app, "main"), IpcResponse::Accepted);
         assert_eq!(
             app.foreground.active_panel_tree().unwrap().origin_window,
@@ -182,8 +180,8 @@ fn open_menu_replacement_completes_a_pending_dmenu_request() {
 }
 
 fn overview_typed(app: &mut App, text: &str) {
-    let _ = app.update(Message::Niri(crate::app::messages::AppNiriEvent::Ipc(
-        crate::niri::NiriEvent::Event(niri_ipc::Event::OverviewTyped { text: text.into() }),
+    let _ = app.update(Message::Niri(crate::niri::NiriEvent::OverviewTyped(
+        text.into(),
     )));
 }
 

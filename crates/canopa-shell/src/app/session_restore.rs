@@ -621,8 +621,7 @@ mod tests {
     }
 
     #[test]
-    fn restore_waits_for_the_window_list() {
-        use crate::app::messages::AppNiriEvent;
+    fn restore_waits_for_the_canopa_compositor_state() {
         use crate::niri::NiriEvent;
         let config = crate::config::Config {
             windows: crate::config::WindowsConfig { restore: true },
@@ -630,23 +629,20 @@ mod tests {
         };
         let (mut app, _) = App::boot(config, vec![]);
         let send = |app: &mut App, event| {
-            let _ = app.update(Message::Niri(AppNiriEvent::Ipc(event)));
+            let _ = app.update(Message::Niri(event));
         };
-        send(&mut app, NiriEvent::Connected);
-        send(
-            &mut app,
-            NiriEvent::Event(niri_ipc::Event::WorkspacesChanged {
-                workspaces: vec![workspace(1, 1, None)],
-            }),
-        );
+        let workspaces = vec![workspace(1, 1, None)];
+        let windows = vec![window(1, "foot", 1, Some((1, 1)))];
+        // Without the Canopa compositor there is no layout to restore.
+        let standard = crate::wayland_windows::Snapshot {
+            niri: false,
+            ..crate::wayland_windows::Snapshot::niri(workspaces.clone(), windows.clone())
+        };
+        send(&mut app, NiriEvent::Snapshot(standard));
         assert!(!app.session_restore.restore_checked);
 
-        send(
-            &mut app,
-            NiriEvent::Event(niri_ipc::Event::WindowsChanged {
-                windows: vec![window(1, "foot", 1, Some((1, 1)))],
-            }),
-        );
+        let snapshot = crate::wayland_windows::Snapshot::niri(workspaces, windows);
+        send(&mut app, NiriEvent::Snapshot(snapshot));
         assert!(app.session_restore.restore_checked);
     }
 

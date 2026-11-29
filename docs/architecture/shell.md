@@ -32,14 +32,15 @@ One `canopa-shell` process runs per session, started by
 on failure). The same executable is also:
 
 - an IPC client: `reload`, `--open-menu`, `--toggle-menu`, `--open-template`,
-  `--dmenu`, `--toggle-panel`, `--toggle-bar`, `clipboard` and the device-key commands (`volume`, `microphone`,
+  `--dmenu`, `--toggle-panel`, `--toggle-bar` and the device-key commands (`volume`, `microphone`,
   `brightness`, `keyboard-backlight`, `media`) connect to the running instance;
 - `canopa-shell lock`, which execs `canopa-lock` (or `loginctl lock-session`), or
   with `--swaylock` Swaylock with the Shell's lock image;
 - `--check-config [--show-source]`, a validator that prints one JSON line;
 - internal helpers that other processes spawn: `--hardware-panel bluetooth|power`
   (built-in providers), `--launcher-extension web|date-time ...` (bundled launcher
-  extensions) and `--app-scope ID -- PROGRAM...` (launch helper, see
+  extensions), `--clipboard-frame` and `--clipboard-image-frame` (`wl-paste`
+  callbacks) and `--app-scope ID -- PROGRAM...` (launch helper, see
   [Application launches](#application-launches)).
 
 The CLI is hand-written in `src/cli.rs`, not clap. The instance owns
@@ -47,9 +48,8 @@ The CLI is hand-written in `src/cli.rs`, not clap. The instance owns
 second instance cannot take it over and runs without IPC, logging that the
 listener is unavailable). Requests are framed JSON (`src/ipc/protocol.rs`:
 `Reload`, `DmenuSelection`, `OpenMenu`, `ToggleMenu`, `OpenTemplate`, `DeviceKey`,
-`ToggleBar`, `Clipboard`);
-the line command `toggle-panel` is also accepted. Requests are limited to 1 MiB and
-replies to 16 MiB, so `Clipboard` can return an image as base64. At most 64 clients are served at
+`ToggleBar`);
+the line command `toggle-panel` is also accepted. At most 64 clients are served at
 once, each with two-second read and write deadlines.
 
 Built-in providers are separate processes started on demand. The Shell resolves a
@@ -66,8 +66,8 @@ first, then on `PATH` (`external_panel.rs` `companion_binary`).
 | `src/modules/` | Module kinds, data sources and bar renderers |
 | `src/surface/` | Bar geometry, placement, panel and popup views |
 | `src/external_panel.rs`, `src/external_panel/` | Provider host: process lifetime and the v1/v4/v5 adapters |
-| `src/niri.rs`, `src/niri/` | Compositor state and the Niri IPC event stream |
-| `src/wayland_windows.rs` | Workspaces and windows from standard Wayland protocols |
+| `src/niri.rs` | Compositor state and its subscription |
+| `src/wayland_windows.rs` | Workspaces, windows, output sizes and the overview from Wayland protocols |
 | `src/launcher.rs`, `src/launcher/` | Launcher sources: applications, files, windows, controls, calculator, characters, clipboard, history, extensions |
 | `src/device_keys.rs`, `src/osd.rs` | Device-key actions (library) and OSD model |
 | `src/session.rs` | Session actions through logind |
@@ -245,24 +245,34 @@ Quick settings keeps its edge of the screen and returns focus to its row.
 ## Compositor integration
 
 `NiriState` holds workspaces, windows, the focused window, overview visibility,
-output sizes and window layout positions, in the shape of Niri's IPC types. One of
-two backends fills it, chosen at start
-([ADR 0164](../adr/0164-companions-on-any-wayland-compositor.md)):
+output sizes and window layout positions, in the shape of Niri's IPC types.
+`src/wayland_windows.rs` fills it from Wayland protocols on every compositor, on
+a thread with its own Wayland connection
+([ADR 0164](../adr/0164-companions-on-any-wayland-compositor.md),
+[ADR 0165](../adr/0165-read-niri-through-a-wayland-extension.md)):
 
-- With `NIRI_SOCKET` set, `src/niri/subscription.rs` keeps one event-stream
-  connection through `niri-ipc`, pinned to the `kevinard/niri` fork in the root
-  `Cargo.toml` (`Source::Niri`).
-- Otherwise `src/wayland_windows.rs` reads the standard protocols on a thread with
-  its own Wayland connection (`Source::Wayland`): `ext-workspace-v1` for
-  workspaces and `wlr-foreign-toplevel-management-v1` for windows. Each completed
-  change becomes a full snapshot. Workspaces are numbered per output in
-  coordinate order; the focused workspace is the active one on the focused
-  window's output. Windows have no workspace or layout position.
+- `ext-workspace-v1` for workspaces, `wlr-foreign-toplevel-management-v1` for
+  windows and their parents, `xdg-output` for each output's logical size.
+- On the Canopa compositor, `canopa-niri-v1` (bindings from the
+  `canopa-niri-protocol` crate of the `kevinard/niri` fork, pinned with
+  `niri-ipc` in the root `Cargo.toml`) adds Niri's window and workspace ids,
+  which workspace holds a window, its scrolling-layout place, sizes and tile
+  position, the focused workspace, each workspace's active window, the overview
+  state, text typed in the overview and workspace label clicks
+  (`Source::Niri`). Windows and workspaces wait out of the snapshot until their
+  extension object has reported.
+- Elsewhere (`Source::Wayland`), ids are the Shell's own, workspaces are numbered
+  per output in coordinate order, the focused workspace is the active one on the
+  focused window's output, and windows have no workspace or layout position.
 
-`command::compositor_action` sends actions the same way: over the socket on Niri;
-otherwise window focus, window close and workspace switches go through the
-protocols, log out ends the logind session, and Niri-only actions fail as
-unsupported. Consumers:
+Each completed change becomes a full snapshot; overview typing and label clicks
+follow it as their own events. The Shell no longer reads Niri's IPC event stream.
+
+`command::compositor_action` focuses and closes windows and switches workspaces
+through the protocols, by the snapshot's ids. Log out sends `Action::Quit` over
+Niri's socket in a Niri session and ends the logind session elsewhere. Other
+actions go over Niri's socket, whose ids the extension's match, and fail as
+unsupported without it. Consumers:
 
 - `workspaces`, `focused-window`, `minimap` and `taskbar` modules;
 - the launcher's open-windows source and the overview action (`niri msg action
@@ -270,12 +280,13 @@ unsupported. Consumers:
 - application launches through `Action::Spawn`, and focus through
   `Action::FocusWindow`.
 
-Without Niri IPC, the minimap is unavailable, workspace cards list no windows, and
-window session restore, workspace templates, the workspace menu and the overview
-are off (`NiriState::has_niri`). Features that need the fork (stock Niri lacks
-them; the Shell degrades without them):
+Without the extension, including on stock Niri, the minimap is unavailable,
+workspace cards list no windows, and window session restore, workspace
+templates, the workspace menu and the overview are off (`NiriState::has_niri`).
+Features that need the fork (the Shell degrades without them):
 
-- `Event::OverviewTyped`: text typed in the overview opens the Applications
+- `canopa-niri-v1` itself, above.
+- Overview typing: text typed in the overview opens the Applications
   launcher with that text (Niri config `overview { emit-typed-text; }`, set in
   `packaging/niri/defaults.kdl`).
 - `Action::SpawnPlaced`: window session restore (`windows { restore #true; }`)
@@ -286,7 +297,7 @@ them; the Shell degrades without them):
   through the same `canopa-services` client used by the portal window pickers.
 
 Log out (`session "log-out"`, `PanelAction::Compositor`) sends `Action::Quit` with
-`skip_confirmation` over the Shell's Niri IPC socket from the default Power menu, as
+`skip_confirmation` over Niri's socket from the default Power menu, as
 `toggle-overview` sends `ToggleOverview`; the Shell never runs a `niri` executable.
 Without Niri, log out asks logind to terminate the session.
 
@@ -380,25 +391,11 @@ introduces no new window or placement: the Panel Menu and Foreground own those.
   file every second off-thread and keeps the last valid snapshot. The Shell also
   writes a read-only extension catalog
   (`$XDG_STATE_HOME/canopa/shell/launcher-extensions.json`) for Settings.
-- **Clipboard.** When recording is first turned on (off by default), the Shell
-  starts a [`canopa-clipboard`](foundations.md#clipboard) worker
-  (`src/launcher/clipboard.rs`) and keeps it for its lifetime. Each selection
-  another client owns becomes at most one entry: copied files
-  (`text/uri-list` or `x-special/gnome-copied-files`), else an image with its
-  plain text when image capture is on, else plain text with its `text/html`.
-  Offers marked `x-kde-passwordManagerHint`, HTML-only offers and empty
-  selections never change history. Selecting an entry republishes every kept
-  representation from the same worker (files as a copy, never a Cut), so it stays
-  available until another client copies or the Shell exits. History holds `max_entries`
-  (up to 10,000, 750 by default) within `memory_mib` (8 to 1,024 MiB, 64 by
-  default); each entry's search text is lowercased once when it is recorded. With `persist` on, a writer thread
-  (`src/launcher/clipboard/store.rs`) mirrors it to
-  `$XDG_STATE_HOME/canopa/shell/clipboard-history/` as an index plus one
-  owner-only file per kept representation, written once per session and removed
-  when no longer named; capture merges the stored entries below new copies before
-  anything is written ([ADR 0163](../adr/0163-keep-clipboard-history-on-disk-on-request.md)).
-  Saved snippets and the options persist in
-  `$XDG_STATE_HOME/canopa/shell/clipboard.json`.
+- **Clipboard.** When recording is turned on (off by default), the Shell runs
+  separate bounded `wl-paste --watch` subscriptions for text and, if enabled,
+  images. History (up to 64 entries) lives in memory only; saved snippets and the
+  options persist in `$XDG_STATE_HOME/canopa/shell/clipboard.json`. Selecting an
+  image hands its original bytes and MIME type to `wl-copy`.
 
 ## Device keys and OSD
 
@@ -542,7 +539,7 @@ restarts and must be reopened; queued actions are not replayed.
 ## Known limitations
 
 - Window previews, overview typing and window session restore need the Niri fork.
-- Without Niri IPC, the taskbar orders windows as the compositor lists them, not by workspace.
+- Without the Canopa compositor, the taskbar orders windows as the compositor lists them, not by workspace.
 - Window session restore does not restore stacked columns after their first window or dialogs.
 - The launcher's file search is a name index refreshed every minute, not a content index.
 - External monitor brightness (DDC/CI) is not controlled by the brightness keys.

@@ -21,15 +21,20 @@ pub async fn focus_window(id: u64) -> io::Result<()> {
     compositor_action(niri_ipc::Action::FocusWindow { id }).await
 }
 
-/// Ask the compositor to perform `action`: over Niri's socket in a Niri
-/// session, otherwise through the standard protocols, with log out through
-/// logind (ADR 0164). Niri-only actions fail as unsupported elsewhere.
+/// Ask the compositor to perform `action`. Focusing and closing windows and
+/// switching workspace go through the Wayland protocols, by the ids of the
+/// compositor state; log out asks Niri to quit in a Niri session and logind
+/// otherwise; everything else needs Niri's socket (ADR 0164, ADR 0165).
 pub async fn compositor_action(action: niri_ipc::Action) -> io::Result<()> {
-    if std::env::var_os(niri_ipc::socket::SOCKET_PATH_ENV).is_some() {
-        return run_niri_action(action).await;
-    }
+    use niri_ipc::{Action, WorkspaceReferenceArg};
+    let niri = std::env::var_os(niri_ipc::socket::SOCKET_PATH_ENV).is_some();
     match action {
-        niri_ipc::Action::Quit { .. } => {
+        Action::FocusWindow { .. }
+        | Action::CloseWindow { id: Some(_) }
+        | Action::FocusWorkspace {
+            reference: WorkspaceReferenceArg::Id(_),
+        } => crate::wayland_windows::perform(&action),
+        Action::Quit { .. } if !niri => {
             let system = canopa_services::bus::system()
                 .await
                 .map_err(io::Error::other)?;
@@ -40,9 +45,14 @@ pub async fn compositor_action(action: niri_ipc::Action) -> io::Result<()> {
                 .await
                 .map_err(io::Error::other)
         }
-        action => crate::wayland_windows::perform(&action),
+        action if niri => run_niri_action(action).await,
+        _ => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this action needs Niri",
+        )),
     }
 }
+
 /// The compositor accepts a spawn before `gio launch` resolves the entry, and
 /// the child's output is discarded, so check what would otherwise fail unseen.
 fn check_desktop_launch(

@@ -577,10 +577,11 @@ unit drop-in (`systemctl --user edit canopa-shell.service`) for more detail.
 
 ## Other compositors
 
-On a compositor without Niri's IPC, such as Sway, Hyprland or labwc, the Shell
-reads workspaces from `ext-workspace-v1` and windows from
-`wlr-foreign-toplevel-management-v1` where the compositor offers them. Workspaces,
-the taskbar and the focused window work, and clicking focuses windows and switches
+The Shell reads workspaces from `ext-workspace-v1` and windows from
+`wlr-foreign-toplevel-management-v1` on every compositor; Canopa's compositor
+adds its layout and overview through an extension of its own. On another
+compositor, such as Sway, Hyprland, labwc or upstream Niri, workspaces, the
+taskbar and the focused window work, and clicking focuses windows and switches
 workspaces. Log out ends the login session. The minimap, the workspace menu,
 window restore, templates, the overview and the features of the Canopa Niri fork
 are unavailable, and workspace cards do not list windows. A compositor without

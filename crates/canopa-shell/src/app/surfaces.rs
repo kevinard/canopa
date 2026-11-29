@@ -517,8 +517,8 @@ impl App {
                 let region = self.drawer_bar_input_region(window);
                 if resized {
                     // A bar resizes with its output, or with its own settings:
-                    // the minimap's scale and screen frame follow both.
-                    Task::batch([region, self.refresh_niri_output_sizes()])
+                    // the room it reserves follows.
+                    Task::batch([region, self.refresh_view_insets()])
                 } else {
                     region
                 }
@@ -865,7 +865,6 @@ impl App {
             placement.anchor = (center.x.round() as i32, center.y.round() as i32);
         }
         let request = self.capture_card_previews(&card);
-        let workspace_card = matches!(card, crate::surface::hover_card::HoverCard::Workspace(_));
         let tree = crate::surface::tooltip_popup::TooltipTree {
             segments: Vec::new(),
             card: Some(card),
@@ -880,11 +879,6 @@ impl App {
             tree,
         }]);
         tasks.push(request);
-        if workspace_card {
-            // The frame marks what is on screen: measure the screen as it is
-            // now, since Niri does not announce a resized output.
-            tasks.push(self.refresh_niri_output_sizes());
-        }
         Task::batch(tasks)
     }
 

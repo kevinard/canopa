@@ -525,58 +525,6 @@ pub(super) fn module_event_diagnostic_label(event: &ModuleEvent) -> &'static str
 }
 
 #[derive(Debug, Clone)]
-pub enum AppNiriEvent {
-    Ipc(crate::niri::NiriEvent),
-    /// Niri's output sizes, which set the minimap's scale.
-    OutputSizes(std::collections::HashMap<String, (f64, f64)>),
-}
-
-impl AppNiriEvent {
-    pub(super) fn diagnostic_label(&self) -> &'static str {
-        match self {
-            AppNiriEvent::Ipc(crate::niri::NiriEvent::Connected) => "Niri::Connected",
-            AppNiriEvent::Ipc(crate::niri::NiriEvent::Unavailable) => "Niri::Unavailable",
-            AppNiriEvent::Ipc(crate::niri::NiriEvent::Event(event)) => {
-                niri_event_diagnostic_label(event)
-            }
-            AppNiriEvent::Ipc(crate::niri::NiriEvent::Snapshot(_)) => "Wayland::Snapshot",
-            AppNiriEvent::OutputSizes(_) => "Niri::OutputSizes",
-        }
-    }
-}
-
-pub(super) fn niri_event_diagnostic_label(event: &niri_ipc::Event) -> &'static str {
-    match event {
-        niri_ipc::Event::WorkspacesChanged { .. } => "Niri::WorkspacesChanged",
-        niri_ipc::Event::WorkspaceUrgencyChanged { .. } => "Niri::WorkspaceUrgencyChanged",
-        niri_ipc::Event::WorkspaceActivated { .. } => "Niri::WorkspaceActivated",
-        niri_ipc::Event::WorkspaceActiveWindowChanged { .. } => {
-            "Niri::WorkspaceActiveWindowChanged"
-        }
-        niri_ipc::Event::WindowFocusChanged { .. } => "Niri::WindowFocusChanged",
-        niri_ipc::Event::WindowsChanged { .. } => "Niri::WindowsChanged",
-        niri_ipc::Event::WindowOpenedOrChanged { .. } => "Niri::WindowOpenedOrChanged",
-        niri_ipc::Event::WindowClosed { .. } => "Niri::WindowClosed",
-        niri_ipc::Event::WindowFocusTimestampChanged { .. } => "Niri::WindowFocusTimestampChanged",
-        niri_ipc::Event::WindowUrgencyChanged { .. } => "Niri::WindowUrgencyChanged",
-        niri_ipc::Event::WindowLayoutsChanged { .. } => "Niri::WindowLayoutsChanged",
-        niri_ipc::Event::KeyboardLayoutsChanged { .. } => "Niri::KeyboardLayoutsChanged",
-        niri_ipc::Event::KeyboardLayoutSwitched { .. } => "Niri::KeyboardLayoutSwitched",
-        niri_ipc::Event::OverviewOpenedOrClosed { .. } => "Niri::OverviewOpenedOrClosed",
-        niri_ipc::Event::ConfigLoaded { .. } => "Niri::ConfigLoaded",
-        niri_ipc::Event::ScreenshotCaptured { .. } => "Niri::ScreenshotCaptured",
-        niri_ipc::Event::CastsChanged { .. } => "Niri::CastsChanged",
-        niri_ipc::Event::CastStartedOrChanged { .. } => "Niri::CastStartedOrChanged",
-        niri_ipc::Event::CastStopped { .. } => "Niri::CastStopped",
-        niri_ipc::Event::TouchpadToggled { .. } => "Niri::TouchpadToggled",
-        niri_ipc::Event::OverviewTyped { .. } => "Niri::OverviewTyped",
-        niri_ipc::Event::OverviewWorkspaceLabelClicked { .. } => {
-            "Niri::OverviewWorkspaceLabelClicked"
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
 pub enum TrayRuntimeEvent {
     Host(TrayEvent),
     Activate {
@@ -681,8 +629,8 @@ mod tests {
             "Modules::ModuleClick"
         );
         assert_eq!(
-            AppNiriEvent::Ipc(crate::niri::NiriEvent::Connected).diagnostic_label(),
-            "Niri::Connected"
+            crate::niri::NiriEvent::Unavailable.diagnostic_label(),
+            "Niri::Unavailable"
         );
     }
 }

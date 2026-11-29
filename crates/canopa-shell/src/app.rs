@@ -168,7 +168,7 @@ pub enum Message {
     Menu(messages::MenuEvent),
     Panel(messages::PanelEvent),
     Modules(messages::ModuleRuntimeEvent),
-    Niri(messages::AppNiriEvent),
+    Niri(crate::niri::NiriEvent),
     Tray(messages::TrayRuntimeEvent),
     /// Scroll-triggered volume adjustment (Story 5.4). Global — adjusts system volume.
     VolumeAdjust {
@@ -261,18 +261,7 @@ impl Message {
             Message::Menu(_) => "Menu",
             Message::Panel(_) => "Panel",
             Message::Modules(_) => "Modules",
-            Message::Niri(messages::AppNiriEvent::Ipc(crate::niri::NiriEvent::Connected)) => {
-                "Niri::Connected"
-            }
-            Message::Niri(messages::AppNiriEvent::Ipc(crate::niri::NiriEvent::Unavailable)) => {
-                "Niri::Unavailable"
-            }
-            Message::Niri(messages::AppNiriEvent::Ipc(crate::niri::NiriEvent::Event(event))) => {
-                messages::niri_event_diagnostic_label(event)
-            }
-            Message::Niri(messages::AppNiriEvent::Ipc(crate::niri::NiriEvent::Snapshot(_))) => {
-                "Wayland::Snapshot"
-            }
+            Message::Niri(event) => event.diagnostic_label(),
             Message::VolumeAdjust { .. } => "VolumeAdjust",
             Message::VolumeSet(_) => "VolumeSet",
             Message::VolumeToggleMute => "VolumeToggleMute",
@@ -870,33 +859,15 @@ mod tests {
 
     #[test]
     fn perf_tracker_labels_niri_event_variants() {
-        use niri_ipc::Event;
         let (mut app, _) = App::boot(make_config(), vec![]);
         app.perf = Some(super::perf::PerfTracker::default());
 
-        let _ = app.update(Message::Niri(messages::AppNiriEvent::Ipc(
-            NiriEvent::Event(Event::WorkspaceActivated {
-                id: 1,
-                focused: true,
-            }),
-        )));
+        let _ = app.update(Message::Niri(NiriEvent::Snapshot(Default::default())));
+        let _ = app.update(Message::Niri(NiriEvent::OverviewTyped("a".into())));
 
         let snapshot = app.perf.as_ref().unwrap().snapshot_and_reset();
-        assert_eq!(snapshot.updates.get("Niri::WorkspaceActivated"), Some(&1));
-    }
-
-    #[test]
-    fn perf_tracker_labels_ignored_niri_event_variants() {
-        use niri_ipc::Event;
-        let (mut app, _) = App::boot(make_config(), vec![]);
-        app.perf = Some(super::perf::PerfTracker::default());
-
-        let _ = app.update(Message::Niri(messages::AppNiriEvent::Ipc(
-            NiriEvent::Event(Event::ConfigLoaded { failed: false }),
-        )));
-
-        let snapshot = app.perf.as_ref().unwrap().snapshot_and_reset();
-        assert_eq!(snapshot.updates.get("Niri::ConfigLoaded"), Some(&1));
+        assert_eq!(snapshot.updates.get("Niri::Snapshot"), Some(&1));
+        assert_eq!(snapshot.updates.get("Niri::OverviewTyped"), Some(&1));
     }
 
     #[test]
@@ -1849,24 +1820,21 @@ mod tests {
     // --- Wayland Output Snapshot tests ---
 
     #[test]
-    fn niri_workspaces_changed_does_not_open_bar_surfaces() {
-        use niri_ipc::Event;
+    fn compositor_workspaces_do_not_open_bar_surfaces() {
         let (mut app, _) = App::boot(make_config(), vec![]);
         let before = app.surfaces.len();
-        let _ = app.update(Message::Niri(messages::AppNiriEvent::Ipc(
-            NiriEvent::Event(Event::WorkspacesChanged {
-                workspaces: vec![niri_ipc::Workspace {
-                    id: 1,
-                    idx: 0,
-                    name: None,
-                    output: Some("DP-1".to_string()),
-                    is_urgent: false,
-                    is_active: true,
-                    is_focused: true,
-                    active_window_id: None,
-                }],
-            }),
-        )));
+        let workspaces = vec![niri_ipc::Workspace {
+            id: 1,
+            idx: 0,
+            name: None,
+            output: Some("DP-1".to_string()),
+            is_urgent: false,
+            is_active: true,
+            is_focused: true,
+            active_window_id: None,
+        }];
+        let snapshot = crate::wayland_windows::Snapshot::niri(workspaces, vec![]);
+        let _ = app.update(Message::Niri(NiriEvent::Snapshot(snapshot)));
         assert_eq!(
             app.surfaces.len(),
             before,
