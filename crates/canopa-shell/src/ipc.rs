@@ -232,7 +232,7 @@ async fn serve_client(
         .await?;
         // No selection deadline: the UI owns the user's interactive wait.
         let response = response_rx.await?;
-        let frame = protocol::encode_frame(&response)?;
+        let frame = protocol::encode_response(&response)?;
         tokio::time::timeout(std::time::Duration::from_secs(2), socket.write_all(&frame)).await??;
     } else if let Some(message) = ipc_message_for_bytes(&bytes) {
         tx.send(message).await?;
@@ -277,7 +277,7 @@ pub(crate) fn decode_response_frame(frame: &[u8]) -> anyhow::Result<protocol::Ip
     len_bytes.copy_from_slice(&frame[len_start..len_end]);
     let payload_len = u64::from_be_bytes(len_bytes) as usize;
     let payload_end = len_end + payload_len;
-    if payload_len > protocol::MAX_FRAME_BYTES || frame.len() < payload_end {
+    if payload_len > protocol::MAX_RESPONSE_BYTES || frame.len() < payload_end {
         anyhow::bail!("invalid response frame length");
     }
     Ok(serde_json::from_slice(&frame[len_end..payload_end])?)
@@ -315,6 +315,9 @@ fn ipc_message_for_request(
         }
         protocol::IpcRequest::DmenuSelection(request) => {
             Message::Ipc(crate::app::messages::IpcEvent::DmenuSelection { request, responder })
+        }
+        protocol::IpcRequest::Clipboard(request) => {
+            Message::Ipc(crate::app::messages::IpcEvent::Clipboard { request, responder })
         }
         protocol::IpcRequest::DeviceKey(request) => {
             Message::Ipc(crate::app::messages::IpcEvent::DeviceKey { request, responder })
@@ -478,6 +481,18 @@ mod tests {
         assert!(matches!(
             ipc_message_for_bytes(&frame),
             Some(Message::Ipc(crate::app::messages::IpcEvent::DeviceKey { request: decoded, .. }))
+                if decoded == request
+        ));
+    }
+
+    #[test]
+    fn framed_clipboard_request_decodes_to_ipc_message() {
+        let request = protocol::ClipboardRequest::Decode { id: 2, mime: None };
+        let frame =
+            protocol::encode_frame(&protocol::IpcRequest::Clipboard(request.clone())).unwrap();
+        assert!(matches!(
+            ipc_message_for_bytes(&frame),
+            Some(Message::Ipc(crate::app::messages::IpcEvent::Clipboard { request: decoded, .. }))
                 if decoded == request
         ));
     }

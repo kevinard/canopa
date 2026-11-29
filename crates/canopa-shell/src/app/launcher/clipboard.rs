@@ -414,3 +414,100 @@ impl super::super::App {
         iced::Task::done(finish(result))
     }
 }
+
+impl super::super::App {
+    /// Answers `canopa-shell clipboard ...` from the running history.
+    pub(crate) fn handle_clipboard_request(
+        &mut self,
+        request: crate::ipc::protocol::ClipboardRequest,
+        responder: super::super::messages::IpcResponder,
+    ) -> iced::Task<Message> {
+        use crate::ipc::protocol::{
+            ClipboardKind, ClipboardListing, ClipboardRequest, IpcResponse,
+        };
+        use base64::Engine;
+        let respond = super::super::app_effects::send_ipc_response;
+        let unknown = |id: u64| IpcResponse::Rejected {
+            reason: fl!("shell-clipboard-cli-unknown", id = id.to_string()),
+        };
+        let clipboard = &mut self.launcher_clipboard;
+        if !clipboard.view.saved.options().recording {
+            let reason = fl!("shell-clipboard-cli-off");
+            respond(responder, IpcResponse::Rejected { reason });
+            return iced::Task::none();
+        }
+        let entry = |id: u64| {
+            clipboard
+                .view
+                .history
+                .iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| entry.content.clone())
+        };
+        let response = match request {
+            ClipboardRequest::List => IpcResponse::ClipboardEntries {
+                entries: clipboard
+                    .view
+                    .history
+                    .iter()
+                    .map(|entry| ClipboardListing {
+                        id: entry.id,
+                        kind: match &entry.content {
+                            Content::Text { html: None, .. } => ClipboardKind::Text,
+                            Content::Text { .. } => ClipboardKind::Formatted,
+                            Content::Image { .. } => ClipboardKind::Image,
+                            Content::Files(_) => ClipboardKind::Files,
+                        },
+                        summary: entry.content.summary(),
+                        types: entry.content.types(),
+                    })
+                    .collect(),
+            },
+            ClipboardRequest::Copy { id } => match clipboard.copy(id) {
+                Some(copied) => {
+                    return iced::Task::future(async move {
+                        let response = match copied.await {
+                            Ok(()) => IpcResponse::Accepted,
+                            Err(reason) => IpcResponse::Rejected { reason },
+                        };
+                        respond(responder, response);
+                    })
+                    .discard();
+                }
+                None => unknown(id),
+            },
+            ClipboardRequest::Decode { id, mime } => match entry(id) {
+                None => unknown(id),
+                Some(content) => {
+                    let mime = mime.unwrap_or_else(|| content.primary().to_owned());
+                    match content.bytes(&mime) {
+                        Some(bytes) => IpcResponse::ClipboardData {
+                            data: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                            mime,
+                        },
+                        None => IpcResponse::Rejected {
+                            reason: fl!(
+                                "shell-clipboard-cli-no-type",
+                                id = id.to_string(),
+                                mime = mime
+                            ),
+                        },
+                    }
+                }
+            },
+            ClipboardRequest::Delete { id } => match entry(id) {
+                Some(_) => {
+                    clipboard.forget(id);
+                    IpcResponse::Accepted
+                }
+                None => unknown(id),
+            },
+            ClipboardRequest::Clear => {
+                clipboard.clear();
+                IpcResponse::Accepted
+            }
+        };
+        respond(responder, response);
+        iced::Task::none()
+    }
+}

@@ -110,6 +110,46 @@ impl Content {
             ),
         }
     }
+    /// The representation `clipboard decode` writes when no type is named.
+    pub fn primary(&self) -> &'static str {
+        match self {
+            Self::Text { .. } => TEXT_TYPES[0],
+            Self::Image { image, .. } => image.mime(),
+            Self::Files(_) => URIS,
+        }
+    }
+    /// Every type a paste receives, primary first.
+    pub fn types(&self) -> Vec<String> {
+        let primary = self.primary();
+        std::iter::once(primary)
+            .chain(self.payload().types().filter(|mime| *mime != primary))
+            .map(str::to_owned)
+            .collect()
+    }
+    pub fn bytes(&self, mime: &str) -> Option<Arc<[u8]>> {
+        self.payload().get(mime).cloned()
+    }
+    /// One stable English line for scripts: collapsed text, `image/png 800x600`,
+    /// or file names.
+    pub fn summary(&self) -> String {
+        let line = match self {
+            Self::Text { text, .. } => text.preview(),
+            Self::Image { image, .. } => {
+                let (width, height) = image.dimensions();
+                format!("{} {width}x{height}", image.mime())
+            }
+            Self::Files(files) => files.names().join(", "),
+        };
+        line.chars()
+            .map(|character| {
+                if character.is_control() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect()
+    }
     /// Every representation, in the order a paste target should prefer them.
     fn payload(&self) -> Payload {
         let text = |payload: Payload, text: &Text| {
@@ -187,6 +227,9 @@ impl Files {
             .unwrap_or(path.as_os_str())
             .to_string_lossy()
             .into_owned()
+    }
+    pub fn names(&self) -> Vec<String> {
+        self.paths.iter().map(|path| Self::name(path)).collect()
     }
     /// The first file's name, and how many others came with it.
     pub fn label(&self) -> String {
@@ -944,6 +987,31 @@ mod tests {
         );
         assert_eq!(Files::parse(b"https://example.com/a\r\n", false), None);
         assert_eq!(Files::parse(b"move\nfile:///tmp/a\n", true), None);
+    }
+
+    #[test]
+    fn scripts_see_one_line_summaries_and_the_primary_type_first() {
+        let formatted = Content::Text {
+            text: text("bold\n\tline"),
+            html: Some(Arc::from(&b"<b>bold</b>"[..])),
+        };
+        assert_eq!(formatted.summary(), "bold line");
+        assert_eq!(formatted.types()[..2], ["text/plain;charset=utf-8", HTML]);
+        assert_eq!(&*formatted.bytes(HTML).unwrap(), b"<b>bold</b>");
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(4, 2)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let image = Content::Image {
+            image: Image::decode(png.into_inner()).unwrap(),
+            text: None,
+        };
+        assert_eq!(image.summary(), "image/png 4x2");
+        assert_eq!(image.primary(), "image/png");
+        let files =
+            Content::Files(Files::parse(b"file:///tmp/a%0Ab\r\nfile:///tmp/c\r\n", false).unwrap());
+        assert_eq!(files.summary(), "a b, c");
+        assert_eq!(files.types(), [URIS, GNOME]);
     }
 
     #[test]

@@ -745,6 +745,9 @@ shell-clipboard-formatted-copy = Formatted copy
 shell-clipboard-files-named = { $name } and { $more } more
 shell-clipboard-unavailable = Clipboard history is unavailable: { $error }
 shell-clipboard-copy-failed = Could not copy this entry to the clipboard
+shell-clipboard-cli-off = Clipboard history is off
+shell-clipboard-cli-unknown = No clipboard history entry { $id }
+shell-clipboard-cli-no-type = Clipboard history entry { $id } has no { $mime } data
 shell-clipboard-save-as-snippet = Save as snippet…
 shell-clipboard-image = Image
 # Searchable text of a copied image; $description is its format and size.

@@ -59,6 +59,7 @@ fn cli_mode_label(command: &cli::Command) -> &'static str {
         cli::Command::OpenTemplate(_) => "open-template",
         cli::Command::Dmenu(_) => "dmenu",
         cli::Command::DeviceKey(_) => "device-key",
+        cli::Command::Clipboard(_) => "clipboard",
         cli::Command::UsageError(_) => "usage-error",
     }
 }
@@ -117,6 +118,7 @@ fn main() {
         cli::Command::ToggleBar => std::process::exit(run_toggle_bar_cli()),
         cli::Command::Dmenu(options) => std::process::exit(run_dmenu_cli(options)),
         cli::Command::DeviceKey(request) => std::process::exit(run_device_key_cli(request)),
+        cli::Command::Clipboard(command) => std::process::exit(run_clipboard_cli(command)),
         cli::Command::UsageError(message) => {
             eprintln!("canopa-shell: {message}");
             std::process::exit(DMENU_USAGE_EXIT);
@@ -186,9 +188,7 @@ fn exit_code_for_dmenu_response(response: &ipc::protocol::IpcResponse) -> i32 {
     match response {
         ipc::protocol::IpcResponse::Selected { .. } => 0,
         ipc::protocol::IpcResponse::Cancelled => 1,
-        ipc::protocol::IpcResponse::Rejected { .. } | ipc::protocol::IpcResponse::Accepted => {
-            DMENU_REQUEST_FAILURE_EXIT
-        }
+        _ => DMENU_REQUEST_FAILURE_EXIT,
     }
 }
 
@@ -390,6 +390,61 @@ fn run_template_cli(name: String) -> i32 {
     }
 }
 
+/// Prints clipboard history, writes an entry's bytes, or reports the outcome.
+fn run_clipboard_cli(command: cli::ClipboardCommand) -> i32 {
+    use base64::Engine;
+    use ipc::protocol::{IpcRequest, IpcResponse};
+    use std::io::Write;
+
+    let response = send_framed_request(
+        &IpcRequest::Clipboard(command.request),
+        Some(std::time::Duration::from_secs(10)),
+    );
+    let mut stdout = std::io::stdout().lock();
+    let written = match response {
+        Ok(IpcResponse::Accepted) => Ok(()),
+        Ok(IpcResponse::ClipboardEntries { entries }) if command.json => {
+            serde_json::to_writer(&mut stdout, &entries)
+                .map_err(std::io::Error::other)
+                .and_then(|()| writeln!(stdout))
+        }
+        Ok(IpcResponse::ClipboardEntries { entries }) => entries
+            .iter()
+            .try_for_each(|entry| writeln!(stdout, "{}\t{}", entry.id, entry.summary)),
+        Ok(IpcResponse::ClipboardData { data, .. }) => {
+            match base64::engine::general_purpose::STANDARD.decode(data) {
+                Ok(bytes) => stdout.write_all(&bytes),
+                Err(error) => Err(std::io::Error::other(error)),
+            }
+        }
+        Ok(IpcResponse::Rejected { reason }) => {
+            eprintln!("canopa-shell: {reason}");
+            return 1;
+        }
+        Ok(_) => {
+            eprintln!("canopa-shell: unexpected clipboard response");
+            return 1;
+        }
+        Err(error) if shell_unreachable(&error) => {
+            eprintln!("canopa-shell: the Shell is not running");
+            return 1;
+        }
+        Err(error) => {
+            eprintln!("canopa-shell: clipboard request failed: {error}");
+            return 1;
+        }
+    };
+    match written.and_then(|()| stdout.flush()) {
+        Ok(()) => 0,
+        // A closed pipe (`| head`) is the reader's choice, not a failure.
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => 0,
+        Err(error) => {
+            eprintln!("canopa-shell: {error}");
+            1
+        }
+    }
+}
+
 fn send_framed_request(
     request: &ipc::protocol::IpcRequest,
     response_timeout: Option<std::time::Duration>,
@@ -407,7 +462,7 @@ fn send_framed_request(
 
     let mut response_bytes = Vec::new();
     stream
-        .take((ipc::protocol::MAX_FRAME_BYTES + ipc::protocol::FRAMED_MAGIC.len() + 9) as u64)
+        .take((ipc::protocol::MAX_RESPONSE_BYTES + ipc::protocol::FRAMED_MAGIC.len() + 9) as u64)
         .read_to_end(&mut response_bytes)?;
     ipc::decode_response_frame(&response_bytes)
 }
