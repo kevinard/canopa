@@ -1,5 +1,7 @@
 pub(crate) const FRAMED_MAGIC: &str = "NIRIBAR_IPC_JSON_V1\n";
 pub(crate) const MAX_FRAME_BYTES: usize = 1_048_576;
+/// Replies may carry a clipboard image (8 MiB, base64-encoded); requests may not.
+pub(crate) const MAX_RESPONSE_BYTES: usize = 16 * 1_048_576;
 pub(crate) const MAX_DMENU_ENTRIES: usize = 10_000;
 pub(crate) const MAX_DMENU_ENTRY_BYTES: usize = 16_384;
 
@@ -55,6 +57,48 @@ pub enum IpcRequest {
     DeviceKey(canopa_shell::device_keys::Request),
     /// Switch bars between staying on screen and hiding automatically.
     ToggleBar,
+    /// `canopa-shell clipboard ...`: read or manage clipboard history.
+    Clipboard(ClipboardRequest),
+}
+
+/// Clipboard history actions. IDs are those `List` reports; they last a session.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ClipboardRequest {
+    List,
+    /// Put an entry back on the clipboard with every format it kept.
+    Copy {
+        id: u64,
+    },
+    /// One representation's bytes: `mime`, or the entry's primary one.
+    Decode {
+        id: u64,
+        mime: Option<String>,
+    },
+    Delete {
+        id: u64,
+    },
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ClipboardKind {
+    Text,
+    Formatted,
+    Image,
+    Files,
+}
+
+/// One history entry as `clipboard list` shows it, newest first.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct ClipboardListing {
+    pub id: u64,
+    pub kind: ClipboardKind,
+    /// One line: collapsed text, `image/png 800x600`, or file names.
+    pub summary: String,
+    /// The formats a paste receives, primary first.
+    pub types: Vec<String>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
@@ -107,9 +151,21 @@ impl DmenuEntry {
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum IpcResponse {
     Accepted,
-    Selected { value: String },
+    Selected {
+        value: String,
+    },
     Cancelled,
-    Rejected { reason: String },
+    Rejected {
+        reason: String,
+    },
+    ClipboardEntries {
+        entries: Vec<ClipboardListing>,
+    },
+    /// `data` is base64.
+    ClipboardData {
+        mime: String,
+        data: String,
+    },
 }
 
 pub(crate) fn decode_delimiter(input: &str) -> Result<String, ProtocolError> {
@@ -201,8 +257,16 @@ pub(crate) fn validate_dmenu_request(request: &DmenuRequest) -> Result<(), Proto
 }
 
 pub(crate) fn encode_frame<T: serde::Serialize>(value: &T) -> Result<Vec<u8>, ProtocolError> {
+    encode_limited(value, MAX_FRAME_BYTES)
+}
+
+pub(crate) fn encode_response(value: &IpcResponse) -> Result<Vec<u8>, ProtocolError> {
+    encode_limited(value, MAX_RESPONSE_BYTES)
+}
+
+fn encode_limited<T: serde::Serialize>(value: &T, limit: usize) -> Result<Vec<u8>, ProtocolError> {
     let payload = serde_json::to_vec(value).map_err(|err| ProtocolError::Json(err.to_string()))?;
-    if payload.len() > MAX_FRAME_BYTES {
+    if payload.len() > limit {
         return Err(ProtocolError::FrameTooLarge);
     }
     let mut frame = Vec::with_capacity(FRAMED_MAGIC.len() + 8 + payload.len());
@@ -238,6 +302,34 @@ pub(crate) fn decode_frame_payload(frame: &[u8]) -> Result<IpcRequest, ProtocolE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_requests_and_large_replies_round_trip() {
+        for request in [
+            ClipboardRequest::List,
+            ClipboardRequest::Copy { id: 3 },
+            ClipboardRequest::Decode {
+                id: 4,
+                mime: Some("text/html".into()),
+            },
+            ClipboardRequest::Delete { id: 5 },
+            ClipboardRequest::Clear,
+        ] {
+            let frame = encode_frame(&IpcRequest::Clipboard(request.clone())).unwrap();
+            assert_eq!(
+                decode_frame_payload(&frame).unwrap(),
+                IpcRequest::Clipboard(request)
+            );
+        }
+        // An 8 MiB image fits a reply once base64-encoded, never a request.
+        let data = IpcResponse::ClipboardData {
+            mime: "image/png".into(),
+            data: "A".repeat(8 * 1024 * 1024 * 4 / 3 + 4),
+        };
+        assert_eq!(encode_frame(&data), Err(ProtocolError::FrameTooLarge));
+        let frame = encode_response(&data).unwrap();
+        assert_eq!(crate::ipc::decode_response_frame(&frame).unwrap(), data);
+    }
 
     #[test]
     fn decode_delimiter_escapes_common_sequences() {

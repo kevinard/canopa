@@ -24,7 +24,46 @@ pub enum Command {
     Dmenu(DmenuOptions),
     /// `volume up`, `brightness down`, `media play-pause` and the other keys.
     DeviceKey(canopa_shell::device_keys::Request),
+    /// `clipboard list|copy|decode|delete|clear`.
+    Clipboard(ClipboardCommand),
     UsageError(String),
+}
+
+/// A clipboard history request and how to print its answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardCommand {
+    pub request: crate::ipc::protocol::ClipboardRequest,
+    /// `list --json`: one JSON array instead of `ID<TAB>SUMMARY` lines.
+    pub json: bool,
+}
+
+const CLIPBOARD_USAGE: &str = "usage: canopa-shell clipboard list [--json] | copy ID | decode ID [--type MIME] | delete ID | clear";
+
+fn parse_clipboard(args: &[String]) -> Command {
+    use crate::ipc::protocol::ClipboardRequest as Request;
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    let id = |value: &str| {
+        value
+            .parse::<u64>()
+            .map_err(|_| format!("invalid clipboard entry ID {value:?}"))
+    };
+    let parsed = match words.as_slice() {
+        ["list"] => Ok((Request::List, false)),
+        ["list", "--json"] => Ok((Request::List, true)),
+        ["copy", value] => id(value).map(|id| (Request::Copy { id }, false)),
+        ["delete", value] => id(value).map(|id| (Request::Delete { id }, false)),
+        ["clear"] => Ok((Request::Clear, false)),
+        ["decode", value] => id(value).map(|id| (Request::Decode { id, mime: None }, false)),
+        ["decode", value, "--type", mime] if !mime.is_empty() => id(value).map(|id| {
+            let mime = Some((*mime).to_owned());
+            (Request::Decode { id, mime }, false)
+        }),
+        _ => Err(CLIPBOARD_USAGE.to_owned()),
+    };
+    match parsed {
+        Ok((request, json)) => Command::Clipboard(ClipboardCommand { request, json }),
+        Err(message) => Command::UsageError(message),
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +128,11 @@ Commands:
   --toggle-bar                 Switch bars between staying and hiding automatically
   volume|microphone|brightness|keyboard-backlight|media ACTION [STEP]
                                Device keys
+  clipboard list [--json]      List clipboard history, newest first (ID<TAB>SUMMARY)
+  clipboard copy|delete ID     Put an entry back on the clipboard, or remove it
+  clipboard decode ID [--type MIME]
+                               Write an entry's data to standard output
+  clipboard clear              Clear clipboard history
   --dmenu [-p PROMPT] [-d DELIM] [--json|--entry-format plain|jsonl] [--no-custom]
                                Choose from lines on stdin and print the choice
   lock                         Run Swaylock with the portal lock-screen image
@@ -124,6 +168,9 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
             Ok(request) => Command::DeviceKey(request),
             Err(message) => Command::UsageError(message),
         };
+    }
+    if args.first().is_some_and(|word| word == "clipboard") {
+        return parse_clipboard(&args[1..]);
     }
     let mut args = args.into_iter().peekable();
     let mut special_mode = None;
@@ -350,6 +397,53 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clipboard_subcommands_parse_into_requests() {
+        use crate::ipc::protocol::ClipboardRequest as Request;
+        let parse = |words: &[&str]| parse_args(words.iter().map(|word| (*word).to_owned()));
+        let request = |words: &[&str]| match parse(words) {
+            Command::Clipboard(command) => Some((command.request, command.json)),
+            _ => None,
+        };
+        assert_eq!(
+            request(&["clipboard", "list"]),
+            Some((Request::List, false))
+        );
+        assert_eq!(
+            request(&["clipboard", "list", "--json"]),
+            Some((Request::List, true))
+        );
+        assert_eq!(
+            request(&["clipboard", "copy", "7"]),
+            Some((Request::Copy { id: 7 }, false))
+        );
+        assert_eq!(
+            request(&["clipboard", "decode", "7", "--type", "text/html"]),
+            Some((
+                Request::Decode {
+                    id: 7,
+                    mime: Some("text/html".into())
+                },
+                false
+            ))
+        );
+        assert_eq!(
+            request(&["clipboard", "clear"]),
+            Some((Request::Clear, false))
+        );
+        for refused in [
+            &["clipboard"][..],
+            &["clipboard", "copy", "seven"],
+            &["clipboard", "decode", "7", "--type"],
+            &["clipboard", "list", "--defaults"],
+        ] {
+            assert!(
+                matches!(parse(refused), Command::UsageError(_)),
+                "{refused:?}"
+            );
+        }
+    }
 
     #[test]
     fn help_prints_usage_instead_of_starting_the_shell() {

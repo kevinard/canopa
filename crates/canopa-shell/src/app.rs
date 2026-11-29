@@ -336,6 +336,9 @@ impl App {
             messages::IpcEvent::DeviceKey { request, responder } => {
                 self.handle_device_key(request, Some(responder))
             }
+            messages::IpcEvent::Clipboard { request, responder } => {
+                self.handle_clipboard_request(request, responder)
+            }
         }
     }
 

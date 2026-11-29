@@ -515,6 +515,7 @@ Applications that set a wallpaper through the Wallpaper portal hand it to the Sh
 | `canopa-shell --toggle-bar` | Switch bars between staying on screen and hiding automatically, until the configuration is reloaded (Super+B). |
 | `canopa-shell volume …`, `microphone …`, `brightness …`, `keyboard-backlight …`, `media …` | Device keys (above). |
 | `canopa-shell --dmenu [-p PROMPT] [-d DELIM] [--json] [--no-custom]` | Choose from lines on stdin; print the choice. |
+| `canopa-shell clipboard list [--json]`, `copy ID`, `decode ID [--type MIME]`, `delete ID`, `clear` | Read or manage the running Shell's clipboard history; see [Launcher](launcher.md#clipboard-history-from-the-command-line). |
 | `canopa-shell lock [--swaylock]` | Lock through Canopa Lock (`canopa-lock`, or `loginctl lock-session` without it), which shows the lock image set through the Wallpaper portal. `--swaylock` runs Swaylock with that image instead. |
 | `canopa-shell --version` | Print the version. |
 | `canopa-shell --help` (or `-h`) | Print usage and exit. |

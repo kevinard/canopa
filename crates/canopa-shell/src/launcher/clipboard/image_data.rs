@@ -101,4 +101,8 @@ impl Image {
     pub(super) fn mime(&self) -> &'static str {
         self.0.mime
     }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.0.width, self.0.height)
+    }
 }

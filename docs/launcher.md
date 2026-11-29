@@ -523,6 +523,29 @@ file with up to 64 named text snippets. The file is
 `~/.local/state` as the default state directory. `clip` and `snip` are reserved
 local search keywords.
 
+## Clipboard history from the command line
+
+The running Shell answers `canopa-shell clipboard` while recording is on:
+
+| Command | Effect |
+| --- | --- |
+| `clipboard list` | One line per entry, newest first: the entry ID, a tab, and a one-line summary (the text, `image/png 800x600`, or file names). |
+| `clipboard list --json` | The same entries as a JSON array, with each entry's kind (`text`, `formatted`, `image`, `files`) and its formats. |
+| `clipboard copy ID` | Put the entry back on the clipboard with every format it kept, as Enter does in the launcher. |
+| `clipboard decode ID [--type MIME]` | Write the entry's bytes to standard output: plain text, the image, or the file list, or the named format. |
+| `clipboard delete ID`, `clipboard clear` | Remove one entry, or all of them. |
+
+IDs last until the Shell restarts. The commands exit with status 1 and a message
+when the Shell is not running, history is off, or the ID or format is unknown.
+For example, to pick an entry from a key binding with Canopa's own picker:
+
+```sh
+canopa-shell clipboard list | canopa-shell --dmenu -p Clipboard | cut -f1 \
+  | xargs -r canopa-shell clipboard copy
+```
+
+Any dmenu-style picker works the same way, such as `fzf` or `fuzzel --dmenu`.
+
 ## Known limitations
 
 - File search indexes names only, refreshes every 60 seconds while open, and stops

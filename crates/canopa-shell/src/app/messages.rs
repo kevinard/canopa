@@ -43,6 +43,10 @@ pub enum IpcEvent {
     ToggleBar {
         responder: IpcResponder,
     },
+    Clipboard {
+        request: crate::ipc::protocol::ClipboardRequest,
+        responder: IpcResponder,
+    },
 }
 
 impl IpcEvent {
@@ -55,6 +59,7 @@ impl IpcEvent {
             IpcEvent::DmenuSelection { .. } => "Ipc::DmenuSelection",
             IpcEvent::DeviceKey { .. } => "Ipc::DeviceKey",
             IpcEvent::ToggleBar { .. } => "Ipc::ToggleBar",
+            IpcEvent::Clipboard { .. } => "Ipc::Clipboard",
         }
     }
 }

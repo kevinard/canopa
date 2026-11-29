@@ -31,7 +31,7 @@ One `canopa-shell` process runs per session, started by
 on failure). The same executable is also:
 
 - an IPC client: `reload`, `--open-menu`, `--toggle-menu`, `--open-template`,
-  `--dmenu`, `--toggle-panel`, `--toggle-bar` and the device-key commands (`volume`, `microphone`,
+  `--dmenu`, `--toggle-panel`, `--toggle-bar`, `clipboard` and the device-key commands (`volume`, `microphone`,
   `brightness`, `keyboard-backlight`, `media`) connect to the running instance;
 - `canopa-shell lock`, which execs `canopa-lock` (or `loginctl lock-session`), or
   with `--swaylock` Swaylock with the Shell's lock image;
@@ -46,8 +46,9 @@ The CLI is hand-written in `src/cli.rs`, not clap. The instance owns
 second instance cannot take it over and runs without IPC, logging that the
 listener is unavailable). Requests are framed JSON (`src/ipc/protocol.rs`:
 `Reload`, `DmenuSelection`, `OpenMenu`, `ToggleMenu`, `OpenTemplate`, `DeviceKey`,
-`ToggleBar`);
-the line command `toggle-panel` is also accepted. At most 64 clients are served at
+`ToggleBar`, `Clipboard`);
+the line command `toggle-panel` is also accepted. Requests are limited to 1 MiB and
+replies to 16 MiB, so `Clipboard` can return an image as base64. At most 64 clients are served at
 once, each with two-second read and write deadlines.
 
 Built-in providers are separate processes started on demand. The Shell resolves a
