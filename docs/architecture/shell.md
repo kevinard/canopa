@@ -525,4 +525,3 @@ restarts and must be reopened; queued actions are not replayed.
 - Window session restore does not restore stacked columns after their first window or dialogs.
 - The launcher's file search is a name index refreshed every minute, not a content index.
 - External monitor brightness (DDC/CI) is not controlled by the brightness keys.
-- Log out uses the `niri msg` CLI rather than `niri-ipc`.

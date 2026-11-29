@@ -216,7 +216,7 @@ bar "main" {
 
 | Key | Value | Default |
 | --- | --- | --- |
-| `output` | `"all"`, one or more output names, or names prefixed with `!` to exclude (`niri msg outputs` lists them) | `"all"` |
+| `output` | `"all"`, one or more output names, or names prefixed with `!` to exclude (`canopa-niri msg outputs`, or `niri msg outputs` on upstream Niri, lists them) | `"all"` |
 | `edge` | `"left"`, `"right"`, `"top"`, `"bottom"` | `"left"` |
 | `layer` | `"background"`, `"bottom"`, `"top"`, `"overlay"` | `"top"` |
 | `thickness` (alias `collapsed-width`) | logical pixels, 2 to 32768, including padding and border | 48 |

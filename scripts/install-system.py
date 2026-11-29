@@ -46,6 +46,11 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
     if component == "compositor":
         install_companion(compositor, "niri", "canopa-compositor", "usr/lib/canopa/niri",
                           "compositor-provenance.json")
+        # `canopa-niri msg ...` on PATH without claiming the distribution's `niri`.
+        link = destination / "usr/bin/canopa-niri"
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to("/usr/lib/canopa/niri")
         return
     if component == "login":
         install(ROOT / "packaging/system/canopa-login.sysusers", "usr/lib/sysusers.d/canopa-login.conf")

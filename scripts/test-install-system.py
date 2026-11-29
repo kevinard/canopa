@@ -181,6 +181,7 @@ class SystemInstallTests(unittest.TestCase):
         install.stage(compositor, self.bin, self.compositor, component='compositor')
         self.assertTrue((compositor / 'usr/lib/canopa/niri').is_file())
         self.assertFalse((compositor / 'usr/bin/niri').exists())
+        self.assertEqual(os.readlink(compositor / 'usr/bin/canopa-niri'), '/usr/lib/canopa/niri')
         record = json.loads((compositor / 'usr/share/canopa/compositor-provenance.json').read_text())
         pin = json.loads((ROOT / 'packaging/forks.json').read_text())['niri']
         self.assertEqual(record['source']['upstream']['repository'], 'https://github.com/kevinard/niri')
