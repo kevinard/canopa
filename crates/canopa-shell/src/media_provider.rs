@@ -141,6 +141,7 @@ impl MediaPanel {
             rich_body: None,
             metadata: vec![],
             slider: None,
+            ..Default::default()
         });
         content.sections.push(section);
         Ok(self

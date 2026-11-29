@@ -15,6 +15,7 @@ test-support = ["dep:tempfile", "tokio/process"]
 [dependencies]
 canopa-i18n.workspace = true
 futures-util.workspace = true
+libc.workspace = true
 libpulse-binding = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
@@ -26,3 +27,7 @@ zbus.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["process"] }
+
+[[example]]
+name = "network-fixture"
+required-features = ["test-support"]

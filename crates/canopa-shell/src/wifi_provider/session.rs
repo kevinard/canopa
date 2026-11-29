@@ -14,6 +14,7 @@ enum Operation {
     Scan,
     Synchronize,
     Event(ProviderEvent),
+    Rich(canopa_panel_protocol::InteractionEvent),
 }
 
 /// Called after the handshake. The reader owns frame assembly so a backend
@@ -32,6 +33,10 @@ where
     run_with_transport(provider, reader, writer, changes, Transport::V1).await
 }
 
+/// Serve the panel until the host closes it. A rich host sees the list at
+/// once and a scan in the background: input interrupts the scan, which runs
+/// again afterwards. A connection attempt streams progress and holds input
+/// until it ends, so no second attempt starts.
 pub async fn run_with_transport<B, R, W>(
     mut provider: WifiPanelProvider<B>,
     reader: R,
@@ -44,6 +49,7 @@ where
     R: AsyncRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin,
 {
+    let rich = transport.rich();
     let reader = tokio::io::BufReader::new(reader);
     let input_transport = transport.clone();
     let mut input = crate::provider_io::Input::new(
@@ -58,6 +64,7 @@ where
     provider.stream_progress(progress_tx);
     let mut next = Some(Operation::Scan);
     let mut dirty = false;
+    let mut rescan = false;
     let mut changes_open = true;
     loop {
         let operation = if let Some(operation) = next.take() {
@@ -66,8 +73,12 @@ where
             tokio::select! {
                 biased;
                 message = input.next() => match transport.action(message.ok().flatten()) {
-                    Action::Close => return Ok(()),
+                    Action::Close => {
+                        provider.finish_launches().await;
+                        return Ok(());
+                    }
                     Action::Event(event) => Operation::Event(event),
+                    Action::Rich(event) => Operation::Rich(event),
                     Action::Ignore => continue,
                 },
                 changed = changes.recv(), if changes_open => {
@@ -84,57 +95,123 @@ where
         } else {
             Update::Replace
         };
-        let work = async {
-            match operation {
-                Operation::Scan => provider.refresh().await.map(|document| vec![document]),
-                Operation::Synchronize => {
-                    provider.synchronize().await.map(|document| vec![document])
-                }
-                Operation::Event(event) => provider.handle_event(event).await,
-            }
-        };
-        tokio::pin!(work);
-        let mut busy = false;
-        loop {
-            tokio::select! {
-                biased;
-                // Immediate edits complete before the next input is consumed.
-                result = &mut work => {
-                    while let Ok(content) = progress.try_recv() {
-                        busy = true;
-                        transport.write(&mut writer, content, false, Update::Replace).await?;
-                    }
-                    if busy {
-                        while let Some(message) = input.try_next()? {
-                            if matches!(transport.action(Some(message)), Action::Close) { return Ok(()); }
-                        }
-                    }
-                    let documents = result.unwrap_or_else(|err| vec![ExternalPanelDocument { elements: vec![ExternalPanelElement::Status {
-                        title: fl!("shell-wifi-problem"), message: user_message_for_error(err.category()), severity: ExternalPanelSeverity::Error,
-                    }] }]);
-                    for content in documents { transport.write(&mut writer, content, false, update).await?; }
-                    if dirty { next = Some(Operation::Synchronize); dirty = false; }
-                    break;
-                },
-                Some(content) = progress.recv() => {
-                    // Only scan/connect publish progress before awaiting a backend.
-                    busy = true;
-                    transport.write(&mut writer, content, false, Update::Replace).await?;
-                },
-                message = input.next() => match transport.action(message.ok().flatten()) {
-                    Action::Close => return Ok(()),
-                    Action::Event(event) if !busy => {
-                        // A background snapshot may yield to input, without
-                        // discarding edits or submission from the current view.
-                        dirty = true; next = Some(Operation::Event(event)); break;
-                    }
-                    Action::Event(_) | Action::Ignore => {}
-                },
-                changed = changes.recv(), if changes_open => {
-                    if changed.is_some() { dirty = true; } else { changes_open = false; }
-                }
-            }
+        let scanning = matches!(operation, Operation::Scan);
+        if scanning
+            && rich
+            && let Some(view) = provider.begin_scan()
+        {
+            transport
+                .write(&mut writer, view, false, Update::Replace)
+                .await?;
         }
+        // The work borrows the provider until this block ends; a close
+        // waits for it to end.
+        let mut closing = false;
+        let finished = {
+            let work = async {
+                match operation {
+                    Operation::Scan if rich => provider.rich_scan().await,
+                    Operation::Scan => provider.refresh().await.map(|d| vec![View::Form(d)]),
+                    Operation::Synchronize if rich => provider.rich_synchronize().await,
+                    Operation::Synchronize => {
+                        provider.synchronize().await.map(|d| vec![View::Form(d)])
+                    }
+                    Operation::Event(event) => provider
+                        .handle_event(event)
+                        .await
+                        .map(|documents| documents.into_iter().map(View::Form).collect()),
+                    Operation::Rich(event) => provider.handle_rich(event).await,
+                }
+            };
+            tokio::pin!(work);
+            let mut busy = false;
+            let mut finished = false;
+            loop {
+                tokio::select! {
+                    biased;
+                    // Immediate edits complete before the next input is consumed.
+                    result = &mut work => {
+                        while let Ok(view) = progress.try_recv() {
+                            busy = true;
+                            transport.write(&mut writer, view, false, Update::Replace).await?;
+                        }
+                        if busy {
+                            while let Some(message) = input.try_next()? {
+                                closing |= matches!(transport.action(Some(message)), Action::Close);
+                            }
+                            if closing {
+                                break;
+                            }
+                        }
+                        let views = result.unwrap_or_else(|err| vec![failure(rich, err.category())]);
+                        for view in views { transport.write(&mut writer, view, false, update).await?; }
+                        finished = true;
+                        break;
+                    },
+                    Some(view) = progress.recv() => {
+                        // Only scan/connect publish progress before awaiting a backend.
+                        busy = true;
+                        transport.write(&mut writer, view, false, Update::Replace).await?;
+                    },
+                    message = input.next() => match transport.action(message.ok().flatten()) {
+                        Action::Close => {
+                            closing = true;
+                            break;
+                        }
+                        action @ (Action::Event(_) | Action::Rich(..)) if !busy => {
+                            // A background snapshot may yield to input, without
+                            // discarding edits or submission from the current view.
+                            // An interrupted scan runs again after it.
+                            dirty = true;
+                            rescan |= scanning;
+                            next = Some(match action {
+                                Action::Event(event) => Operation::Event(event),
+                                Action::Rich(event) => Operation::Rich(event),
+                                Action::Close | Action::Ignore => unreachable!(),
+                            });
+                            break;
+                        }
+                        // During a join the busy row holds the panel, so the
+                        // host sends nothing; anything stale is dropped.
+                        Action::Event(_) | Action::Rich(..) | Action::Ignore => {}
+                    },
+                    changed = changes.recv(), if changes_open => {
+                        if changed.is_some() { dirty = true; } else { changes_open = false; }
+                    }
+                }
+            }
+            finished
+        };
+        if closing {
+            provider.finish_launches().await;
+            return Ok(());
+        }
+        if finished {
+            if std::mem::take(&mut rescan) || provider.take_rescan() {
+                next = Some(Operation::Scan);
+            } else if dirty {
+                next = Some(Operation::Synchronize);
+            }
+            dirty = false;
+        }
+    }
+}
+
+/// What a backend failure the provider did not handle itself shows.
+fn failure(rich: bool, category: WifiBackendErrorCategory) -> View {
+    if rich {
+        View::Panel(canopa_panel_protocol::PanelContent::error(
+            fl!("shell-wifi-title"),
+            user_message_for_error(category),
+        ))
+    } else {
+        View::Form(ExternalPanelDocument {
+            elements: vec![ExternalPanelElement::Status {
+                title: fl!("shell-wifi-problem"),
+                message: user_message_for_error(category),
+                severity: ExternalPanelSeverity::Error,
+            }],
+        })
     }
 }
 
@@ -295,7 +372,7 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
     #[tokio::test]
-    async fn v5_buffers_credential_edits_and_submits_the_last_value_once() {
+    async fn v5_submits_a_typed_password_once_while_joining() {
         use canopa_panel_protocol::v5;
         use tokio::io::AsyncWriteExt;
         struct Credentials {
@@ -378,36 +455,37 @@ mod tests {
             .await
             .unwrap();
         let prompt = next(&mut host_read).await;
-        let mut bytes = Vec::new();
-        for event in [
-            ProviderEvent::TextInputChanged {
-                element_id: "credential".into(),
-                value: "first".into(),
-            },
-            ProviderEvent::TextInputChanged {
-                element_id: "credential".into(),
-                value: "second-edit".into(),
-            },
-            ProviderEvent::ButtonActivated {
-                element_id: "connect".into(),
-            },
-        ] {
-            bytes.extend(
-                v5::HostMessage::event(prompt.revision, v5::Interaction::Form(event))
-                    .encode()
-                    .unwrap(),
-            );
-        }
+        let v5::Content::Rich(panel) = &prompt.content else {
+            panic!("rich")
+        };
+        let home = panel
+            .sections
+            .iter()
+            .flat_map(|section| &section.items)
+            .find(|item| item.id == "home")
+            .unwrap();
+        assert!(home.input.as_ref().is_some_and(|input| input.secret));
+        // The host submits the typed text once; a repeat while joining waits.
+        let submit = |text: &str| {
+            v5::HostMessage::event(
+                prompt.revision,
+                v5::Interaction::Rich(canopa_panel_protocol::InteractionEvent::Invoke {
+                    target: canopa_panel_protocol::InteractionTarget::Item { id: "home".into() },
+                    action_key: "password".into(),
+                    value: Some(text.into()),
+                }),
+            )
+            .encode()
+            .unwrap()
+        };
+        let mut bytes = submit("second-edit");
+        bytes.extend(submit("again"));
         host_write.write_all(&bytes).await.unwrap();
-        for expected in ["first", "second-edit"] {
-            let response = next(&mut host_read).await;
-            assert_eq!(response.revision, prompt.revision);
-            let v5::Content::Form(form) = response.content else {
-                panic!("form")
-            };
-            assert!(form.elements.iter().any(|element| matches!(element, v5::FormElement::TextInput { value, .. } if value == expected)));
-        }
-        assert!(next(&mut host_read).await.revision > prompt.revision);
+        let joining = next(&mut host_read).await;
+        let v5::Content::Rich(panel) = joining.content else {
+            panic!("rich")
+        };
+        assert!(panel.sections[0].items[0].busy, "the row shows progress");
         assert_eq!(*received.lock().unwrap(), vec!["second-edit"]);
         host_write
             .write_all(&v5::HostMessage::close().encode().unwrap())
@@ -418,5 +496,64 @@ mod tests {
             .unwrap()
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn closing_right_after_network_settings_still_opens_them() {
+        use canopa_panel_protocol::v5;
+        use tokio::io::AsyncWriteExt;
+        let mut provider = WifiPanelProvider::new(Delayed {
+            calls: Arc::default(),
+        });
+        // The session takes a moment to accept the program.
+        let opened = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let record = opened.clone();
+        provider.set_launcher(Box::new(move |argv| {
+            let record = record.clone();
+            Box::pin(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                record.lock().unwrap().push(argv);
+            })
+        }));
+        let (host, provider_io) = tokio::io::duplex(65536);
+        let (reader, writer) = tokio::io::split(provider_io);
+        let (host_read, mut host_write) = tokio::io::split(host);
+        let mut host_read = tokio::io::BufReader::new(host_read);
+        let (_updates, changes) = mpsc::channel(1);
+        let task = tokio::spawn(run_with_transport(
+            provider,
+            reader,
+            writer,
+            changes,
+            Transport::v5(),
+        ));
+        // The list, then the scan's.
+        v5::Response::read_async(&mut host_read).await.unwrap();
+        let first = v5::Response::read_async(&mut host_read)
+            .await
+            .unwrap()
+            .unwrap();
+        // Network settings dismisses the panel: the host sends it, then closes.
+        let mut bytes = v5::HostMessage::event(
+            first.revision,
+            v5::Interaction::Rich(canopa_panel_protocol::InteractionEvent::Invoke {
+                target: canopa_panel_protocol::InteractionTarget::Content,
+                action_key: "settings".into(),
+                value: None,
+            }),
+        )
+        .encode()
+        .unwrap();
+        bytes.extend(v5::HostMessage::close().encode().unwrap());
+        host_write.write_all(&bytes).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            *opened.lock().unwrap(),
+            [["canopa-settings", "--page", "network"]]
+        );
     }
 }

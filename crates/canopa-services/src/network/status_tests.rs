@@ -97,6 +97,7 @@ async fn networkd_tracks_usable_links_while_manager_stays_online() {
     let worker = tokio::spawn(run_networkd_task(
         bus.connect().await,
         service.unique_name().unwrap().to_string(),
+        None,
         tx,
     ));
     expect(&mut rx, Connectivity::Connected, "eth0").await;
@@ -343,4 +344,109 @@ async fn networkmanager_status_names_the_primary_kind_and_active_vpns() {
     assert_eq!(status.label.as_deref(), Some("Wired"));
     assert_eq!(status.vpn, ["Office VPN"]);
     drop(nm);
+}
+
+/// The next available reading that satisfies `wanted`.
+async fn until(
+    states: &mut crate::bus::StateStream<NetworkStatus>,
+    wanted: impl Fn(&NetworkStatus) -> bool,
+) -> NetworkStatus {
+    use futures_util::StreamExt;
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        loop {
+            if let Some(ServiceState::Available(status)) = states.next().await
+                && wanted(&status)
+            {
+                return status;
+            }
+        }
+    })
+    .await
+    .unwrap()
+}
+
+fn home(strength: u8) -> Option<super::WifiLink> {
+    Some(super::WifiLink {
+        ssid: "Home".into(),
+        strength,
+    })
+}
+
+#[tokio::test]
+async fn networkmanager_status_reports_wifi_next_to_a_wired_primary() {
+    use crate::testing::{TestBus, network::FakeNetworkManager};
+    let bus = TestBus::new();
+    let _nm = FakeNetworkManager::serve_demo(&bus).await;
+    let client = bus.connect().await;
+    let ServiceState::Available(status) = read(&client).await.unwrap() else {
+        panic!("status expected");
+    };
+    assert_eq!(
+        (status.kind, status.label.as_deref(), status.wired),
+        (Some(super::NetworkKind::Wired), Some("Wired"), true)
+    );
+    assert_eq!(
+        status.wifi,
+        Some(super::WifiStatus {
+            enabled: true,
+            hardware_blocked: false,
+            network: home(88),
+            connecting: false,
+            // The Wi-Fi link's own measurement, not the wired primary's.
+            connectivity: Some(super::Connectivity::Full),
+        })
+    );
+    let mut states = watch(client.clone());
+    crate::network::set_wifi_enabled(&client, false)
+        .await
+        .unwrap();
+    let off = until(&mut states, |status| {
+        status.wifi.as_ref().is_some_and(|wifi| !wifi.enabled)
+    })
+    .await;
+    assert_eq!(off.wifi.unwrap().network, None);
+    assert_eq!(off.wireless, Some(false));
+}
+
+#[tokio::test]
+async fn networkd_status_follows_iwd_for_the_wifi_radio_and_network() {
+    use crate::testing::{
+        TestBus,
+        iwd::{FakeIwd, FakeNetworkd},
+    };
+    let bus = TestBus::new();
+    let _networkd = FakeNetworkd::serve_demo(&bus).await;
+    let _iwd = FakeIwd::serve_demo(&bus).await;
+    let client = bus.connect().await;
+    let ServiceState::Available(status) = read(&client).await.unwrap() else {
+        panic!("status expected");
+    };
+    assert_eq!(
+        (status.kind, status.label.as_deref(), status.wired),
+        (Some(super::NetworkKind::Wired), Some("enp5s0"), true)
+    );
+    assert_eq!(status.wifi.unwrap().network, home(88));
+
+    let mut states = watch(client.clone());
+    until(&mut states, |status| status.wifi.is_some()).await;
+    let overview = crate::network::iwd::read(&client).await.unwrap();
+    let connected = overview.networks.iter().find(|n| n.connected).unwrap();
+    crate::network::iwd::disconnect(&client, connected)
+        .await
+        .unwrap();
+    until(&mut states, |status| {
+        status
+            .wifi
+            .as_ref()
+            .is_some_and(|wifi| wifi.network.is_none())
+    })
+    .await;
+    crate::network::set_wifi_enabled(&client, false)
+        .await
+        .unwrap();
+    let off = until(&mut states, |status| {
+        status.wifi.as_ref().is_some_and(|wifi| !wifi.enabled)
+    })
+    .await;
+    assert_eq!(off.wireless, Some(false));
 }

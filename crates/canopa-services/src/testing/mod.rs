@@ -101,6 +101,7 @@ pub mod mpris;
 pub mod network;
 pub mod permission_store;
 pub mod power_profiles;
+pub mod rfkill;
 pub mod timedate;
 pub mod upower;
 pub mod wifi;

@@ -92,6 +92,7 @@ impl ExternalPanelContent {
                     metadata: Vec::new(),
                     actions: Vec::new(),
                     slider: None,
+                    ..Default::default()
                 }],
                 controls: Vec::new(),
             }],
@@ -105,8 +106,10 @@ impl ExternalPanelContent {
                 secondary: false,
                 primary: false,
                 symbol: None,
+                dismiss: false,
             }],
             error: Some(fl!("shell-provider-failed-explanation")),
+            ..Default::default()
         };
         Self::from_provider_document(
             provider_name,
@@ -281,14 +284,30 @@ pub fn panel_header_with_controls<'a>(
             Node::button(fl!("shell-back"))
                 .key("panel-back")
                 .on_click(panel(crate::app::messages::PanelEvent::Back)),
-            crate::theme::action(
-                crate::theme::text(canopa_ui::direction::back_label())
-                    .size(crate::theme::label_size()),
-                panel(crate::app::messages::PanelEvent::Back),
-                canopa_ui::Action::Normal,
-                false,
+            // A bare chevron, like the ones that open panels from Quick settings.
+            iced::widget::button(
+                iced::widget::container(
+                    crate::theme::text(canopa_ui::direction::back_chevron()).size(26),
+                )
+                .center(32),
             )
-            .height((crate::theme::panel_header_height() - 24) as f32),
+            .padding(0)
+            .on_press(crate::app::Message::Panel(
+                crate::app::messages::PanelEvent::Back,
+            ))
+            .style(|theme, status| {
+                let colors = canopa_ui::colors(theme);
+                let engaged = matches!(
+                    status,
+                    iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+                );
+                iced::widget::button::Style {
+                    background: engaged.then(|| colors.text.scale_alpha(0.1).into()),
+                    text_color: colors.text,
+                    border: iced::Border::default().rounded(16),
+                    ..Default::default()
+                }
+            }),
         ));
     }
     cells.push(semantic(

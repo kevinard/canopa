@@ -1,3 +1,5 @@
+use crate::surface::panel::{ExternalPanelContent, ExternalPanelDocument};
+
 #[derive(Debug, Default)]
 pub(super) struct ExternalPanelSessionRuntime {
     pending_session_id: Option<String>,
@@ -38,8 +40,41 @@ pub(super) enum ExternalPanelSessionEffect {
         session_id: String,
         provider_name: String,
         handle: crate::external_panel::ExternalPanelSessionHandle,
-        event: crate::external_panel::protocol::ProviderEvent,
+        event: Outgoing,
+        /// Close the panel once the event is written: the action dismisses it.
+        then_close: bool,
     },
+    /// Give keyboard focus to a widget, such as an input that just opened.
+    FocusWidget(iced::widget::Id),
+}
+
+/// A provider event on its way out. Its `Debug` names the event and nothing
+/// it carries: a submission's id holds typed text, such as a password.
+#[derive(Clone)]
+pub(super) enum Outgoing {
+    Event(crate::external_panel::protocol::ProviderEvent),
+    RichSubmission(String),
+}
+
+impl std::fmt::Debug for Outgoing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use crate::external_panel::protocol::ProviderEvent;
+        let Self::Event(event) = self else {
+            return f.write_str("Outgoing(RichSubmission)");
+        };
+        f.write_str(match event {
+            ProviderEvent::ButtonActivated { .. } => "Outgoing(ButtonActivated)",
+            ProviderEvent::SelectableListEntryActivated { .. } => {
+                "Outgoing(SelectableListEntryActivated)"
+            }
+            ProviderEvent::SelectableListCustomValueSubmitted { .. } => {
+                "Outgoing(SelectableListCustomValueSubmitted)"
+            }
+            ProviderEvent::TextInputChanged { .. } => "Outgoing(TextInputChanged)",
+            ProviderEvent::TextInputSubmitted { .. } => "Outgoing(TextInputSubmitted)",
+            ProviderEvent::Close => "Outgoing(Close)",
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -51,6 +86,17 @@ struct ActiveExternalPanelSession {
     anchor: Option<iced::Rectangle>,
     content: crate::surface::panel::ExternalPanelContent,
     handle: Option<crate::external_panel::ExternalPanelSessionHandle>,
+    submission: Option<PendingSubmission>,
+    content_after_dismissal: Option<ExternalPanelContent>,
+}
+
+/// Keep the rendered draft intact until the transport knows whether it can
+/// write the submission. At most one replacement can be waiting to render.
+#[derive(Debug)]
+struct PendingSubmission {
+    item: String,
+    key: String,
+    replacement: Option<ExternalPanelContent>,
 }
 
 impl Drop for ActiveExternalPanelSession {
@@ -137,18 +183,69 @@ impl ActiveExternalPanelSession {
         }
     }
 
+    /// Show new provider content, keeping keyboard focus and typed text, and
+    /// focusing an input that just opened or whose error changed.
     fn replace_content(
         &mut self,
-        mut content: crate::surface::panel::ExternalPanelContent,
-    ) -> ExternalPanelSessionEffect {
-        if let (Some(next), Some(previous)) = (
-            content.document.canopa_mut(),
-            self.content.document.canopa(),
-        ) {
-            next.preserve_focus_from(previous);
+        mut content: ExternalPanelContent,
+    ) -> Vec<ExternalPanelSessionEffect> {
+        let mut focus = None;
+        let previous = self.content.document.canopa();
+        self.content_after_dismissal = None;
+        if let Some(previous) = previous
+            && let Some((item, key)) = previous.rejected_input()
+            && content
+                .document
+                .canopa()
+                .is_none_or(|next| !next.contains_input(item, key))
+        {
+            let mut visible = content.clone();
+            if visible.document.canopa().is_none() {
+                visible.document = ExternalPanelDocument::Canopa(Box::new(
+                    canopa_shell::external_panel::canopa::CanopaSnapshot::local(
+                        canopa_panel_protocol::PanelContent::new(previous.content.title.clone()),
+                    ),
+                ));
+            }
+            let next = visible.document.canopa_mut().expect("rich content");
+            next.retain_unavailable_input(previous, item, key, fl!("shell-wifi-cancel"));
+            next.set_submission_error(item, key, fl!("shell-provider-input-unavailable"), true);
+            self.content_after_dismissal = Some(content);
+            content = visible;
+        }
+        if let Some(next) = content.document.canopa_mut() {
+            if let Some(previous) = previous {
+                next.preserve_focus_from(previous);
+                next.preserve_drafts_from(previous);
+            }
+            if let Some((item, key)) = next.input_to_focus(previous) {
+                next.focus_input(&item, &key);
+                focus = Some(super::canopa_panel::input_widget_id(
+                    &self.provider_name,
+                    &item,
+                    &key,
+                ));
+            }
         }
         self.content = content;
-        self.update_content_effect()
+        let mut effects = vec![self.update_content_effect()];
+        effects.extend(focus.map(ExternalPanelSessionEffect::FocusWidget));
+        effects
+    }
+
+    fn apply_replacement(
+        &mut self,
+        content: ExternalPanelContent,
+    ) -> Vec<ExternalPanelSessionEffect> {
+        let mut effects = self.replace_content(content);
+        if let Some(handle) = self.handle.clone() {
+            effects.push(ExternalPanelSessionEffect::WatchProviderContent {
+                session_id: self.session_id.clone(),
+                provider_name: self.provider_name.clone(),
+                handle,
+            });
+        }
+        effects
     }
 }
 
@@ -168,7 +265,12 @@ impl ExternalPanelSessionRuntime {
         if let Some(snapshot) = active.content.document.canopa_mut()
             && snapshot.focus_action(id)
         {
-            return vec![active.update_content_effect()];
+            let field = snapshot.focused_input().map(|(item, key)| {
+                super::canopa_panel::input_widget_id(&active.provider_name, &item, &key)
+            });
+            let mut effects = vec![active.update_content_effect()];
+            effects.extend(field.map(ExternalPanelSessionEffect::FocusWidget));
+            return effects;
         }
         Vec::new()
     }
@@ -183,12 +285,25 @@ impl ExternalPanelSessionRuntime {
             return None;
         }
         let snapshot = active.content.document.canopa_mut()?;
+        let was_input = snapshot.focused_input().is_some();
         snapshot.move_focus(forward);
-        Some(vec![active.update_content_effect()])
+        // The text field takes keyboard focus with its turn in the order,
+        // and gives it back when the order moves on.
+        let field = match snapshot.focused_input() {
+            Some((item, key)) => Some(super::canopa_panel::input_widget_id(
+                &active.provider_name,
+                &item,
+                &key,
+            )),
+            None => was_input.then(|| iced::widget::Id::new("canopa-no-input")),
+        };
+        let mut effects = vec![active.update_content_effect()];
+        effects.extend(field.map(ExternalPanelSessionEffect::FocusWidget));
+        Some(effects)
     }
 
     pub(super) fn canopa_keyboard_activate(
-        &self,
+        &mut self,
         active_panel: Option<&ExternalPanelPanelIdentity>,
     ) -> Option<Vec<ExternalPanelSessionEffect>> {
         let active = self.active.as_ref()?;
@@ -196,18 +311,19 @@ impl ExternalPanelSessionRuntime {
             return None;
         }
         let snapshot = active.content.document.canopa()?;
-        Some(
-            snapshot
-                .focused_action_id()
-                .map(|id| {
-                    self.button_activated(
-                        active.provider_name.clone(),
-                        id.to_string(),
-                        active_panel,
-                    )
-                })
-                .unwrap_or_default(),
-        )
+        // The reveal button is the host's own: it never reaches the provider.
+        if let Some(input) = snapshot
+            .focused_action_id()
+            .and_then(|id| snapshot.reveal_input(id))
+        {
+            let provider = active.provider_name.clone();
+            return Some(self.rich_input_reveal(&provider, &input, active_panel));
+        }
+        let Some(id) = snapshot.focused_action_id().map(str::to_owned) else {
+            return Some(Vec::new());
+        };
+        let provider = active.provider_name.clone();
+        Some(self.button_activated(provider, id, active_panel))
     }
 
     pub(super) fn begin_open_provider(
@@ -254,6 +370,8 @@ impl ExternalPanelSessionRuntime {
             anchor,
             content,
             handle: session,
+            submission: None,
+            content_after_dismissal: None,
         };
         let mut effects = vec![active.open_content_effect()];
         effects.extend(active.watch_effects());
@@ -301,15 +419,45 @@ impl ExternalPanelSessionRuntime {
             provider_name,
             content,
         );
-        let mut effects = vec![active.replace_content(content)];
-        if let Some(handle) = active.handle.clone() {
-            effects.push(ExternalPanelSessionEffect::WatchProviderContent {
-                session_id: active.session_id.clone(),
-                provider_name: active.provider_name.clone(),
-                handle,
-            });
+        if let Some(submission) = &mut active.submission {
+            submission.replacement = Some(content);
+            return vec![active.update_content_effect()];
         }
-        effects
+        active.apply_replacement(content)
+    }
+
+    pub(super) fn rich_submission_finished(
+        &mut self,
+        session_id: &str,
+        provider_name: &str,
+        sent: bool,
+        active_panel: Option<&ExternalPanelPanelIdentity>,
+    ) -> Vec<ExternalPanelSessionEffect> {
+        let Some(active) = self
+            .active
+            .as_mut()
+            .filter(|active| active.matches_session(session_id, provider_name, active_panel))
+        else {
+            return Vec::new();
+        };
+        let Some(submission) = active.submission.take() else {
+            return Vec::new();
+        };
+        if !sent && let Some(snapshot) = active.content.document.canopa_mut() {
+            snapshot.set_submission_error(
+                &submission.item,
+                &submission.key,
+                fl!("shell-provider-input-changed"),
+                false,
+            );
+        }
+        if let Some(replacement) = submission.replacement {
+            return active.apply_replacement(replacement);
+        }
+        (!sent)
+            .then(|| active.update_content_effect())
+            .into_iter()
+            .collect()
     }
 
     pub(super) fn provider_event_sent(
@@ -339,12 +487,10 @@ impl ExternalPanelSessionRuntime {
         let Some(mut active) = self.active.take() else {
             return Vec::new();
         };
-        vec![
-            active.replace_content(crate::surface::panel::ExternalPanelContent::failure(
-                provider_name,
-                message,
-            )),
-        ]
+        active.replace_content(crate::surface::panel::ExternalPanelContent::failure(
+            provider_name,
+            message,
+        ))
     }
 
     pub(super) fn provider_session_ended(
@@ -380,20 +526,152 @@ impl ExternalPanelSessionRuntime {
             provider_name,
             content,
         );
-        vec![active.replace_content(content)]
+        active.replace_content(content)
+    }
+
+    /// Keep what is typed into a rich panel input; nothing reaches the
+    /// provider until it is submitted.
+    pub(super) fn rich_input_changed(
+        &mut self,
+        provider_name: &str,
+        element_id: &str,
+        value: String,
+        active_panel: Option<&ExternalPanelPanelIdentity>,
+    ) -> Vec<ExternalPanelSessionEffect> {
+        let Some(active) = self.active.as_mut() else {
+            return Vec::new();
+        };
+        if active.provider_name != provider_name || !active.matches_panel(active_panel) {
+            return Vec::new();
+        }
+        let kept = active
+            .content
+            .document
+            .canopa_mut()
+            .is_some_and(|snapshot| snapshot.set_draft(element_id, value));
+        if kept {
+            vec![active.update_content_effect()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Show or hide the text of a secret input; nothing reaches the provider.
+    pub(super) fn rich_input_reveal(
+        &mut self,
+        provider_name: &str,
+        element_id: &str,
+        active_panel: Option<&ExternalPanelPanelIdentity>,
+    ) -> Vec<ExternalPanelSessionEffect> {
+        let Some(active) = self.active.as_mut() else {
+            return Vec::new();
+        };
+        if active.provider_name != provider_name || !active.matches_panel(active_panel) {
+            return Vec::new();
+        }
+        let toggled = active
+            .content
+            .document
+            .canopa_mut()
+            .is_some_and(|snapshot| snapshot.toggle_reveal(element_id));
+        if toggled {
+            vec![active.update_content_effect()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Escape in a rich panel with an open input invokes its cancel action.
+    pub(super) fn canopa_cancel_input(
+        &mut self,
+        active_panel: Option<&ExternalPanelPanelIdentity>,
+    ) -> Option<Vec<ExternalPanelSessionEffect>> {
+        let active = self.active.as_ref()?;
+        if !active.matches_panel(active_panel) {
+            return None;
+        }
+        let snapshot = active.content.document.canopa()?;
+        // While a field's submission is tried, Escape neither cancels it
+        // nor closes the panel under it.
+        if snapshot.input_busy() {
+            return Some(Vec::new());
+        }
+        let cancel = snapshot
+            .unavailable_input_cancel_id()
+            .or_else(|| snapshot.cancel_action_id())?;
+        Some(self.button_activated(active.provider_name.clone(), cancel, active_panel))
     }
 
     pub(super) fn button_activated(
-        &self,
+        &mut self,
         provider_name: String,
         element_id: String,
         active_panel: Option<&ExternalPanelPanelIdentity>,
     ) -> Vec<ExternalPanelSessionEffect> {
-        self.send_provider_event(
+        let Some(active) = self.active.as_mut().filter(|active| {
+            active.provider_name == provider_name && active.matches_panel(active_panel)
+        }) else {
+            return Vec::new();
+        };
+        let event_id = element_id;
+        if let Some(snapshot) = active.content.document.canopa() {
+            if snapshot.unavailable_input_cancel_id().as_deref() == Some(event_id.as_str())
+                && let Some(content) = active.content_after_dismissal.take()
+            {
+                if let Some(snapshot) = active.content.document.canopa_mut() {
+                    snapshot.clear_submission_error();
+                }
+                return active.replace_content(content);
+            }
+            // The eye is the host's; an inert Join (text too short, or the
+            // row busy trying it) sends nothing, from Enter either.
+            if snapshot.reveal_input(&event_id).is_some() || snapshot.action_inert(&event_id) {
+                return Vec::new();
+            }
+            if let Some((item, key)) = snapshot.input_identity(&event_id) {
+                let Some(submission) = snapshot.submission(&event_id) else {
+                    return Vec::new();
+                };
+                if let Some(handle) = active.handle.as_ref().filter(|handle| handle.uses_v5()) {
+                    if active.submission.is_some() {
+                        return Vec::new();
+                    }
+                    active.submission = Some(PendingSubmission {
+                        item,
+                        key,
+                        replacement: None,
+                    });
+                    return vec![ExternalPanelSessionEffect::SendProviderEvent {
+                        session_id: active.session_id.clone(),
+                        provider_name,
+                        handle: handle.clone(),
+                        event: Outgoing::RichSubmission(submission),
+                        then_close: false,
+                    }];
+                }
+                // Item inputs come from `canopa-v5` providers only; no other
+                // handle carries typed text.
+                return Vec::new();
+            }
+        }
+        let dismisses = active
+            .content
+            .document
+            .canopa()
+            .is_some_and(|snapshot| snapshot.dismisses(&event_id));
+        let mut effects = self.send_provider_event(
             provider_name,
-            crate::external_panel::protocol::ProviderEvent::ButtonActivated { element_id },
+            crate::external_panel::protocol::ProviderEvent::ButtonActivated {
+                element_id: event_id,
+            },
             active_panel,
-        )
+        );
+        for effect in &mut effects {
+            if let ExternalPanelSessionEffect::SendProviderEvent { then_close, .. } = effect {
+                *then_close = dismisses;
+            }
+        }
+        effects
     }
 
     pub(super) fn list_search_changed(
@@ -486,7 +764,8 @@ impl ExternalPanelSessionRuntime {
                 session_id: active.session_id.clone(),
                 provider_name,
                 handle,
-                event,
+                event: Outgoing::Event(event),
+                then_close: false,
             });
         }
         effects
@@ -581,7 +860,8 @@ impl ExternalPanelSessionRuntime {
             session_id: active.session_id.clone(),
             provider_name,
             handle,
-            event,
+            event: Outgoing::Event(event),
+            then_close: false,
         }]
     }
 }
@@ -642,6 +922,323 @@ mod tests {
             None,
             (None, document),
         )
+    }
+
+    /// A Wi-Fi row with an open password field.
+    async fn password_row() -> canopa_shell::external_panel::canopa::CanopaSnapshot {
+        use canopa_panel_protocol::{
+            PanelAction, PanelContent, PanelInput, PanelItem, PanelSection,
+        };
+        let mut content = PanelContent::new("Wi-Fi");
+        content.sections.push(PanelSection {
+            id: "nearby".into(),
+            title: String::new(),
+            icon: None,
+            items: vec![PanelItem {
+                id: "home".into(),
+                title: "Home".into(),
+                symbol: Some("network-wireless-signal-good-symbolic".into()),
+                input: Some(PanelInput {
+                    key: "password".into(),
+                    label: "Password for Home".into(),
+                    secret: true,
+                    max_bytes: 64,
+                    cancel: Some("cancel".into()),
+                    ..Default::default()
+                }),
+                actions: vec![
+                    PanelAction::new("connect", "Connect").primary(),
+                    PanelAction::new("password", "Join"),
+                    PanelAction::new("cancel", "Cancel"),
+                ],
+                ..Default::default()
+            }],
+            controls: Vec::new(),
+        });
+        canopa_shell::external_panel::canopa::CanopaSession::default()
+            .prepare(content)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_action_that_dismisses_closes_the_panel_once_sent() {
+        use crate::external_panel::ExternalPanelSessionHandle;
+        use canopa_panel_protocol::{InteractionTarget, PanelAction, PanelContent};
+        let mut content = PanelContent::new("Wi-Fi");
+        content.actions = vec![
+            PanelAction::new("settings", "Network settings").dismisses(),
+            PanelAction::new("refresh", "Refresh"),
+        ];
+        let snapshot = canopa_shell::external_panel::canopa::CanopaSession::default()
+            .prepare(content.clone())
+            .await
+            .unwrap();
+        let id = |key: usize| snapshot.action_id(InteractionTarget::Content, &content.actions[key]);
+        let (settings, refresh) = (id(0), id(1));
+        let (stdin, _host_out) = tokio::io::duplex(64);
+        let (_host_in, stdout) = tokio::io::duplex(64);
+        let origin = iced::window::Id::unique();
+        let panel = active_panel(origin);
+        let mut runtime = ExternalPanelSessionRuntime::default();
+        runtime.begin_open_provider("session-1".into(), panel.clone());
+        runtime.handshake_completed(
+            "session-1".into(),
+            origin,
+            panel.origin.clone(),
+            "wifi".into(),
+            None,
+            (
+                Some(ExternalPanelSessionHandle::v5_for_test(
+                    "session-1",
+                    stdin,
+                    stdout,
+                )),
+                crate::surface::panel::ExternalPanelDocument::Canopa(Box::new(snapshot)),
+            ),
+        );
+        for (id, closes) in [(settings, true), (refresh, false)] {
+            let effects = runtime.button_activated("wifi".into(), id, Some(&panel));
+            let [ExternalPanelSessionEffect::SendProviderEvent { then_close, .. }] =
+                effects.as_slice()
+            else {
+                panic!("the action is sent")
+            };
+            assert_eq!(*then_close, closes);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_submitted_password_never_shows_in_debug_and_needs_v5() {
+        use crate::external_panel::ExternalPanelSessionHandle;
+        for v5 in [true, false] {
+            let snapshot = password_row().await;
+            let item = &snapshot.content.sections[0].items[0];
+            let input = snapshot.input_id(&item.id, item.input.as_ref().unwrap());
+            let (stdin, _host_out) = tokio::io::duplex(64);
+            let (_host_in, stdout) = tokio::io::duplex(64);
+            let handle = if v5 {
+                ExternalPanelSessionHandle::v5_for_test("session-1", stdin, stdout)
+            } else {
+                ExternalPanelSessionHandle::for_test("session-1", stdin, stdout)
+            };
+            let origin = iced::window::Id::unique();
+            let panel = active_panel(origin);
+            let mut runtime = ExternalPanelSessionRuntime::default();
+            runtime.begin_open_provider("session-1".into(), panel.clone());
+            runtime.handshake_completed(
+                "session-1".into(),
+                origin,
+                panel.origin.clone(),
+                "wifi".into(),
+                None,
+                (
+                    Some(handle),
+                    crate::surface::panel::ExternalPanelDocument::Canopa(Box::new(snapshot)),
+                ),
+            );
+            runtime.rich_input_changed("wifi", &input, "hunter22".into(), Some(&panel));
+            let effects = runtime.button_activated("wifi".into(), input, Some(&panel));
+            if !v5 {
+                assert!(effects.is_empty(), "typed text only goes to canopa-v5");
+                continue;
+            }
+            let [ExternalPanelSessionEffect::SendProviderEvent { event, .. }] = effects.as_slice()
+            else {
+                panic!("the submission is sent")
+            };
+            let Outgoing::RichSubmission(submission) = event else {
+                panic!("a rich submission")
+            };
+            assert!(
+                submission.contains("hunter22"),
+                "the provider gets the text"
+            );
+            assert!(!format!("{effects:?}").contains("hunter22"));
+            assert!(!format!("{runtime:?}").contains("hunter22"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_v5_submission_follows_the_field_or_keeps_the_draft_with_feedback() {
+        use crate::external_panel::ExternalPanelSessionHandle;
+        use canopa_panel_protocol::v5::{Content, HostMessage, Interaction, Session, Update};
+        use tokio::io::AsyncWriteExt;
+
+        // Exercise both possible orderings of the IO and UI completions.
+        for (gone, replacement_first) in [(false, false), (true, false), (true, true)] {
+            let (stdin, provider_in) = tokio::io::duplex(4096);
+            let (mut provider_out, stdout) = tokio::io::duplex(4096);
+            let handle = ExternalPanelSessionHandle::v5_for_test("session-1", stdin, stdout);
+            let mut provider = Session::default();
+            let content = password_row().await.content;
+            let initial = provider
+                .replace(Content::Rich(content.clone()), Update::Replace)
+                .unwrap();
+            provider_out
+                .write_all(&initial.encode().unwrap())
+                .await
+                .unwrap();
+            let document = handle.read_next_content().await.unwrap();
+            let snapshot = document.canopa().unwrap();
+            let field = snapshot.content.sections[0].items[0]
+                .input
+                .as_ref()
+                .unwrap();
+            let input_id = snapshot.input_id("home", field);
+
+            let origin = iced::window::Id::unique();
+            let panel = active_panel(origin);
+            let mut runtime = ExternalPanelSessionRuntime::default();
+            runtime.begin_open_provider("session-1".into(), panel.clone());
+            runtime.handshake_completed(
+                "session-1".into(),
+                origin,
+                panel.origin.clone(),
+                "wifi".into(),
+                None,
+                (Some(handle.clone()), document),
+            );
+            let password = "hunter22";
+            runtime.rich_input_changed("wifi", &input_id, password.into(), Some(&panel));
+
+            let mut content = content;
+            if gone {
+                content.sections[0].items.clear();
+            }
+            let response = provider
+                .replace(Content::Rich(content), Update::Replace)
+                .unwrap();
+            provider_out
+                .write_all(&response.encode().unwrap())
+                .await
+                .unwrap();
+            // Reading advances the wire revision; the older field is still visible.
+            let replacement = handle.read_next_content().await.unwrap();
+            let effects = runtime.button_activated("wifi".into(), input_id, Some(&panel));
+            let [
+                ExternalPanelSessionEffect::SendProviderEvent {
+                    event: Outgoing::RichSubmission(id),
+                    ..
+                },
+            ] = effects.as_slice()
+            else {
+                panic!("the field was visible and ready to submit");
+            };
+            assert!(!format!("{effects:?}").contains(password));
+            let sent = handle.submit_rich_input(id).await.unwrap();
+            assert_eq!(sent, !gone);
+            let receive_replacement = |runtime: &mut ExternalPanelSessionRuntime| {
+                runtime.provider_content_received(
+                    "session-1".into(),
+                    "wifi".into(),
+                    replacement,
+                    Some(&panel),
+                );
+            };
+            let mut receive_replacement = Some(receive_replacement);
+            if replacement_first {
+                receive_replacement.take().unwrap()(&mut runtime);
+            }
+            runtime.rich_submission_finished("session-1", "wifi", sent, Some(&panel));
+            if let Some(receive) = receive_replacement {
+                receive(&mut runtime);
+            }
+            if sent {
+                let message = HostMessage::read_async(&mut tokio::io::BufReader::new(provider_in))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(provider.accepts(&message));
+                assert!(matches!(message, HostMessage::Event {
+                    revision,
+                    interaction: Interaction::Rich(canopa_panel_protocol::InteractionEvent::Invoke { value: Some(value), .. }),
+                    ..
+                } if revision == response.revision && value == password));
+            } else {
+                let snapshot = runtime
+                    .active
+                    .as_ref()
+                    .unwrap()
+                    .content
+                    .document
+                    .canopa()
+                    .unwrap();
+                let input = snapshot.content.sections[0].items[0]
+                    .input
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(snapshot.draft("home", "password"), password);
+                assert!(!snapshot.can_submit("home", "password"));
+                let expected = fl!("shell-provider-input-unavailable");
+                assert_eq!(
+                    snapshot.input_feedback("home", input),
+                    Some((expected.as_str(), true))
+                );
+                assert!(!format!("{runtime:?}").contains(password));
+                assert!(runtime.canopa_cancel_input(Some(&panel)).is_some());
+                let snapshot = runtime
+                    .active
+                    .as_ref()
+                    .unwrap()
+                    .content
+                    .document
+                    .canopa()
+                    .unwrap();
+                assert!(!snapshot.contains_input("home", "password"));
+                assert!(snapshot.draft("home", "password").is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn escape_cancels_the_field_and_focus_returns_to_its_row() {
+        let mut snapshot = password_row().await;
+        snapshot.move_focus(true);
+        snapshot.move_focus(true);
+        assert_eq!(
+            snapshot.focused_input(),
+            Some(("home".into(), "password".into())),
+            "the field follows its row's main action"
+        );
+        let origin = iced::window::Id::unique();
+        let mut runtime = ExternalPanelSessionRuntime::default();
+        complete_handshake(
+            &mut runtime,
+            origin,
+            crate::surface::panel::ExternalPanelDocument::Canopa(Box::new(snapshot)),
+        );
+        let panel = active_panel(origin);
+        assert!(runtime.canopa_cancel_input(Some(&panel)).is_some());
+
+        // The provider collapses the row; focus lands on the row itself.
+        let mut collapsed = password_row().await;
+        collapsed.content.sections[0].items[0].input = None;
+        collapsed.content.sections[0].items[0].actions.truncate(1);
+        let collapsed = canopa_shell::external_panel::canopa::CanopaSession::default()
+            .prepare(collapsed.content)
+            .await
+            .unwrap();
+        let row = collapsed.action_id(
+            canopa_panel_protocol::InteractionTarget::Item { id: "home".into() },
+            &collapsed.content.sections[0].items[0].actions[0],
+        );
+        let active = runtime.active.as_mut().unwrap();
+        active.replace_content(
+            crate::surface::panel::ExternalPanelContent::from_provider_document(
+                "wifi",
+                crate::surface::panel::ExternalPanelDocument::Canopa(Box::new(collapsed)),
+            ),
+        );
+        let snapshot = runtime
+            .active
+            .as_ref()
+            .unwrap()
+            .content
+            .document
+            .canopa()
+            .unwrap();
+        assert_eq!(snapshot.focused_action_id(), Some(row.as_str()));
     }
 
     #[test]

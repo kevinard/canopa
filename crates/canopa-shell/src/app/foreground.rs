@@ -339,6 +339,14 @@ impl Foreground {
         self.panel.focus_module(id);
     }
 
+    pub(super) fn select_panel_module(&mut self, id: crate::modules::ModuleId) {
+        self.panel.select_module(id);
+    }
+
+    pub(super) fn visibly_focused_panel_module(&self) -> Option<&crate::modules::ModuleId> {
+        self.panel.visibly_focused_module()
+    }
+
     fn pending_apps(&self) -> Option<&super::panel_runtime::PendingPanelOpen> {
         match self.pending.as_ref()? {
             PendingOpening::InstalledApps(pending) => Some(pending),

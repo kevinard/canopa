@@ -40,6 +40,7 @@ wayland-client = { workspace = true, features = ["system"] }
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }
 xkbcommon = "0.8"
 raw-window-handle = "0.6"
+qrcode.workspace = true
 wayland-protocols = { workspace = true, features = ["unstable"] }
 zbus.workspace = true
 

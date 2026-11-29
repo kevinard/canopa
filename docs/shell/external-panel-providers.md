@@ -155,6 +155,9 @@ Host messages:
   an extra `activation_token` (a Wayland `xdg_activation_v1` token from the click,
   at most 4,096 bytes). The Shell sends the event without a token when none can be
   obtained. Pass the token to whatever you launch or activate.
+- A rich action with `"dismiss": true` closes the panel once the Shell has sent
+  it; `close` follows at once, so finish starting what the action opens before
+  exiting.
 - After `close`, exit promptly.
 
 ## Form content and events
@@ -229,6 +232,48 @@ How the Shell renders it:
   labeled controls.
 - A `slider` (`key`, `label`, `min`, `max`, `step`, `value`, `unit`) commits its
   value through the item's `invoke` as a decimal string.
+- An item with a `symbol` is a compact list row, about 36 px high: the symbol
+  (network glyphs and the symbols above; a spinner while `busy`, still under
+  reduced motion), the title (medium weight when `current`, with an accent
+  symbol) followed on the same line by the body as a muted status (`Title ·
+  body`), the trailing `badge`, then actions with a `symbol` as icon buttons.
+  Every row keeps one height; `metadata` labels sit under the row as notes, for
+  text too long for the status. Consecutive sections of rows part with a quiet
+  line, and leading sections of `current` rows stay above the scrolling part. Clicking the row invokes its `primary` action, also drawn as an
+  icon button when it names a symbol; a row without one is inert. The other
+  actions sit below, under the title: a `pressed` one as a switch row, the rest
+  as quiet text buttons. Content-level actions of a list panel become links in
+  the footer (the first at the start, the others at the end), content `busy`
+  lights a thin progress line under the heading, and a secondary `pressed`
+  action labelled like the title is drawn as a bare switch beside it.
+- An item `input` is a text field under its row, with its `label` as
+  placeholder and its `error` (or `too_short` hint) under it only while there
+  is one; a `busy` row keeps its field read-only; a secret field hides
+  its text behind an eye button (**Show password**, **Hide password**) the
+  host owns. `min_bytes` keeps the submit action inert (and Enter a no-op)
+  until the text is that long. It takes focus when it appears and when its error changes, and it
+  sits in the keyboard order right after its row's main action. The Shell keeps
+  the typed text across replacements while the item and key remain, never logs
+  or prints it (even in `Debug`), and sends it once on Enter or the item action
+  with the input's key; Escape invokes its `cancel` action and focus returns to
+  the row; typing hides an error about earlier text. A row's accessible name adds what its glyphs show (**secured**,
+  **fair signal**), and screen readers hear the status of a `current` or `busy`
+  row when it changes. Typed text goes only to `canopa-v5` providers. A
+  submission typed into an earlier revision reaches the provider only when the
+  same field stayed open in every revision since; otherwise the host keeps the
+  text and says the field changed.
+- While any row is `busy`, the panel is held: every action (row, icon
+  button, switch, footer link) is drawn dimmed, leaves the keyboard order, is
+  disabled for screen readers and sends nothing, until an update without a
+  busy row. Fields stay read-only and focusable, and the panel still closes.
+  Providers keep those actions published, so nothing shifts.
+- While a list row shows a field or actions under it, or is `busy`, the panel
+  keeps its height and scrolls the list, stopping at row tops, to that row or
+  the focused control: nothing above it moves. A list keeps a gutter for its
+  floating scrollbar. The submit action of a row's field is a filled button;
+  its other actions are quiet. Providers
+  should not republish while a field is open, or an Enter racing the new
+  revision is dropped.
 - Body links are `link` segments carrying a `uri` and an opaque action. The URI is
   accessibility metadata only; activation sends the action to the provider, which
   decides how to open it.
@@ -284,8 +329,8 @@ Events are fire-and-forget; the host does not wait for a reply.
 
 ## Built-in Wi-Fi provider
 
-`canopa-wifi-provider` (`crates/canopa-shell/src/wifi_provider.rs`) is a form-content
-provider and a reference implementation. Without arguments it speaks
+`canopa-wifi-provider` (`crates/canopa-shell/src/wifi_provider.rs`) is a
+rich-content provider and a reference implementation. Without arguments it speaks
 `canopa-v5`, as the Shell runs it; `--protocol niribar-v1` keeps the legacy wire
 for existing declarations.
 
@@ -294,25 +339,47 @@ for existing declarations.
   networkd for status). It follows D-Bus owner changes, including a daemon that
   appears later. `CANOPA_WIFI_PROVIDER_BACKEND=networkmanager|iwd|none` restricts
   the choice. All backend calls use zbus D-Bus clients, not `nmcli` or `iwctl`.
-- **Content.** With the v5 protocol the panel is rich content (a Wi-Fi switch and
-  refresh in the heading, the network in use, then **Networks**, and **Join other
-  network…**), and only the password and hidden-network prompts are forms; with
-  v1 it stays a form throughout. Initial content is sent immediately (scanning
-  state, the active network if known); one scan starts when the panel opens and the Scan button
-  repeats it. Backend changes while open send full replacements. Access points with
+- **Content.** With the v5 protocol the panel is rich content built from the
+  provider's state (`wifi_provider/rich.rs`): a Wi-Fi switch in the heading, the
+  network in use, then the others, as list rows; **Join other network…** and
+  **Network settings** in the footer, both opening Settings. Expanded rows (the
+  network in use's actions, a password, an enterprise network, a failure) live in
+  the provider. With v1 it
+  stays a form throughout. The networks the daemon already knows are sent at
+  once, then one scan runs in the background (content `busy`); input interrupts
+  it and it runs again afterwards. A failed scan keeps the list and adds a
+  **Try again** row. Backend and connectivity changes while open send full
+  replacements, except while a row's field is open: they wait for it to close
+  or be submitted, so a submission never meets newer content, unless the
+  network leaves the list. Access points with
   the same SSID and security collapse into one row. Rows are ordered active first,
   then known networks, then by signal strength, then by label.
 - **Joining.** Known and open networks connect immediately. A secured network
-  without saved credentials shows a secret `text-input` prompt; rejected
-  credentials keep the prompt with an inline error and a cleared field. New
+  without saved credentials expands a secret `input` in its row; a password of
+  the wrong length is refused before any attempt, and rejected credentials keep
+  the field open with an inline error. While one network joins, no
+  row offers a second attempt. New
   credentials are saved through the backend's normal profile or known-network
   mechanism. Repeated activation cannot start a duplicate attempt.
-- **Hidden networks.** A custom list value that matches no row label exactly
-  (case-sensitive, trimmed, not blank) starts a hidden personal network join.
-  Enterprise (EAP) setup is not supported.
-- **Radio and saved networks.** When the backend manages the radio, the panel
-  offers Turn off or Turn on, Disconnect for the active network and Forget for the
-  active network or a known network that just failed.
+- **Hidden networks.** **Join other network…** opens `canopa-settings --page
+  network --view hidden`: Settings' form handles every security. An unknown enterprise (EAP) network offers **Set up in Settings**
+  with NetworkManager, and notes under its row that it needs a provisioning file
+  with iwd.
+- **Radio and saved networks.** The heading's switch turns the radio on or off.
+  The network in use offers Disconnect, Forget and Details; a known network that just failed offers Forget.
+- **Settings and sign-in.** Details, Set up in Settings and Network settings open
+  `canopa-settings --page network [--network=SSID --security=open|personal|enterprise --view details|join]`;
+  behind a captive portal, **Open sign-in page** opens NetworkManager's
+  connectivity-check address with `xdg-open`. These start as desktop
+  applications, as the launcher starts them (through Niri, which brings its own
+  activation token, or a systemd user scope), so closing the panel, which ends
+  the provider's process group, leaves them open. These actions `dismiss` the
+  panel: it closes as the window opens, and the provider waits (up to 3 seconds)
+  for the launches it started before exiting. The sign-in page is offered
+  only when the Wi-Fi link itself reports a portal and NetworkManager reports
+  that address.
+- **Airplane mode.** The provider follows rfkill and, while airplane mode is
+  on, says so with **Turn off airplane mode** instead of "Wi-Fi is off".
 - **Authorization.** The provider shows an authorization-required status and relies
   on the session's polkit agent; it does not prompt itself.
 - **Privacy.** Credentials never appear in diagnostics; SSIDs are logged only at

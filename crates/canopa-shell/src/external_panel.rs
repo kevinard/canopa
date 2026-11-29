@@ -102,6 +102,30 @@ impl ProviderStderrTail {
 }
 
 impl ExternalPanelSessionHandle {
+    pub(crate) fn uses_v5(&self) -> bool {
+        matches!(self.adapter, ProviderAdapter::V5(_))
+    }
+
+    pub(crate) async fn submit_rich_input(
+        &self,
+        action_id: &str,
+    ) -> Result<bool, protocol::ProtocolError> {
+        let ProviderAdapter::V5(session) = &self.adapter else {
+            return Err(protocol::ProtocolError::UnexpectedMessage);
+        };
+        if self.closed.load(Ordering::Acquire) {
+            return Err(protocol::ProtocolError::Io(
+                "external panel session is closed".into(),
+            ));
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            let mut stdin = self.stdin.lock().await;
+            session.submit(&mut *stdin, action_id).await
+        })
+        .await
+        .map_err(|_| protocol::ProtocolError::Io("provider event write timed out".into()))?
+    }
+
     pub(crate) fn requests_activation(&self, event: &protocol::ProviderEvent) -> bool {
         !self.closed.load(Ordering::Acquire)
             && matches!(&self.adapter, ProviderAdapter::V5(session) if session.requests_activation(event))
@@ -291,7 +315,18 @@ impl ExternalPanelSessionHandle {
     }
 
     #[cfg(test)]
-    fn for_test(
+    pub(crate) fn v5_for_test(
+        session_id: &str,
+        stdin: impl AsyncWrite + Unpin + Send + 'static,
+        stdout: impl AsyncRead + Unpin + Send + 'static,
+    ) -> Self {
+        let mut handle = Self::for_test(session_id, stdin, stdout);
+        handle.adapter = ProviderAdapter::V5(v5::Session::new(session_id.into()));
+        handle
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_test(
         session_id: impl Into<String>,
         stdin: impl AsyncWrite + Unpin + Send + 'static,
         stdout: impl AsyncRead + Unpin + Send + 'static,

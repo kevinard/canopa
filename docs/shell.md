@@ -77,7 +77,8 @@ panel you want to keep from
 | `minimap` | Optional map of the active workspace's scrolling strip, drawn like the workspace cards. Each column is divided into its stacked windows. The focused window uses the accent, the viewport is outlined when part of the strip lies offscreen, and pinned columns sit apart in an accent-tinted tray with a rail along the edge they are pinned to. Click a window to focus it, or scroll over the map to move between columns. |
 | `focused-window` | Icon and title of the focused window, shortened in the middle to 50 characters (`max-length`). The tooltip has the full title. |
 | `tray` | StatusNotifierItem icons. Click activates, right-click opens the item's menu. The Shell owns `org.kde.StatusNotifierWatcher` while a tray is placed. |
-| `network` | Connectivity icon (Wi-Fi, wired, limited, offline, VPN). Hidden while network status is unavailable. |
+| `network` | The primary connection: Ethernet while it carries traffic, else Wi-Fi with its signal (0 to 4 bars), Wi-Fi off or airplane mode. A dot marks a connection without internet or behind a sign-in page, a shield an active VPN, and the icon pulses while Wi-Fi connects (still under reduced motion). The tooltip says it in words, leading with what the icon shows: **Ethernet, connected** or **Wi-Fi, Home, strong signal**. Hidden while network status is unavailable. |
+| `airplane-mode` | **Airplane mode** switch for Quick settings: turns every radio off through rfkill. Hidden on machines without radios. |
 | `volume` | Default output level. Scroll to change it by `step` (5%). |
 | `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. |
 | `notifications` | Bell with the count of notifications that still need attention. Click opens the Notification Center; right-click toggles Do Not Disturb. `?` means Notify is unreachable. |
@@ -182,9 +183,21 @@ reread every minute. Without any calendar file, the calendar shows no agenda.
 Quick settings is the bar's panel. By default it opens in a 448-pixel side drawer
 and contains:
 
-- **Wi-Fi** and **Bluetooth** tiles. The tile switches the radio; the chevron
-  area past its divider opens the full panel. A radio without its service shows a plain row instead.
-- **Do Not Disturb** and **Keep awake** tiles. A tile that is on is filled with the accent, with dark text.
+- **Wi-Fi**, whenever the machine has a Wi-Fi device, with NetworkManager or
+  iwd alike. It describes Wi-Fi alone: the network (**Home**), **Off**, **Not
+  connected**, **Connecting to Home**, or **Off** (also during airplane mode,
+  which the Airplane tile and the bar icon say). The switch turns the radio on or off; a refused switch says why in
+  the row, beside the switch, until the next click or a few seconds pass. The chevron opens the Wi-Fi panel. A machine with only
+  Ethernet shows an **Ethernet** row without a switch.
+- **Bluetooth** and **Airplane mode**: two tiles side by side when the Bluetooth
+  service reports its switch, otherwise full rows. Airplane mode turns every
+  radio off; it appears only when the machine has radios of two kinds or more
+  (with Wi-Fi alone, its switch is Wi-Fi's) and says nothing but its switch
+  unless a switch was refused. Airplane mode means every radio is blocked:
+  turning Wi-Fi back on while it is on ends it (as on Windows), and turning it
+  off restores the radios that were on before it began, not every radio.
+- **Do Not Disturb** and **Keep awake** tiles. A tile that is on is filled with
+  the accent, with dark text.
 - **Sound**: the default output with a **Volume** slider and mute button.
 - **Power & display**: battery charge and, with a built-in backlight, a
   **Brightness** slider.
@@ -192,7 +205,8 @@ and contains:
   Reboot… and Power off…).
 
 Tab and Shift+Tab move between cards and Enter activates them. **Back** in a panel
-returns to Quick settings. Edit the bar's `panel { start …; center …; end …; }` to
+returns to Quick settings, with focus on the row that opened it, at the same
+edge of the screen. Edit the bar's `panel { start …; center …; end …; }` to
 change the contents; `session-hibernate`, `session-logout`, `session-reboot` and
 `session-poweroff` are ready-made buttons for one-click access.
 
@@ -232,14 +246,57 @@ packages and the updater install them together.
 
 ### Wi-Fi
 
-The heading switches Wi-Fi on or off and refreshes the list. The network in use
-comes first, **Connected** (or **Connecting…**, **Couldn’t connect**) with
-**Disconnect** and **Forget**; the others follow under **Networks**, each saying
-whether it is saved, how it is secured and its signal (**Saved · Secured · Signal
-82%**), with **Connect**. It connects to open and saved networks, asks for personal
-(WPA-PSK) passwords, and **Join other network…** joins a hidden personal network by
-name; both prompts have **Cancel**. It uses NetworkManager, or iwd when
-NetworkManager is absent. The system service keeps the credentials and decides who
+One single-line row per network, all the same height: its signal, its name
+followed by its state in muted text (**Home · Connected**, **Atelier · Saved**,
+**Cafe Lumen · Connecting…**; a long name shortens its state first, then ends
+in an ellipsis) and a lock when it is secured; locks line
+up down the list, and the network in use stays above the scrolling list, set
+apart by a quiet line. The chevron beside the title goes back, and the switch turns Wi-Fi on or
+off.
+
+- The network in use leads in the accent, with **Connected**, **No internet** or
+  **Sign in required** after its name, from the Wi-Fi link itself (iwd does not
+  measure it, so a joined network there is **Connected**). Clicking it opens
+  **Disconnect**, **Forget** and **Details** (Settings), and
+  **Open sign-in page** behind a captive portal NetworkManager detected.
+- Clicking another row joins it. An unknown secured network first opens a
+  password field in its row, with an eye that shows the password: **Join**
+  (filled) and Enter wait for 8 characters (until then Join is out of the
+  keyboard order and disabled for screen readers, and **Use at least 8
+  characters** shows under the field), Escape or **Cancel** closes it and returns to the
+  row. A pasted password WPA cannot use is caught before any
+  attempt (**A Wi-Fi password has 8 to 63 characters.**). While the password is
+  tried, the row keeps its text in a read-only field (the eye still works) with
+  Join and Cancel shown disabled. A password the
+  network refuses says **Wrong password. Check it and try again.**; a failure
+  that may have another cause (iwd does not tell) says **Couldn't connect.
+  Check the password and try again.** Either keeps the text and focus, screen
+  readers hear it, and typing clears it. An unknown enterprise network offers **Set up
+  in Settings** with NetworkManager, and says under its row that it needs a
+  provisioning file with iwd.
+- Opening a row, or a row joining, never moves the heading or the rows above
+  it: the panel keeps its height and the list scrolls, a whole row at a time, to
+  the open row or the focused control; the scrollbar floats in a gutter, so
+  locks stay put. While a field is open,
+  background refreshes wait for it, unless its network leaves the list, which
+  the row then says.
+- While a network joins, a spinner replaces its signal and **Connecting…**
+  follows its name. Until it ends, the Wi-Fi switch, the network in use, the other rows,
+  **Join other network…** and **Network settings** are shown disabled and do
+  nothing (for the keyboard and screen readers too); the panel still closes.
+- The list shows at once and refreshes in the background under a thin progress
+  line; a refresh that fails keeps the list and offers **Try again**.
+- **Join other network…** opens Settings' form for hidden networks, which knows
+  every security they use; **Network settings** opens Settings' **Network**
+  page. The panel closes as Settings (or a sign-in page) opens.
+- While airplane mode is on, the panel says **Airplane mode** and offers **Turn
+  off airplane mode**.
+
+Arrow keys and Tab move through the rows, a row's field, its eye and its
+buttons in one order, and Enter activates; screen readers hear each row's name, security and
+signal (**Neighbour, secured, fair signal**) and connection changes without
+focus moving. It uses NetworkManager, or iwd
+when NetworkManager is absent. The system service keeps the credentials and decides who
 may change them. Enterprise (802.1X) networks are set up in Settings' **Network**
 page with NetworkManager, or with a provisioning file in `/var/lib/iwd` with iwd. `CANOPA_WIFI_PROVIDER_BACKEND=networkmanager|iwd|none` restricts the choice.
 
@@ -524,5 +581,5 @@ unit drop-in (`systemctl --user edit canopa-shell.service`) for more detail.
   Canopa Niri fork.
 - Hover cards work with the pointer only. From the keyboard, the taskbar and
   workspace pills and the launcher's window search reach the same windows.
-- The Wi-Fi panel cannot set up new enterprise (802.1X) networks.
+- The Wi-Fi panel sends new enterprise (802.1X) networks to Settings.
 - The media panel has no artwork, seeking or per-player volume.

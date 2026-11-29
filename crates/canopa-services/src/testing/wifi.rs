@@ -4,9 +4,12 @@
 //! The fakes assert the requests the backends make (for example the stored
 //! passphrase `test-passphrase`), so a wrong request fails the D-Bus call.
 use super::TestBus;
-use crate::network::wifi::{
-    WifiConnectRequest, WifiSecurity,
-    backends::{ManagedObjects, Settings, nm_settings},
+use crate::network::{
+    iwd::ManagedObjects,
+    wifi::{
+        WifiConnectRequest, WifiSecurity,
+        backends::{Settings, nm_settings},
+    },
 };
 use std::{
     collections::HashMap,

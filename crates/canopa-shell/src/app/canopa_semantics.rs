@@ -39,6 +39,12 @@ pub enum Node {
     Body(String, Option<usize>),
     Metadata(String, usize),
     Action(String),
+    /// An item's input, by item id and input key.
+    Input(String, String),
+    /// The button that shows or hides a secret input's text.
+    Reveal(String, String),
+    /// The line under an input that says why it was refused.
+    Feedback(String, String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]

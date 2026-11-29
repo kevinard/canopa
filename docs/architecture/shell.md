@@ -140,7 +140,7 @@ Wayland, not Niri, decides which outputs exist
 ## Modules and bar layout
 
 A bar has `start`, `center` and `end` zones of module names. Module kinds
-(`src/modules.rs`): `battery`, `button`, `clock`, `focused-window`,
+(`src/modules.rs`): `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
 `idle-inhibitor`, `media`, `minimap`, `network`, `notifications`, `script`,
 `taskbar`, `tray`, `volume` and `workspaces`. A module named after a kind infers
 that kind.
@@ -221,9 +221,24 @@ the audio and media providers are
 [Shell ADR 0016](../shell/adr/0016-audio-device-panel-provider.md) and
 [ADR 0018](../shell/adr/0018-mpris-media-controls.md).
 
-Quick settings also has in-process controls (`src/app/quick_toggles.rs`): Wi-Fi
-and Bluetooth radio switches (NetworkManager, BlueZ), the Sound card and the
-brightness slider.
+The Wi-Fi provider publishes Canopa's rich panel directly from its state
+(`src/wifi_provider/rich.rs`: expanded rows, background scan, notes) and keeps
+its form only for `niribar-v1` hosts. The host draws items with a `symbol` as
+compact list rows (`src/app/canopa_panel/list_row.rs`) and keeps what is typed
+into an item input in the snapshot, out of `Debug` and logs, until Enter or the
+submit action sends it once; outgoing provider events are wrapped so their
+`Debug` names only the event. While a row is open the panel holds its height
+(`canopa_panel/steady.rs`) and the list scrolls to the row, and the provider
+holds background republishes until the field closes.
+
+Quick settings also has in-process controls (`src/app/quick_toggles.rs`): the
+Wi-Fi radio switch (NetworkManager or iwd, through
+`canopa_services::network::set_wifi_enabled`), the Bluetooth switch (BlueZ),
+airplane mode (rfkill), the Sound card and the brightness slider. A refused
+switch is shown in its row until the next status reading. The network source
+(`src/dbus/networkmanager.rs`) merges the network status with rfkill, so the
+`network` and `airplane-mode` modules read one state. A provider opened from
+Quick settings keeps its edge of the screen and returns focus to its row.
 
 ## Niri integration
 

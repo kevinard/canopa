@@ -87,6 +87,11 @@ pub enum ExternalPanelEvent {
         session_id: String,
         provider_name: String,
     },
+    RichSubmissionFinished {
+        session_id: String,
+        provider_name: String,
+        sent: bool,
+    },
     ProviderSessionFailed {
         session_id: String,
         provider_name: String,
@@ -125,6 +130,28 @@ pub enum ExternalPanelEvent {
         element_id: String,
         value: String,
     },
+    /// Text typed into a rich panel item's input. The host keeps it until
+    /// the input is submitted; it is never sent or logged before.
+    RichInputChanged {
+        provider_name: String,
+        element_id: String,
+        value: Typed,
+    },
+    /// Show or hide the text of a rich panel's secret input.
+    RichInputReveal {
+        provider_name: String,
+        element_id: String,
+    },
+}
+
+/// Typed text, such as a password, whose `Debug` never shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Typed(pub String);
+
+impl std::fmt::Debug for Typed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Typed([redacted])")
+    }
 }
 
 impl ExternalPanelEvent {
@@ -136,6 +163,9 @@ impl ExternalPanelEvent {
                 "ExternalPanel::ProviderContentReceived"
             }
             ExternalPanelEvent::ProviderEventSent { .. } => "ExternalPanel::ProviderEventSent",
+            ExternalPanelEvent::RichSubmissionFinished { .. } => {
+                "ExternalPanel::RichSubmissionFinished"
+            }
             ExternalPanelEvent::ProviderSessionFailed { .. } => {
                 "ExternalPanel::ProviderSessionFailed"
             }
@@ -150,6 +180,8 @@ impl ExternalPanelEvent {
             }
             ExternalPanelEvent::TextInputChanged { .. } => "ExternalPanel::TextInputChanged",
             ExternalPanelEvent::TextInputSubmitted { .. } => "ExternalPanel::TextInputSubmitted",
+            ExternalPanelEvent::RichInputChanged { .. } => "ExternalPanel::RichInputChanged",
+            ExternalPanelEvent::RichInputReveal { .. } => "ExternalPanel::RichInputReveal",
         }
     }
 }
@@ -451,7 +483,7 @@ impl ModuleRuntimeEvent {
                 }
             },
             ModuleRuntimeEvent::Network(event) => match event {
-                crate::modules::network::NetworkEvent::StateChanged { .. } => {
+                crate::modules::network::NetworkEvent::StateChanged(_) => {
                     "Modules::Network::StateChanged"
                 }
                 crate::modules::network::NetworkEvent::Unavailable => {
@@ -594,6 +626,17 @@ mod tests {
     use super::*;
     use crate::modules::script::ScriptEvent;
     use crate::modules::{ModuleEvent, ModuleId};
+
+    #[test]
+    fn typed_input_never_shows_in_debug_or_labels() {
+        let event = ExternalPanelEvent::RichInputChanged {
+            provider_name: "wifi".into(),
+            element_id: "id".into(),
+            value: Typed("hunter2".into()),
+        };
+        assert!(!format!("{event:?}").contains("hunter2"));
+        assert!(!event.diagnostic_label().contains("hunter2"));
+    }
 
     #[test]
     fn diagnostic_labels_omit_user_payloads() {

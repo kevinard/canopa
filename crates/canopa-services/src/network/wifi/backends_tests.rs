@@ -331,3 +331,48 @@ async fn networkmanager_radio_disconnect_and_forget() {
         .unwrap();
     assert!(fake.deleted.load(Ordering::SeqCst));
 }
+
+#[tokio::test]
+async fn networkmanager_refusing_a_scan_returns_the_current_networks() {
+    use crate::testing::network::FakeNetworkManager;
+    let bus = TestBus::new();
+    let nm = FakeNetworkManager::serve_demo(&bus).await;
+    let backend = NetworkManagerBackend::from_connection(bus.connect().await)
+        .await
+        .unwrap();
+    nm.state.lock().unwrap().refuse_scans = true;
+    let snapshot = backend.scan().await.unwrap();
+    let home = &snapshot.networks[0];
+    assert_eq!(
+        (home.label.as_str(), home.active, home.known),
+        ("Home", true, true)
+    );
+    let known: Vec<_> = snapshot
+        .networks
+        .iter()
+        .filter(|network| network.known)
+        .map(|network| network.label.as_str())
+        .collect();
+    assert_eq!(known, ["Home", "Atelier"]);
+    assert_eq!(nm.state.lock().unwrap().last_scan, 0);
+    nm.state.lock().unwrap().refuse_scans = false;
+    backend.scan().await.unwrap();
+    assert_eq!(nm.state.lock().unwrap().last_scan, 1);
+}
+
+#[tokio::test]
+async fn iwd_scans_while_another_runs_wait_for_its_results() {
+    use crate::testing::iwd::FakeIwd;
+    let bus = TestBus::new();
+    let iwd = FakeIwd::serve_demo(&bus).await;
+    let backend = IwdBackend::from_connection(bus.connect().await)
+        .await
+        .unwrap();
+    let (first, second) = tokio::join!(backend.scan(), backend.scan());
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_eq!(iwd.calls(), ["Scan"], "the second scan joined the first");
+    assert!(!second.scanning);
+    let home = &first.networks[0];
+    assert_eq!((home.label.as_str(), home.active), ("Home", true));
+    assert!(first.networks[1..].iter().all(|network| !network.active));
+}

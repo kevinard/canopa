@@ -50,7 +50,7 @@ impl Session {
                 (form.into(), None)
             }
             v5::Content::Rich(content) => {
-                let snapshot = self.rich.prepare(content).await?;
+                let snapshot = CanopaSession::prepare_snapshot(content).await?;
                 let generation = snapshot.generation();
                 (
                     ExternalPanelDocument::Canopa(Box::new(snapshot)),
@@ -61,6 +61,9 @@ impl Session {
         let mut state = self.state.lock().unwrap();
         let revision = response.revision;
         state.contract.observe(response)?;
+        if let Some(snapshot) = document.canopa() {
+            self.rich.observe(snapshot);
+        }
         state.revision = revision;
         state.rich_generation = generation;
         Ok(document)
@@ -151,6 +154,33 @@ impl Session {
         self.write_with_activation(writer, event, None).await
     }
 
+    /// A submission was built from the displayed field by this session's
+    /// host. It may cross a revision when that same input still accepts it.
+    /// Report a refusal to the host so it can keep the draft and show feedback.
+    pub(super) async fn submit(
+        &self,
+        writer: &mut (impl AsyncWrite + Unpin),
+        action_id: &str,
+    ) -> Result<bool, ProtocolError> {
+        let message = {
+            let state = self.state.lock().unwrap();
+            let Some(interaction) = state
+                .rich_generation
+                .and_then(|_| self.rich.current_input_submission(action_id))
+            else {
+                return Ok(false);
+            };
+            let message =
+                v5::HostMessage::event(state.revision, v5::Interaction::Rich(interaction));
+            if !state.contract.accepts(&message) {
+                return Ok(false);
+            }
+            message
+        };
+        Self::write_message(writer, &message).await?;
+        Ok(true)
+    }
+
     pub(super) async fn write_with_activation(
         &self,
         writer: &mut (impl AsyncWrite + Unpin),
@@ -167,6 +197,13 @@ impl Session {
         if !self.state.lock().unwrap().contract.accepts(&message) {
             return Ok(());
         }
+        Self::write_message(writer, &message).await
+    }
+
+    async fn write_message(
+        writer: &mut (impl AsyncWrite + Unpin),
+        message: &v5::HostMessage,
+    ) -> Result<(), ProtocolError> {
         writer
             .write_all(&message.encode()?)
             .await
@@ -262,6 +299,7 @@ mod tests {
             secondary: false,
             primary: false,
             symbol: None,
+            dismiss: false,
             key: "opaque".into(),
             label: "Open".into(),
             value: Some("daemon/revision".into()),

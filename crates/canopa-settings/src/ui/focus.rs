@@ -56,6 +56,11 @@ pub fn control<'a>(
 #[derive(Default)]
 struct State {
     focused: bool,
+    /// The focus came from the keyboard (or the page), not a pointer
+    /// click: only then is the ring drawn.
+    visible: bool,
+    /// A group's last input was a key, not the pointer.
+    keyboard: bool,
     id: Option<Id>,
     context: String,
     clear_focus: bool,
@@ -66,6 +71,7 @@ impl operation::Focusable for State {
     }
     fn focus(&mut self) {
         self.focused = true;
+        self.visible = true;
     }
     fn unfocus(&mut self) {
         self.focused = false;
@@ -135,6 +141,8 @@ impl Widget<Message, Theme, Renderer> for Frame<'_> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             focused: false,
+            visible: false,
+            keyboard: false,
             id: self.id.clone(),
             context: self.context.clone(),
             clear_focus: false,
@@ -210,8 +218,21 @@ impl Widget<Message, Theme, Renderer> for Frame<'_> {
                 shell.capture_event();
                 return;
             }
+            // Whether the person is working from the keyboard: then a context
+            // change places the focus even when the focused control is gone
+            // (its subpage closed), so it is never lost.
+            match event {
+                Event::Keyboard(keyboard::Event::KeyPressed { .. }) => {
+                    tree.state.downcast_mut::<State>().keyboard = true;
+                }
+                Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Touch(_) => {
+                    tree.state.downcast_mut::<State>().keyboard = false;
+                }
+                _ => {}
+            }
             if tree.state.downcast_ref::<State>().clear_focus {
                 tree.state.downcast_mut::<State>().clear_focus = false;
+                let keyboard = tree.state.downcast_ref::<State>().keyboard;
                 let mut scan = Scan::default();
                 self.content.as_widget_mut().operate(
                     &mut tree.children[0],
@@ -219,7 +240,7 @@ impl Widget<Message, Theme, Renderer> for Frame<'_> {
                     renderer,
                     &mut scan,
                 );
-                if scan.focused.is_some()
+                if (scan.focused.is_some() || keyboard)
                     && let Some(target) = &self.default_focus
                 {
                     self.content.as_widget_mut().operate(
@@ -397,6 +418,7 @@ impl Widget<Message, Theme, Renderer> for Frame<'_> {
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
             ) {
                 state.focused = cursor.is_over(layout.bounds());
+                state.visible = false;
             }
             if state.focused
                 && let Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) = event
@@ -457,7 +479,8 @@ impl Widget<Message, Theme, Renderer> for Frame<'_> {
             cursor,
             viewport,
         );
-        if self.enabled() && tree.state.downcast_ref::<State>().focused {
+        let state = tree.state.downcast_ref::<State>();
+        if self.enabled() && state.focused && state.visible {
             use iced::advanced::Renderer as _;
             renderer.fill_quad(
                 renderer::Quad {

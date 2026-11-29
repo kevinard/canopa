@@ -795,6 +795,7 @@ pub(super) fn glyph<'a>(name: &str, size: f32, tint: Tint) -> Element<'a, Messag
                 Tint::Warning => colors(theme).warning,
                 Tint::Muted => colors(theme).muted,
                 Tint::Accent => on_selection(theme),
+                Tint::Plain => colors(theme).text,
             }),
         })
         .into()
@@ -803,7 +804,29 @@ pub(super) fn glyph<'a>(name: &str, size: f32, tint: Tint) -> Element<'a, Messag
 pub(super) enum Tint {
     Warning,
     Muted,
+    /// The accent where it reads on the selection wash (glyphs), or on a
+    /// card ([`svg_glyph`]).
     Accent,
+    /// The text colour.
+    Plain,
+}
+
+/// A glyph from another SVG source, such as the shared network glyphs,
+/// drawn like [`glyph`]; the accent tint is the plain accent, for glyphs on
+/// a card.
+pub(super) fn svg_glyph<'a>(source: String, size: f32, tint: Tint) -> Element<'a, Message> {
+    svg(svg::Handle::from_memory(source.into_bytes()))
+        .width(size)
+        .height(size)
+        .style(move |theme: &Theme, _| svg::Style {
+            color: Some(match tint {
+                Tint::Warning => colors(theme).warning,
+                Tint::Muted => colors(theme).muted,
+                Tint::Accent => colors(theme).accent,
+                Tint::Plain => colors(theme).text,
+            }),
+        })
+        .into()
 }
 
 /// Outline glyphs on a 24-unit grid, one stroke weight throughout.
@@ -862,6 +885,8 @@ fn glyph_source(name: &str) -> String {
         }
         "chevron-down" => r#"<path d="M6 9.5l6 6 6-6"/>"#,
         "chevron-right" => r#"<path d="M9.5 6l6 6-6 6"/>"#,
+        "chevron-left" => r#"<path d="M14.5 6l-6 6 6 6"/>"#,
+        "plus" => r#"<path d="M12 5v14M5 12h14"/>"#,
         "chevron-up" => r#"<path d="M6 14.5l6-6 6 6"/>"#,
         "pencil" => r#"<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>"#,
         "close" => r#"<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>"#,

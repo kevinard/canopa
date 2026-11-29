@@ -13,6 +13,8 @@ pub mod external_panel {
     pub mod protocol;
 }
 
+pub mod app_launch;
+
 pub mod wifi_provider;
 
 pub mod audio_provider;

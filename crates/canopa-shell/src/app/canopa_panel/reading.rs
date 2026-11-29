@@ -6,22 +6,31 @@ use iced::advanced::{
 };
 use iced::{Event, Rectangle, Renderer, Size, Theme, mouse};
 
+/// What to keep in view: a widget, under an identity that says when it
+/// changed (and so when to scroll again), and the rows whose tops the list
+/// may stop at, so no row is left half cut at the top.
+pub(super) struct Reveal {
+    pub identity: String,
+    pub target: iced::widget::Id,
+    pub rows: Vec<iced::widget::Id>,
+}
+
 pub(super) fn wrap<'a>(
     content: Element<'a, Message>,
     id: iced::widget::Id,
-    focused_slider: Option<(String, iced::widget::Id)>,
+    reveal: Option<Reveal>,
 ) -> Element<'a, Message> {
     Element::new(ReadingPanel {
         content,
         id,
-        focused_slider,
+        reveal,
     })
 }
 
 struct ReadingPanel<'a> {
     content: Element<'a, Message>,
     id: iced::widget::Id,
-    focused_slider: Option<(String, iced::widget::Id)>,
+    reveal: Option<Reveal>,
 }
 
 #[derive(Default)]
@@ -79,18 +88,20 @@ impl Widget<Message, Theme, Renderer> for ReadingPanel<'_> {
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        let focused_identity = self.focused_slider.as_ref().map(|(identity, _)| identity);
+        let focused_identity = self.reveal.as_ref().map(|reveal| &reveal.identity);
         if matches!(
             event,
             Event::Window(iced::window::Event::RedrawRequested(_))
         ) && tree.state.downcast_ref::<FocusedSlider>().0.as_ref() != focused_identity
         {
             tree.state.downcast_mut::<FocusedSlider>().0 = focused_identity.cloned();
-            if let Some((_, target)) = &self.focused_slider {
+            if let Some(reveal) = &self.reveal {
                 let mut find = SliderPosition {
-                    target: target.clone(),
+                    target: reveal.target.clone(),
+                    rows: &reveal.rows,
                     scroll: self.id.clone(),
                     bounds: None,
+                    row_tops: Vec::new(),
                     viewport: None,
                 };
                 self.content.as_widget_mut().operate(
@@ -101,13 +112,31 @@ impl Widget<Message, Theme, Renderer> for ReadingPanel<'_> {
                 );
                 if let (Some(target), Some((viewport, translation))) = (find.bounds, find.viewport)
                 {
-                    let target = target - translation;
-                    let delta = if target.y < viewport.y {
-                        target.y - viewport.y
+                    // In the list's own coordinates: what is shown starts at
+                    // `shown` and is `viewport.height` tall.
+                    let shown = translation.y;
+                    let top = target.y - viewport.y;
+                    let bottom = top + target.height;
+                    let tops: Vec<f32> = find.row_tops.iter().map(|row| row - viewport.y).collect();
+                    let goal = if top < shown {
+                        // Up: the top of the row holding the target.
+                        tops.iter()
+                            .copied()
+                            .filter(|row| *row <= top)
+                            .reduce(f32::max)
+                            .unwrap_or(top)
+                    } else if bottom > shown + viewport.height {
+                        // Down: the first row boundary that shows the whole target.
+                        let needed = bottom - viewport.height;
+                        tops.iter()
+                            .copied()
+                            .filter(|row| *row >= needed && *row <= top)
+                            .fold(top, f32::min)
                     } else {
-                        (target.y + target.height - viewport.y - viewport.height).max(0.0)
+                        shown
                     };
-                    if delta != 0.0 {
+                    let delta = goal - shown;
+                    if delta.abs() > 0.5 {
                         use iced::advanced::widget::operation::scrollable::{
                             AbsoluteOffset, scroll_by,
                         };
@@ -200,19 +229,28 @@ impl Widget<Message, Theme, Renderer> for ReadingPanel<'_> {
     }
 }
 
-struct SliderPosition {
+/// Finds the target, the list rows and the scrolled list.
+struct SliderPosition<'r> {
     target: iced::widget::Id,
+    rows: &'r [iced::widget::Id],
     scroll: iced::widget::Id,
     bounds: Option<Rectangle>,
+    row_tops: Vec<f32>,
     viewport: Option<(Rectangle, iced::Vector)>,
 }
-impl Operation for SliderPosition {
+impl Operation for SliderPosition<'_> {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
         operate(self);
     }
     fn container(&mut self, id: Option<&iced::widget::Id>, bounds: Rectangle) {
-        if id == Some(&self.target) {
+        let Some(id) = id else {
+            return;
+        };
+        if *id == self.target {
             self.bounds = Some(bounds);
+        }
+        if self.rows.contains(id) {
+            self.row_tops.push(bounds.y);
         }
     }
     fn scrollable(

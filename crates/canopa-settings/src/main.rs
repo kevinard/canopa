@@ -20,9 +20,20 @@ struct Cli {
     /// The same as PAGE.
     #[arg(long, value_name = "PAGE", value_parser = page_parser(), conflicts_with = "target")]
     page: Option<Page>,
-    /// Open Displays with a saved layout selected for review.
-    #[arg(long, value_name = "NAME")]
+    /// Open Displays with a saved layout selected for review. It opens
+    /// Displays, so it cannot be combined with the Network options.
+    #[arg(long, value_name = "NAME", conflicts_with_all = ["network", "security", "view"])]
     display_profile: Option<String>,
+    /// Open Network at this Wi-Fi network.
+    #[arg(long, value_name = "SSID")]
+    network: Option<String>,
+    /// The security of --network, to tell apart networks sharing a name.
+    #[arg(long, value_name = "SECURITY", requires = "network", value_parser = ["open", "personal", "enterprise"])]
+    security: Option<String>,
+    /// How to show --network: its details or its join form in the list; or
+    /// `hidden`, the form that joins a hidden network (no --network needed).
+    #[arg(long, value_name = "VIEW", value_parser = ["details", "join", "hidden"])]
+    view: Option<String>,
     #[command(subcommand)]
     command: Option<Operation>,
 }
@@ -109,6 +120,22 @@ fn run() -> Result<()> {
         cli.display_profile.is_none() || page.is_none_or(|page| page == Page::Displays),
         "--display-profile opens the Displays page"
     );
+    let hidden = cli.view.as_deref() == Some("hidden");
+    anyhow::ensure!(
+        (cli.network.is_none() && !hidden) || page.is_none_or(|page| page == Page::Network),
+        "--network and --view hidden open the Network page"
+    );
+    // An empty name is no name, as over D-Bus; it still asks for Network.
+    let network_page = cli.network.is_some() || hidden;
+    cli.network = cli.network.take().filter(|network| !network.is_empty());
+    // The same rule as D-Bus `OpenPage`.
+    canopa_settings::instance::check_network_view(
+        cli.network.is_some(),
+        cli.view
+            .as_deref()
+            .map(canopa_settings::network::model::View::parse),
+    )
+    .map_err(anyhow::Error::msg)?;
     match cli.command {
         Some(Operation::InitSession {
             directory,
@@ -187,12 +214,28 @@ fn run() -> Result<()> {
         None => {
             #[cfg(feature = "desktop")]
             {
-                use canopa_settings::instance::{Claim, Request, claim};
-                let request = Request {
-                    // A display profile is reviewed on Displays.
-                    page: page.or(cli.display_profile.as_ref().map(|_| Page::Displays)),
-                    display_profile: cli.display_profile,
+                use canopa_settings::{
+                    instance::{Claim, Request, claim},
+                    network::model::{self, NetworkLink, View},
                 };
+                // What the running window would refuse is dropped here, so a
+                // forward never fails into a second window.
+                let request = Request {
+                    // A display profile is reviewed on Displays, a network on Network.
+                    page: page
+                        .or(cli.display_profile.as_ref().map(|_| Page::Displays))
+                        .or(network_page.then_some(Page::Network)),
+                    display_profile: cli.display_profile,
+                    network: cli
+                        .network
+                        .or(hidden.then(String::new))
+                        .map(|ssid| NetworkLink {
+                            ssid,
+                            security: cli.security.as_deref().and_then(model::parse_security),
+                            view: View::parse(cli.view.as_deref().unwrap_or("")),
+                        }),
+                }
+                .sanitized();
                 // One window per session: a running one shows the page instead.
                 let instance = match claim(&request) {
                     Ok(Claim::Forwarded) => return Ok(()),
@@ -230,6 +273,24 @@ mod tests {
         assert!(parse(&["--page", "unknown"]).is_err());
         assert!(parse(&["unknown"]).is_err());
         assert!(parse(&["power", "--page", "input"]).is_err());
+        let network = parse(&["--page", "network", "--network", "Home", "--view", "join"]).unwrap();
+        assert_eq!(network.network.as_deref(), Some("Home"));
+        assert_eq!(network.view.as_deref(), Some("join"));
+        assert!(parse(&["--view", "hidden"]).is_ok());
+        use canopa_settings::{instance::check_network_view, network::model::View};
+        assert!(check_network_view(false, Some(View::Hidden)).is_ok());
+        assert!(check_network_view(true, Some(View::Hidden)).is_err());
+        assert!(check_network_view(false, Some(View::Join)).is_err());
+        assert!(check_network_view(true, Some(View::Details)).is_ok());
+        // One page per launch: a display profile opens Displays, a network
+        // Network, never both (the running window would refuse it).
+        assert!(parse(&["--display-profile", "Desk", "--network", "Home"]).is_err());
+        assert!(parse(&["--display-profile", "Desk", "--view", "hidden"]).is_err());
+        assert!(parse(&["--network", "Home", "--view", "sideways"]).is_err());
+        let secured =
+            parse(&["--network=eduroam", "--security=enterprise", "--view=join"]).unwrap();
+        assert_eq!(secured.security.as_deref(), Some("enterprise"));
+        assert!(parse(&["--security", "open"]).is_err());
         assert!(parse(&["--page", "power", "outputs"]).is_err());
         // Operations remain subcommands, not page ids.
         assert!(matches!(

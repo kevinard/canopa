@@ -7,7 +7,8 @@
 //!
 //! | Module | Service | Snapshot | Changes | Commands |
 //! | --- | --- | --- | --- | --- |
-//! | [`network`] | NetworkManager, systemd-networkd, iwd | [`network::NetworkStatus`] (with kind and VPNs), [`network::wifi::WifiSnapshot`], [`network::manager::Overview`], [`network::iwd::Overview`], [`network::networkd::Link`] | [`network::status::watch`], `RuntimeBackend::changes`, [`network::manager::watch`], [`network::iwd::watch`], [`network::networkd::watch`] | Wi-Fi scan, connect, radio, disconnect, forget; iwd saved networks and auto-connect; profiles (Wi-Fi with WPA-Enterprise, wired IP and DNS, VPN, WireGuard, hotspot, metered, proxy); [`network::secret_agent`] |
+//! | [`network`] | NetworkManager, systemd-networkd, iwd | [`network::NetworkStatus`] (with kind, VPNs, wired link and [`network::WifiStatus`] on both stacks), [`network::wifi::WifiSnapshot`], [`network::manager::Overview`] (with link details), [`network::iwd::Overview`] (with diagnostics), [`network::networkd::Link`] | [`network::status::watch`], `RuntimeBackend::changes`, [`network::manager::watch`], [`network::iwd::watch`], [`network::networkd::watch`] | Wi-Fi scan, connect, radio ([`network::set_wifi_enabled`]), disconnect, forget; iwd saved networks and auto-connect; profiles (Wi-Fi with WPA-Enterprise, wired IP and DNS, VPN, WireGuard, hotspot, metered, proxy); saved Wi-Fi passwords and [`network::wifi_qr_payload`]; [`network::secret_agent`] |
+//! | [`rfkill`] | the kernel's `/dev/rfkill` (`CANOPA_RFKILL_DEVICE` for fakes) | [`rfkill::Airplane`] | [`rfkill::watch`] | [`rfkill::set`] (airplane mode) |
 //! | [`bluetooth`] | BlueZ | [`bluetooth::Snapshot`] (with device kind, battery and trust) | [`bluetooth::watch`] | power, visibility, discovery, connect, disconnect, trust, block, forget, [`bluetooth::pair`] |
 //! | `audio` (feature `audio`) | PulseAudio protocol (PipeWire) | `audio::AudioSnapshot` (with streams and cards from `audio::mixer`), `audio::Defaults` | `audio::monitor`, `audio::mixer`, `audio::watch_defaults`, `audio::level_meter` | volume, mute, balance, default device, stream volume and mute, card profiles, `audio::change_default` |
 //! | [`upower`] | UPower | [`upower::DisplayDevice`], [`upower::PowerSupply`] (batteries, health, lid) | [`upower::watch`], [`upower::watch_power_supply`] | – |
@@ -51,6 +52,7 @@ pub mod network;
 pub mod permission_store;
 pub mod power_profiles;
 pub mod power_switches;
+pub mod rfkill;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
 pub mod timedate;

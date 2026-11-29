@@ -119,6 +119,11 @@ pub(super) fn validate(content: &Content) -> Result<(), ProtocolError> {
                             action.request_activation_token,
                         )?;
                     }
+                    if let Some(input) = &item.input {
+                        // The longest submission, every byte a control escape.
+                        let longest = "\u{1}".repeat(usize::from(input.max_bytes));
+                        rich(target.clone(), &input.key, Some(&longest), false)?;
+                    }
                     if let Some(slider) = &item.slider {
                         rich(target, &slider.key, Some(&slider.max.to_string()), false)?;
                     }

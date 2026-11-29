@@ -33,7 +33,6 @@ desktop = [
     "dep:kdl",
     "dep:miette",
     "dep:chrono",
-    "dep:niri-ipc",
     "dep:unicode-segmentation",
     "dep:sha2",
     "dep:tempfile",
@@ -77,7 +76,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["full"] }
 anyhow.workspace = true
 chrono = { workspace = true, optional = true }
-niri-ipc = { workspace = true, optional = true }
+# The Wi-Fi provider hands the programs it opens to Niri.
+niri-ipc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

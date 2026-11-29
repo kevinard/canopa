@@ -9,6 +9,7 @@ pub mod direction;
 pub mod glass;
 #[cfg(feature = "icons")]
 pub mod icons;
+pub mod network_glyphs;
 pub mod panel;
 mod scroll_speed;
 pub use canopa_theme::metrics;

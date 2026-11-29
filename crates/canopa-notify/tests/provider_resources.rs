@@ -909,6 +909,7 @@ fn v5_provider_rejects_retired_actions_and_exits_on_close_or_stdin_eof() {
             secondary: false,
             primary: false,
             symbol: None,
+            dismiss: false,
             key: "opaque-action".into(),
             label: "Invoke".into(),
             value: Some("same-domain-value".into()),

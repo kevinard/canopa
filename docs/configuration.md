@@ -326,9 +326,9 @@ modules {
 }
 ```
 
-Types: `battery`, `button`, `clock`, `focused-window`, `idle-inhibitor`, `media`,
-`minimap`, `network`, `notifications`, `script`, `taskbar`, `tray`, `volume`,
-`workspaces`.
+Types: `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
+`idle-inhibitor`, `media`, `minimap`, `network`, `notifications`, `script`,
+`taskbar`, `tray`, `volume`, `workspaces`.
 
 Keys every module accepts:
 
@@ -371,6 +371,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 
 | Type | Own keys | Placeholders | States |
 | --- | --- | --- | --- |
+| `airplane-mode` | none (a Quick settings tile; hidden without radios) | | |
 | `battery` | `critical-threshold` 0–100 (15); `states { state "NAME" threshold=N }`; `icons { icon "…" state="…"` or `at=N }` | `{percent}`, `{state}` | `charging`, `critical` (15), `low` (30), `normal` (100) |
 | `button` | `label` / `label-id`; `icon` (text, or a `canopa:` embedded icon) | `{label}` | |
 | `clock` | `time-format`, `date-format` (see [clock formats](#clock-formats)) | `{time}`, `{date}` | |

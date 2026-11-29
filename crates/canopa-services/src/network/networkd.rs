@@ -28,6 +28,8 @@ pub struct Link {
     pub kind: String,
     /// `routable`, `degraded`, `carrier`, `no-carrier`, `off`, …
     pub operational: String,
+    /// `online`, `partial`, `offline`, …; empty when networkd leaves it out.
+    pub online: String,
     /// With their prefix, such as `192.168.1.24/24`.
     pub addresses: Vec<String>,
     /// Gateways of default routes.
@@ -38,7 +40,18 @@ pub struct Link {
     pub network_file: Option<String>,
 }
 
+/// Whether a link carries traffic: networkd calls it online and it has an
+/// address (`routable` or `degraded`). The status and Settings both use it.
+pub fn usable(operational: &str, online: &str) -> bool {
+    online == "online" && matches!(operational, "routable" | "degraded")
+}
+
 impl Link {
+    /// The link carries traffic ([`usable`]).
+    pub fn usable(&self) -> bool {
+        usable(&self.operational, &self.online)
+    }
+
     /// A cable is plugged in, or the link is otherwise up.
     pub fn has_carrier(&self) -> bool {
         !matches!(
@@ -48,11 +61,22 @@ impl Link {
     }
 }
 
+// networkd writes `null` for some fields it has no value for (loopback's
+// `OnlineState`), so defaulted fields read `null` as their default too.
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Description {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     interfaces: Vec<Interface>,
+}
+
+/// A field's value, or its default when networkd leaves it out or writes `null`.
+fn nullable<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
 #[derive(Deserialize)]
@@ -60,16 +84,18 @@ struct Description {
 struct Interface {
     index: i32,
     name: String,
-    #[serde(rename = "Type", default)]
+    #[serde(rename = "Type", default, deserialize_with = "nullable")]
     kind: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     operational_state: String,
+    #[serde(default, deserialize_with = "nullable")]
+    online_state: String,
     network_file: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     addresses: Vec<Address>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     routes: Vec<Route>,
-    #[serde(rename = "DNS", default)]
+    #[serde(rename = "DNS", default, deserialize_with = "nullable")]
     dns: Vec<Address>,
 }
 
@@ -85,7 +111,7 @@ struct Address {
 #[serde(rename_all = "PascalCase")]
 struct Route {
     family: i32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     destination_prefix_length: u8,
     gateway: Option<Vec<u8>>,
 }
@@ -128,6 +154,7 @@ pub fn parse(json: &str) -> Result<Vec<Link>, Error> {
                 name: interface.name,
                 kind: interface.kind,
                 operational: interface.operational_state,
+                online: interface.online_state,
                 addresses: interface
                     .addresses
                     .iter()
@@ -196,5 +223,37 @@ mod tests {
         assert!(!links[1].has_carrier());
         assert_eq!(links[1].network_file, None);
         assert!(parse("not json").is_err());
+    }
+
+    #[test]
+    fn a_link_is_usable_when_online_with_an_address() {
+        assert!(usable("routable", "online"));
+        assert!(usable("degraded", "online"));
+        // A bond member, or a link networkd does not call online, is not.
+        assert!(!usable("enslaved", "online"));
+        assert!(!usable("routable", "offline"));
+        let links = parse(
+            r#"{"Interfaces":[{"Index":2,"Name":"enp5s0","Type":"ether",
+              "OperationalState":"routable","OnlineState":"online"}]}"#,
+        )
+        .unwrap();
+        assert!(links[0].usable());
+    }
+
+    #[test]
+    fn null_fields_read_as_their_default() {
+        // As networkd describes loopback on an iwd system.
+        let links = parse(
+            r#"{"Interfaces":[
+              {"Index":1,"Name":"lo","Type":"loopback","OperationalState":"carrier",
+               "OnlineState":null,"NetworkFile":null},
+              {"Index":3,"Name":"wlan0","Type":"wlan","OperationalState":"routable",
+               "OnlineState":null,"Addresses":null,"Routes":null,"DNS":null}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(links.len(), 1);
+        assert_eq!(links[0].online, "");
+        assert!(links[0].addresses.is_empty());
     }
 }

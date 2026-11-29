@@ -127,6 +127,7 @@ impl AudioPanel {
                         .into_iter()
                         .collect(),
                     actions,
+                    ..Default::default()
                 });
             }
             if items.is_empty() {
@@ -140,6 +141,7 @@ impl AudioPanel {
                     rich_body: None,
                     metadata: Vec::new(),
                     actions: Vec::new(),
+                    ..Default::default()
                 });
             }
             content.sections.push(PanelSection {

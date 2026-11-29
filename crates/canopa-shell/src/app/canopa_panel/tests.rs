@@ -663,6 +663,7 @@ async fn canopa_body_links_support_selection_clicks_and_replacement_guards() {
             secondary: false,
             primary: false,
             symbol: None,
+            dismiss: false,
             key: "opaque-link".into(),
             label: "Read the page".into(),
             value: Some("old-revision".into()),
@@ -869,5 +870,177 @@ async fn focused_slider_is_revealed_in_a_short_panel() {
         scroll.0.last().unwrap().1.y,
         0.0,
         "replacement must not scroll back to preserved focus"
+    );
+}
+
+/// A Wi-Fi panel: the network in use with "⋯", and one to join.
+async fn list_snapshot() -> CanopaSnapshot {
+    use canopa_panel_protocol::{PanelContent, PanelItem, PanelSection};
+    let mut content = PanelContent::new("Wi-Fi");
+    let row = |id: &str, current: bool, action: PanelAction| PanelItem {
+        id: id.into(),
+        title: id.into(),
+        symbol: Some("network-wireless-signal-good-symbolic".into()),
+        badge: Some("network-wireless-encrypted-symbolic".into()),
+        current,
+        actions: vec![action],
+        ..Default::default()
+    };
+    content.sections.push(PanelSection {
+        id: "nearby".into(),
+        title: String::new(),
+        icon: None,
+        items: vec![
+            row(
+                "Home",
+                true,
+                PanelAction::new("more", "More")
+                    .primary()
+                    .symbol("view-more-symbolic"),
+            ),
+            row(
+                "Cafe",
+                false,
+                PanelAction::new("connect", "Connect").primary(),
+            ),
+        ],
+        controls: Vec::new(),
+    });
+    CanopaSession::default().prepare(content).await.unwrap()
+}
+
+#[tokio::test]
+async fn clicking_a_list_row_invokes_its_primary_action() {
+    let renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia"))
+        .await
+        .expect("software renderer");
+    let snapshot = list_snapshot().await;
+    let viewport = Rectangle::with_size(Size::new(360.0, 240.0));
+    let mut tree = Tree::empty();
+    let mut view = render(
+        &snapshot,
+        "notifications",
+        false,
+        crate::theme::ui(canopa_theme::UiKind::Panel),
+    );
+    tree.diff(view.as_widget());
+    let node = view.as_widget_mut().layout(
+        &mut tree,
+        &renderer,
+        &layout::Limits::new(Size::ZERO, viewport.size()),
+    );
+    let mut labels = TextBounds::default();
+    view.as_widget_mut()
+        .operate(&mut tree, Layout::new(&node), &renderer, &mut labels);
+    let cafe = labels
+        .0
+        .iter()
+        .find(|(label, _)| label == "Cafe")
+        .expect("the row's title")
+        .1;
+    // Rows are compact: one line of text in a row about 36 px high.
+    let home = labels
+        .0
+        .iter()
+        .find(|(label, _)| label == "Home")
+        .unwrap()
+        .1;
+    assert!(
+        (cafe.y - home.y) < 40.0,
+        "rows are {} px apart",
+        cafe.y - home.y
+    );
+    // Click the row beside its title, not the title itself.
+    let point = iced::Point::new(cafe.x + cafe.width + 40.0, cafe.center_y());
+    drop(view);
+    for event in [
+        iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+        iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+    ] {
+        let messages = pointer_event(&snapshot, &renderer, &mut tree, viewport, point, event);
+        if let [Message::ExternalPanel(ExternalPanelEvent::ButtonActivated { element_id, .. })] =
+            messages.as_slice()
+        {
+            let item = &snapshot.content.sections[0].items[1];
+            assert_eq!(
+                *element_id,
+                snapshot.action_id(
+                    InteractionTarget::Item {
+                        id: item.id.clone()
+                    },
+                    &item.actions[0]
+                )
+            );
+            return;
+        }
+    }
+    panic!("the row did not activate");
+}
+
+#[tokio::test]
+async fn the_row_in_use_is_pinned_above_the_list() {
+    use canopa_panel_protocol::{PanelContent, PanelItem, PanelSection};
+    let row = |id: &str, current: bool| PanelItem {
+        id: id.into(),
+        title: id.into(),
+        symbol: Some("network-wireless-signal-good-symbolic".into()),
+        current,
+        ..Default::default()
+    };
+    let section = |id: &str, items| PanelSection {
+        id: id.into(),
+        title: String::new(),
+        icon: None,
+        items,
+        controls: Vec::new(),
+    };
+    let mut content = PanelContent::new("Wi-Fi");
+    content.sections = vec![
+        section("current", vec![row("Home", true)]),
+        section("nearby", vec![row("Cafe", false)]),
+    ];
+    let snapshot = CanopaSession::default()
+        .prepare(content.clone())
+        .await
+        .unwrap();
+    assert_eq!(pinned_sections(&snapshot), 1);
+    // A list without a row in use pins nothing.
+    content.sections.remove(0);
+    let snapshot = CanopaSession::default().prepare(content).await.unwrap();
+    assert_eq!(pinned_sections(&snapshot), 0);
+}
+
+#[test]
+fn a_long_network_name_ends_in_an_ellipsis_before_the_trailing_columns() {
+    let font = crate::theme::font();
+    let size = crate::theme::body_size();
+    let width = |text: &str| crate::theme::text_width_in_font(text, size, font);
+    let ssid = "Freebox-Residence-Les-Tilleuls-5"; // 32 bytes, the longest SSID
+    assert_eq!(ssid.len(), 32);
+    let room = width("Freebox-Residence");
+
+    // The name alone does not fit: it is cut, and the status goes first.
+    let (title, status) = list_row::fit_line(ssid, Some(" · Saved"), room, font, size);
+    assert!(title.ends_with('…') && width(&title) <= room, "{title}");
+    assert_eq!(status, None);
+
+    // The name fits: the status shortens to the room left, or goes.
+    let (title, status) = list_row::fit_line(
+        "Home",
+        Some(" · Connecting…"),
+        width("Home · Conn"),
+        font,
+        size,
+    );
+    assert_eq!(title, "Home");
+    assert!(status.is_some_and(|status| status.ends_with('…')));
+    let (_, status) = list_row::fit_line("Home", Some(" · Saved"), width("Home ·"), font, size);
+    assert_eq!(status, None, "a lone separator says nothing");
+
+    // Room for both: nothing changes.
+    let (title, status) = list_row::fit_line("Home", Some(" · Saved"), 400.0, font, size);
+    assert_eq!(
+        (title.as_str(), status.as_deref()),
+        ("Home", Some(" · Saved"))
     );
 }

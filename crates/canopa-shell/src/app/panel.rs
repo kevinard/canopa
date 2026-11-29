@@ -5,7 +5,9 @@ use iced_layershell::reexport::{
 use std::time::Duration;
 
 use super::app_effects::AppEffect;
-use super::external_panel_session::{ExternalPanelPanelIdentity, ExternalPanelSessionEffect};
+use super::external_panel_session::{
+    ExternalPanelPanelIdentity, ExternalPanelSessionEffect, Outgoing,
+};
 #[cfg(test)]
 pub(super) use super::panel_sizing::MENU_ROW_EXTENT;
 use super::panel_sizing::{PanelPhysicalPlan, PanelSizingInput, PlannedDimension};
@@ -266,6 +268,20 @@ impl App {
                 }
                 Task::none()
             }
+            super::messages::ExternalPanelEvent::RichSubmissionFinished {
+                session_id,
+                provider_name,
+                sent,
+            } => {
+                let active_panel = self.active_external_panel_identity();
+                let effects = self.external_panel_session.rich_submission_finished(
+                    &session_id,
+                    &provider_name,
+                    sent,
+                    active_panel.as_ref(),
+                );
+                self.apply_external_panel_session_effects(effects)
+            }
             super::messages::ExternalPanelEvent::ProviderSessionFailed {
                 session_id,
                 provider_name,
@@ -461,6 +477,32 @@ impl App {
                 );
                 self.apply_external_panel_session_effects(effects)
             }
+            super::messages::ExternalPanelEvent::RichInputChanged {
+                provider_name,
+                element_id,
+                value,
+            } => {
+                let active_panel = self.active_external_panel_identity();
+                let effects = self.external_panel_session.rich_input_changed(
+                    &provider_name,
+                    &element_id,
+                    value.0,
+                    active_panel.as_ref(),
+                );
+                self.apply_external_panel_session_effects(effects)
+            }
+            super::messages::ExternalPanelEvent::RichInputReveal {
+                provider_name,
+                element_id,
+            } => {
+                let active_panel = self.active_external_panel_identity();
+                let effects = self.external_panel_session.rich_input_reveal(
+                    &provider_name,
+                    &element_id,
+                    active_panel.as_ref(),
+                );
+                self.apply_external_panel_session_effects(effects)
+            }
             super::messages::ExternalPanelEvent::TextInputSubmitted {
                 provider_name,
                 element_id,
@@ -582,7 +624,37 @@ impl App {
                 provider_name,
                 handle,
                 event,
-            } => self.send_external_panel_event(session_id, provider_name, handle, event),
+                then_close,
+            } => {
+                match event {
+                    // The panel closes only once the provider has the event:
+                    // closing first would refuse it.
+                    Outgoing::Event(event) if then_close => self
+                        .send_external_panel_event(session_id, provider_name, handle, event)
+                        .chain(Task::done(Message::Panel(
+                            super::messages::PanelEvent::Close,
+                        ))),
+                    Outgoing::Event(event) => {
+                        self.send_external_panel_event(session_id, provider_name, handle, event)
+                    }
+                    Outgoing::RichSubmission(id) => {
+                        Task::perform(
+                            async move {
+                                match handle.submit_rich_input(&id).await {
+                            Ok(sent) => super::messages::ExternalPanelEvent::RichSubmissionFinished {
+                                session_id, provider_name, sent,
+                            },
+                            Err(error) => super::messages::ExternalPanelEvent::ProviderSessionFailed {
+                                session_id, provider_name, message: error.to_string(),
+                            },
+                        }
+                            },
+                            Message::ExternalPanel,
+                        )
+                    }
+                }
+            }
+            ExternalPanelSessionEffect::FocusWidget(id) => iced::widget::operation::focus(id),
         }
     }
 
@@ -1130,12 +1202,18 @@ impl App {
                 if self.foreground.panel_return_to_bar()
                     && let Some(tree) = self.foreground.active_panel_tree().cloned()
                 {
-                    return self.open_panel(
+                    // Focus returns to the row that opened the provider.
+                    let opener = self.foreground.focused_panel_module().cloned();
+                    let task = self.open_panel(
                         tree.origin_window,
                         tree.origin,
                         crate::surface::panel::PanelContent::BarPanel,
                         tree.anchor,
                     );
+                    if let Some(opener) = opener {
+                        self.foreground.focus_panel_module(opener);
+                    }
+                    return task;
                 }
                 let effects = self
                     .foreground
@@ -1274,11 +1352,13 @@ impl App {
                     .map(|(zone, id)| {
                         // Keyboard activation carries the bar's selection into
                         // the panel; a pointer click opens it without a ring.
-                        let focused = self.foreground.focused_panel_module().map_or(
-                            origin == &crate::surface::panel::PanelOrigin::Module(id.clone())
-                                && origin_surface.focused_module.as_ref() == Some(&id),
-                            |focused| focused == &id,
-                        );
+                        let focused = match self.foreground.focused_panel_module() {
+                            None => {
+                                origin == &crate::surface::panel::PanelOrigin::Module(id.clone())
+                                    && origin_surface.focused_module.as_ref() == Some(&id)
+                            }
+                            Some(_) => self.foreground.visibly_focused_panel_module() == Some(&id),
+                        };
                         crate::surface::panel::PanelModuleEntry { id, zone, focused }
                     })
                     .collect()
@@ -1411,6 +1491,14 @@ impl App {
     }
 
     pub(super) fn handle_panel_escape_pressed(&mut self) -> Task<Message> {
+        // Escape in an open row (a password) cancels it before the panel.
+        let active_panel = self.active_external_panel_identity();
+        if let Some(effects) = self
+            .external_panel_session
+            .canopa_cancel_input(active_panel.as_ref())
+        {
+            return self.apply_external_panel_session_effects(effects);
+        }
         if self.active_panel_is_external_provider() {
             self.close_external_panel_session_for_replacement();
         }
@@ -1546,7 +1634,7 @@ impl App {
         {
             return Task::none();
         }
-        self.foreground.focus_panel_module(target.clone());
+        self.foreground.select_panel_module(target.clone());
         let trigger = match event {
             crate::modules::InteractionEvent::Clicked => Some(crate::config::ActionTrigger::Click),
             crate::modules::InteractionEvent::RightClicked(_) => {
@@ -3101,6 +3189,11 @@ mod tests {
                 PanelContent::BarPanel
             );
             assert!(!app.foreground.panel_return_to_bar());
+            assert_eq!(
+                app.foreground.focused_panel_module(),
+                Some(&ModuleId::new(name)),
+                "Back returns focus to the row that opened {provider}"
+            );
             panel_window = app.foreground.active_panel_window().unwrap();
         }
         // Events from a replaced Panel and Modules outside this Panel are ignored.

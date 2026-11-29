@@ -623,6 +623,7 @@ fn panel_content_from_projection(projection: NotificationCenterProjection) -> Pa
                                         }),
                                 )
                                 .collect(),
+                            ..Default::default()
                         })
                         .collect(),
                     controls: if group.app_identity.is_empty() {
@@ -648,6 +649,7 @@ fn panel_content_from_projection(projection: NotificationCenterProjection) -> Pa
             PanelAction::new(PANEL_CLEAR_ALL_KEY, fl!("notify-center-clear-all")).destructive(),
         ],
         error: None,
+        ..Default::default()
     }
 }
 
@@ -753,6 +755,7 @@ fn panel_center_action(
         secondary: false,
         primary: false,
         symbol: None,
+        dismiss: false,
         key: panel_center_action_key(&action).to_string(),
         label,
         value: Some(

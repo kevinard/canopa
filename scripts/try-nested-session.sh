@@ -19,9 +19,13 @@ repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
 
 if [[ "${1:-}" != "--no-build" ]]; then
+    # The Shell starts its panel providers from beside its own executable, so
+    # they are built with it (a stale one would show an old panel).
     bash scripts/cargo.sh build --release \
         -p canopa-shell -p canopa-notify -p canopa-session -p canopa-settings \
-        --bin canopa-shell --bin canopa-notify --bin canopa-wallpaper --bin canopa-settings
+        --bin canopa-shell --bin canopa-wifi-provider --bin canopa-audio-provider \
+        --bin canopa-media-provider --bin canopa-notify --bin canopa-wallpaper \
+        --bin canopa-settings
 fi
 niri="${CANOPA_NESTED_NIRI:-target/niri-fork/release/niri}"
 if [[ ! -x "$niri" ]]; then

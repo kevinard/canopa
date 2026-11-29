@@ -157,37 +157,82 @@ understand is shown read-only.
 
 ## Network
 
-- **Wi-Fi**: the switch, nearby networks with security and signal, Connect and
-  Disconnect, **Join a hidden network…**. WPA-Enterprise supports PEAP, TTLS and TLS
-  with identity, anonymous identity, CA certificate (empty uses the system's),
-  server domain, and a password or certificate and key. **Remember the password**
-  lets NetworkManager store it; otherwise it is asked each time.
-- **Wired**: each Ethernet device's state, connection and address.
-- **VPN**: connect and disconnect; **Add a WireGuard tunnel…**; **Import a VPN file**
-  reads WireGuard `.conf` files directly and other types through the installed
-  NetworkManager plugin (`nmcli connection import`).
-- **Hotspot**: share the connection over Wi-Fi with a name and password.
-- **Connection settings**: per saved connection, automatic connection, metered,
-  IPv4 and IPv6 method, addresses, gateway, DNS, proxy (none, configuration URL, or
-  one `host:port`), and Forget.
+The page opens on a status line: the connection NetworkManager routes traffic
+through (on networkd, which names none, a wired link networkd calls online before
+Wi-Fi, and Wi-Fi only once its interface is online, by the same rule as the Shell's
+status), whether
+it reaches the internet ("Sign in
+required" behind a captive portal); addresses are in the cards and details. Below it:
+
+- **Airplane mode**, at the end of that line when the machine has radios of two
+  kinds or more (with only Wi-Fi, its own switch is enough): switches every radio
+  off or on through the kernel's rfkill device. A hardware switch that keeps a radio
+  off is noted.
+- **Wi-Fi**, with its switch beside the title: one row per network, connected first,
+  then saved, then by signal, eight at first and **Show N more** for the rest.
+  Networks that share a name but not their security are separate rows. A click
+  connects a saved or open network and opens the details of the network in use,
+  which shows "No internet" or "Sign in required" when its own link does not reach
+  the internet; saved networks also have a chevron to their details. A new personal network opens
+  a password field inside its row, with a button that shows what it holds (Enter or
+  **Join** joins once eight bytes are typed, Escape or **Cancel** cancels). A
+  password that is still not valid is refused there before anything is sent, and a
+  password the network refuses ("Wrong password", or "Couldn't connect" when iwd
+  cannot tell a refused password from another failure) shows under the field, which
+  keeps the focus and the typed text; typing again clears the message. While a join is
+  tried, its fields are read-only (dimmed), the other rows, chevrons and the Wi-Fi and Airplane mode switches wait (screen
+  readers hear "Connecting to …"), and
+  Join and Cancel wait for it to end; dismissing
+  the form afterwards returns the focus to the network's row. A new enterprise network opens its form in
+  the row: username and password (or certificate and key for TLS), with the method
+  (PEAP, TTLS or TLS), inner method, anonymous identity, CA certificate (empty uses
+  the system's) and server domain under **Advanced**; Join waits for a username. **Join other network…** joins a
+  hidden network, its name sent exactly as typed: on iwd a blank password joins it as an
+  open network, which the form says.
+  **Known networks** lists every saved network, in range or not, the way the list
+  does ("Home · Connected", "Hotel · Not in range"). A network being joined turns a
+  spinner in its glyph slot; the network in use is set apart from the others.
+- **Ethernet**: each wired link with its state, speed and address.
+- **VPN**: a switch per VPN. **Add VPN…** offers **WireGuard…** (a form) and
+  **Import file…**, which reads the file to tell its kind: WireGuard files are read
+  by Settings, OpenVPN and vpnc files by NetworkManager's plugin (`nmcli connection
+  import`).
+- **Hotspot**: shares the connection over Wi-Fi. The first time, its details name it
+  and generate a password, with a QR code to join.
+
+Each network's chevron opens its details: connect or disconnect, **Connect
+automatically**, **Metered**, the address, router, DNS servers, link rate, band and
+channel and hardware address, **IP settings** (IPv4 and IPv6 method, addresses,
+gateway, DNS, proxy: none, configuration URL, or one `host:port`), **Share** (**Share
+network** with **Show QR code**, which reads the password from NetworkManager only when asked, then shows the code
+phones scan, with **Show password**; **Hide QR code** hides it and forgets the
+password, and a reply that arrives after leaving the page is dropped) and **Forget**. Escape or **Network** at the top goes back, and the focus
+returns to what opened the details: the network's row or its chevron.
 
 When NetworkManager needs a secret it does not store ("ask each time", a rejected
 password, a VPN password), the question appears at the top of the page while Settings
 is open. Settings passes the answer on and keeps nothing.
 
 Without NetworkManager, the page uses iwd and systemd-networkd, the same pair the
-Wi-Fi panel uses:
+Wi-Fi panel uses, in the same shape: Wi-Fi from iwd (which remembers every network
+it joins), wired links read from networkd, whose `.network` files set their
+addresses, and a last line saying that VPN and hotspot need NetworkManager. Enterprise
+(802.1X) networks connect once iwd has a provisioning file for them in
+`/var/lib/iwd`; their row says so instead of offering a form. iwd keeps passphrases
+readable by root only, so its networks cannot be shared from here.
 
-- **Wi-Fi**: each device's switch, nearby networks with security and signal, Connect
-  and Disconnect, a password for a new personal network, and **Join a hidden
-  network…**. iwd remembers every network it joins. Enterprise (802.1X) networks
-  connect once iwd has a provisioning file for them in `/var/lib/iwd`; the page says
-  so instead of offering a form.
-- **Saved networks**: every network iwd keeps, in range or not, with **Connect
-  automatically** and **Forget**.
-- **Wired**: each Ethernet link's state, addresses, gateway and DNS servers, read
-  from networkd. They are set in networkd's `.network` files.
-- **VPN**, **Hotspot** and **Connection settings** say they need NetworkManager.
+A name with control characters, or longer than 256 bytes, is dropped from a deep link
+before it reaches the window, which then just opens Network.
+`canopa-settings --page network --network=<SSID> [--security=open|personal|enterprise]
+[--view details|join]` opens a network's details, or the list with its join form open;
+the security tells apart networks that share a name. `--view hidden` opens **Join
+other network…** (it does not take `--network`, over D-Bus either); with Wi-Fi
+off it lands on the Wi-Fi switch, and on the name once Wi-Fi is on. A link that
+arrives while a join is tried waits for the attempt to end. A form a link opens is
+scrolled into view with its first field focused (the name, or the password); details
+open at their top. Going elsewhere on the page ends the wait for a network. A network not yet seen is
+waited for until a scan finishes without it or five seconds pass; then the list
+shows.
 
 ## Bluetooth
 

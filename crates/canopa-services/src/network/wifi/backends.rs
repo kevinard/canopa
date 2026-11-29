@@ -7,7 +7,6 @@ pub(crate) use iwd_agent::IwdAgentRegistration;
 // all constructors accept an existing connection internally for isolated tests.
 use super::identity::{DeviceIdentity, NetworkIdentity, Observation, Targets};
 use super::*;
-pub(crate) use crate::network::iwd::ManagedObjects;
 use crate::network::iwd::{IwdNetworkProxy, IwdObjectManagerProxy, IwdStationProxy};
 use futures_util::StreamExt;
 use std::collections::HashMap;
@@ -95,6 +94,13 @@ impl WifiControlBackend for Adapter {
     }
 }
 
+/// A saved NetworkManager Wi-Fi profile.
+struct Profile {
+    path: OwnedObjectPath,
+    ssid: Vec<u8>,
+    key: String,
+}
+
 impl NetworkManagerBackend {
     async fn manager(&self) -> Result<zbus::Proxy<'_>, WifiBackendError> {
         zbus::proxy::Builder::new(&self.conn)
@@ -151,7 +157,28 @@ impl NetworkManagerBackend {
     }
 
     async fn forget(&self, request: WifiConnectRequest) -> Result<WifiSnapshot, WifiBackendError> {
-        let (device, network) = self.targets.lock().unwrap().resolve(&request)?;
+        for profile in self.saved_profiles(&request).await? {
+            NmSettingsConnectionProxy::builder(&self.conn)
+                .destination(self.owner.clone())
+                .map_err(connection_error)?
+                .path(profile.path)
+                .map_err(connection_error)?
+                .build()
+                .await
+                .map_err(connection_error)?
+                .delete()
+                .await
+                .map_err(connection_error)?;
+        }
+        self.snapshot().await
+    }
+
+    /// The saved profiles of a request's network, with its security.
+    async fn saved_profiles(
+        &self,
+        request: &WifiConnectRequest,
+    ) -> Result<Vec<Profile>, WifiBackendError> {
+        let (device, network) = self.targets.lock().unwrap().resolve(request)?;
         let Some(NetworkIdentity::NetworkManager {
             ssid,
             flags,
@@ -163,22 +190,12 @@ impl NetworkManagerBackend {
         };
         let security = nm_security(wpa | rsn, flags);
         self.verify_owner().await?;
-        for (path, saved, key) in self.profiles(&device.path).await? {
-            if saved == ssid && profile_security(&key) == security {
-                NmSettingsConnectionProxy::builder(&self.conn)
-                    .destination(self.owner.clone())
-                    .map_err(connection_error)?
-                    .path(path)
-                    .map_err(connection_error)?
-                    .build()
-                    .await
-                    .map_err(connection_error)?
-                    .delete()
-                    .await
-                    .map_err(connection_error)?;
-            }
-        }
-        self.snapshot().await
+        Ok(self
+            .profiles(&device.path)
+            .await?
+            .into_iter()
+            .filter(|profile| profile.ssid == ssid && profile_security(&profile.key) == security)
+            .collect())
     }
 }
 
@@ -259,7 +276,22 @@ impl IwdBackend {
     }
 
     async fn forget(&self, request: WifiConnectRequest) -> Result<WifiSnapshot, WifiBackendError> {
-        let (device, network) = self.targets.lock().unwrap().resolve(&request)?;
+        for known in self.known_networks(&request).await? {
+            self.device_proxy(known, "net.connman.iwd.KnownNetwork")
+                .await?
+                .call::<_, _, ()>("Forget", &())
+                .await
+                .map_err(connection_error)?;
+        }
+        self.snapshot().await
+    }
+
+    /// The saved networks behind a request's network.
+    async fn known_networks(
+        &self,
+        request: &WifiConnectRequest,
+    ) -> Result<Vec<OwnedObjectPath>, WifiBackendError> {
+        let (device, network) = self.targets.lock().unwrap().resolve(request)?;
         let Some(NetworkIdentity::Iwd { name, kind }) = network else {
             return Err(identity::changed());
         };
@@ -273,6 +305,7 @@ impl IwdBackend {
             .build()
             .await
             .map_err(connection_error)?;
+        let mut known_networks = Vec::new();
         for (path, _) in station
             .get_ordered_networks()
             .await
@@ -292,15 +325,11 @@ impl IwdBackend {
             {
                 let known = network.known_network().await.map_err(connection_error)?;
                 if known.as_str() != "/" {
-                    self.device_proxy(known, "net.connman.iwd.KnownNetwork")
-                        .await?
-                        .call::<_, _, ()>("Forget", &())
-                        .await
-                        .map_err(connection_error)?;
+                    known_networks.push(known);
                 }
             }
         }
-        self.snapshot().await
+        Ok(known_networks)
     }
 }
 
@@ -377,10 +406,7 @@ impl NetworkManagerBackend {
             .ok_or_else(|| WifiBackendError::new(WifiBackendErrorCategory::NoControl))
     }
 
-    async fn profiles(
-        &self,
-        device: &OwnedObjectPath,
-    ) -> Result<Vec<(OwnedObjectPath, Vec<u8>, String)>, WifiBackendError> {
+    async fn profiles(&self, device: &OwnedObjectPath) -> Result<Vec<Profile>, WifiBackendError> {
         let device = NmDeviceProxy::builder(&self.conn)
             .destination(self.owner.clone())
             .map_err(connection_error)?
@@ -420,7 +446,7 @@ impl NetworkManagerBackend {
                 .and_then(|v| <&str>::try_from(v).ok())
                 .unwrap_or("")
                 .to_string();
-            profiles.push((path, ssid, key));
+            profiles.push(Profile { path, ssid, key });
         }
         Ok(profiles)
     }
@@ -481,7 +507,7 @@ impl NetworkManagerBackend {
             let label = String::from_utf8_lossy(ssid).into_owned();
             let known = profiles
                 .iter()
-                .any(|(_, saved, key)| saved == ssid && profile_security(key) == security);
+                .any(|profile| profile.ssid == *ssid && profile_security(&profile.key) == security);
             networks.push(Observation {
                 identity: fingerprint,
                 label,
@@ -516,11 +542,15 @@ impl NetworkManagerBackend {
             .map_err(scan_error)?;
         let mut changes = wireless.receive_last_scan_changed().await;
         let before = wireless.last_scan().await.map_err(scan_error)?;
-        wireless
-            .request_scan(HashMap::new())
-            .await
-            .map_err(scan_error)?;
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        match wireless.request_scan(HashMap::new()).await {
+            // NetworkManager refuses a scan shortly after the last one, whose
+            // results are still current.
+            Err(zbus::Error::MethodError(name, ..)) if name.as_str().ends_with(".NotAllowed") => {
+                return self.snapshot().await;
+            }
+            result => result.map_err(scan_error)?,
+        }
+        let finished = tokio::time::timeout(SCAN_WAIT, async {
             loop {
                 if wireless.last_scan().await.map_err(scan_error)? > before {
                     return Ok(());
@@ -531,8 +561,11 @@ impl NetworkManagerBackend {
                     .ok_or_else(|| WifiBackendError::new(WifiBackendErrorCategory::ScanFailed))?;
             }
         })
-        .await
-        .map_err(|_| WifiBackendError::new(WifiBackendErrorCategory::ScanFailed))??;
+        .await;
+        // A scan that runs long leaves the results seen so far.
+        if let Ok(result) = finished {
+            result?;
+        }
         self.snapshot().await
     }
 
@@ -633,7 +666,7 @@ impl NetworkManagerBackend {
             .profiles(&device)
             .await?
             .into_iter()
-            .find(|(_, saved, key)| *saved == ssid && profile_security(key) == security);
+            .find(|profile| profile.ssid == ssid && profile_security(&profile.key) == security);
         self.verify_owner().await?;
         if let Some(expected) = network.as_ref() {
             let proxy = NmAccessPointProxy::builder(&self.conn)
@@ -650,7 +683,9 @@ impl NetworkManagerBackend {
             }
         }
         let mut created = None;
-        let active = if let Some((profile, _, _)) = saved.filter(|_| request.credential.is_none()) {
+        let active = if let Some(Profile { path: profile, .. }) =
+            saved.filter(|_| request.credential.is_none())
+        {
             manager
                 .activate_connection(&profile, &device, &ap)
                 .await
@@ -1008,8 +1043,18 @@ impl IwdBackend {
             .await
             .map_err(scan_error)?;
         let mut changes = station.receive_scanning_changed().await;
-        station.scan().await.map_err(scan_error)?;
-        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        match station.scan().await {
+            Ok(()) => {}
+            // Another scan runs: wait for its results. Busy for another
+            // reason (connecting), the current results stand.
+            Err(error) if crate::network::iwd::busy(&error) => {
+                if !station.scanning().await.unwrap_or(false) {
+                    return self.snapshot().await;
+                }
+            }
+            Err(error) => return Err(scan_error(error)),
+        }
+        let finished = tokio::time::timeout(SCAN_WAIT, async {
             // Scan schedules work. Wait for its property notification before reading results.
             loop {
                 let change = changes
@@ -1021,8 +1066,11 @@ impl IwdBackend {
                 }
             }
         })
-        .await
-        .map_err(|_| WifiBackendError::new(WifiBackendErrorCategory::ScanFailed))??;
+        .await;
+        // A scan that runs long leaves the results seen so far.
+        if let Ok(result) = finished {
+            result?;
+        }
         self.snapshot().await
     }
 
@@ -1241,6 +1289,9 @@ trait NmAccessPoint {
     fn rsn_flags(&self) -> zbus::Result<u32>;
 }
 
+/// How long a scan may take before the results seen so far are returned.
+const SCAN_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
 fn scan_error(error: zbus::Error) -> WifiBackendError {
     let mapped = connection_error(error);
     if mapped.category() == WifiBackendErrorCategory::ConnectionFailed {
@@ -1300,8 +1351,7 @@ trait NmActive {
 
 fn validate_credential(request: &WifiConnectRequest) -> Result<(), WifiBackendError> {
     if let Some(secret) = &request.credential
-        && !((8..=63).contains(&secret.len())
-            || (secret.len() == 64 && secret.bytes().all(|b| b.is_ascii_hexdigit())))
+        && !super::passphrase_is_valid(secret)
     {
         return Err(WifiBackendError::new(
             WifiBackendErrorCategory::CredentialRejected,

@@ -130,6 +130,14 @@ impl std::fmt::Debug for WifiConnectRequest {
     }
 }
 
+/// Whether NetworkManager and iwd accept `secret` as a WPA-Personal passphrase:
+/// 8 to 63 bytes, or 64 hexadecimal digits (a raw key). Every surface checks
+/// with this before connecting, so the same text gets the same answer.
+pub fn passphrase_is_valid(secret: &str) -> bool {
+    (8..=63).contains(&secret.len())
+        || (secret.len() == 64 && secret.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 pub trait WifiControlBackend {
     fn name(&self) -> BackendName;
     fn capabilities(&self) -> BackendCapabilities;

@@ -5,6 +5,8 @@ use std::time::Duration;
 #[tokio::test]
 async fn unavailable_provider_publishes_and_closes_on_a_split_frame() {
     use tokio::io::{AsyncWriteExt, BufReader};
+    // The title is English while other tests select other languages.
+    let _english = crate::i18n_testing::english();
     let (host, provider) = tokio::io::duplex(8192);
     let (input, output) = tokio::io::split(provider);
     let running = tokio::spawn(run(

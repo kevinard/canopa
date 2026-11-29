@@ -36,14 +36,8 @@ pub struct BatteryReading {
     pub present: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct NetworkReading {
-    pub connectivity: crate::modules::network::NetworkConnectivity,
-    pub label: Option<String>,
-    pub kind: Option<crate::modules::network::NetworkKind>,
-    pub vpn: Vec<String>,
-    pub wireless: Option<bool>,
-}
+/// A network reading is the network module's state.
+pub type NetworkReading = crate::modules::network::NetworkState;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct VolumeReading {
