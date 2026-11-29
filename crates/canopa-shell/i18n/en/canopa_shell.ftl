@@ -762,8 +762,8 @@ shell-clipboard-new-snippet = New snippet from clipboard
 shell-clipboard-name-snippet = Name snippet…
 shell-clipboard-loading = Loading clipboard preferences…
 shell-clipboard-history-off = History is off · type snip for saved snippets
-shell-clipboard-recording-text = Recording text and files for this session · Enter to copy · Tab for actions
-shell-clipboard-recording-text-images = Recording text, files and images for this session · Enter to copy · Tab for actions
+shell-clipboard-recording-text = Recording text and files · Enter to copy · Tab for actions
+shell-clipboard-recording-text-images = Recording text, files and images · Enter to copy · Tab for actions
 shell-clipboard-snippets-help = Saved snippets · Enter to copy · Tab to rename or delete
 shell-clipboard-help = Enter to copy · Tab for actions
 # $name is the snippet name being typed.

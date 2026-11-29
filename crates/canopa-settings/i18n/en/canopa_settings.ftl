@@ -1414,9 +1414,10 @@ settings-launcher-pin-alias = { $pinned ->
    *[no] { $name } · { $alias }
 }
 settings-clipboard = Clipboard history
-settings-clipboard-hint = Type clip in the launcher to find recent copies. History is kept until the Shell restarts.
+settings-clipboard-hint = Type clip in the launcher to find recent copies.
 settings-clipboard-record = Record clipboard history
 settings-clipboard-images = Include images when recording
+settings-clipboard-persist = Keep history after the Shell restarts
 # $limit is the largest number allowed.
 settings-clipboard-limit = Maximum recent entries (1–{ $limit })
 settings-clipboard-loading = Loading clipboard settings…

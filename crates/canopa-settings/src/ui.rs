@@ -73,6 +73,7 @@ enum Message {
     ClipboardStored(Result<crate::launcher::ClipboardEditor, String>),
     ClipboardRecording(bool),
     ClipboardImages(bool),
+    ClipboardPersist(bool),
     ClipboardLimit(String),
     ClipboardSave,
     LauncherEnabled(String, bool),
@@ -686,6 +687,11 @@ impl State {
             Message::ClipboardImages(enabled) if !self.busy => {
                 if let Some(editor) = &mut self.clipboard {
                     editor.images = enabled;
+                }
+            }
+            Message::ClipboardPersist(enabled) if !self.busy => {
+                if let Some(editor) = &mut self.clipboard {
+                    editor.persist = enabled;
                 }
             }
             Message::ClipboardLimit(value) if !self.busy => {

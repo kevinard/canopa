@@ -271,6 +271,12 @@ impl State {
                     editor.images,
                     Message::ClipboardImages(!editor.images),
                 ));
+                rows.push(toggle(
+                    "launcher-clipboard-persist",
+                    fl!("settings-clipboard-persist"),
+                    editor.persist,
+                    Message::ClipboardPersist(!editor.persist),
+                ));
                 rows.push(kit::row(
                     fl!("settings-clipboard-limit", limit = "64"),
                     None,

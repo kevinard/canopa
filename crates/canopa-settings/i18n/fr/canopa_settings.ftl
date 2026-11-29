@@ -1320,9 +1320,10 @@ settings-launcher-pin-alias = { $pinned ->
    *[no] { $name } · { $alias }
 }
 settings-clipboard = Historique du presse-papiers
-settings-clipboard-hint = Tapez clip dans le lanceur pour retrouver vos copies récentes. L’historique est conservé jusqu’au redémarrage du Shell.
+settings-clipboard-hint = Tapez clip dans le lanceur pour retrouver vos copies récentes.
 settings-clipboard-record = Enregistrer l’historique du presse-papiers
 settings-clipboard-images = Inclure les images dans l’enregistrement
+settings-clipboard-persist = Conserver l’historique après le redémarrage du Shell
 settings-clipboard-limit = Nombre maximal d’entrées récentes (1–{ $limit })
 settings-clipboard-loading = Chargement des paramètres du presse-papiers…
 settings-error-launcher-changed = Les préférences du lanceur ont changé en dehors de cet éditeur ; rechargez avant d’enregistrer.
