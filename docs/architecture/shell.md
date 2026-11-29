@@ -1,6 +1,7 @@
 # Canopa Shell architecture
 
-Canopa Shell (`crates/canopa-shell`) is the desktop shell for Niri: bars, Quick
+Canopa Shell (`crates/canopa-shell`) is the desktop shell for Niri, and runs on
+other Wayland compositors with layer-shell: bars, Quick
 settings, panels and menus, the launcher, the taskbar, the on-screen display, the
 system tray and the Wallpaper portal's background surfaces. It is written in Rust
 with Iced and `iced_layershell`. This document describes how it is built; the user
@@ -65,7 +66,8 @@ first, then on `PATH` (`external_panel.rs` `companion_binary`).
 | `src/modules/` | Module kinds, data sources and bar renderers |
 | `src/surface/` | Bar geometry, placement, panel and popup views |
 | `src/external_panel.rs`, `src/external_panel/` | Provider host: process lifetime and the v1/v4/v5 adapters |
-| `src/niri.rs`, `src/niri/` | Niri IPC event stream and state |
+| `src/niri.rs`, `src/niri/` | Compositor state and the Niri IPC event stream |
+| `src/wayland_windows.rs` | Workspaces and windows from standard Wayland protocols |
 | `src/launcher.rs`, `src/launcher/` | Launcher sources: applications, files, windows, controls, calculator, characters, clipboard, history, extensions |
 | `src/device_keys.rs`, `src/osd.rs` | Device-key actions (library) and OSD model |
 | `src/session.rs` | Session actions through logind |
@@ -240,12 +242,27 @@ switch is shown in its row until the next status reading. The network source
 `network` and `airplane-mode` modules read one state. A provider opened from
 Quick settings keeps its edge of the screen and returns focus to its row.
 
-## Niri integration
+## Compositor integration
 
-The Shell talks to Niri through `niri-ipc`, pinned to the `kevinard/niri` fork in
-the root `Cargo.toml`. `src/niri/subscription.rs` keeps one event-stream
-connection and maintains `NiriState`: workspaces, windows, the focused window,
-overview visibility, output sizes and window layout positions. Consumers:
+`NiriState` holds workspaces, windows, the focused window, overview visibility,
+output sizes and window layout positions, in the shape of Niri's IPC types. One of
+two backends fills it, chosen at start
+([ADR 0164](../adr/0164-companions-on-any-wayland-compositor.md)):
+
+- With `NIRI_SOCKET` set, `src/niri/subscription.rs` keeps one event-stream
+  connection through `niri-ipc`, pinned to the `kevinard/niri` fork in the root
+  `Cargo.toml` (`Source::Niri`).
+- Otherwise `src/wayland_windows.rs` reads the standard protocols on a thread with
+  its own Wayland connection (`Source::Wayland`): `ext-workspace-v1` for
+  workspaces and `wlr-foreign-toplevel-management-v1` for windows. Each completed
+  change becomes a full snapshot. Workspaces are numbered per output in
+  coordinate order; the focused workspace is the active one on the focused
+  window's output. Windows have no workspace or layout position.
+
+`command::compositor_action` sends actions the same way: over the socket on Niri;
+otherwise window focus, window close and workspace switches go through the
+protocols, log out ends the logind session, and Niri-only actions fail as
+unsupported. Consumers:
 
 - `workspaces`, `focused-window`, `minimap` and `taskbar` modules;
 - the launcher's open-windows source and the overview action (`niri msg action
@@ -253,8 +270,10 @@ overview visibility, output sizes and window layout positions. Consumers:
 - application launches through `Action::Spawn`, and focus through
   `Action::FocusWindow`.
 
-Features that need the fork (stock Niri lacks them; the Shell degrades without
-them):
+Without Niri IPC, the minimap is unavailable, workspace cards list no windows, and
+window session restore, workspace templates, the workspace menu and the overview
+are off (`NiriState::has_niri`). Features that need the fork (stock Niri lacks
+them; the Shell degrades without them):
 
 - `Event::OverviewTyped`: text typed in the overview opens the Applications
   launcher with that text (Niri config `overview { emit-typed-text; }`, set in
@@ -269,6 +288,7 @@ them):
 Log out (`session "log-out"`, `PanelAction::Compositor`) sends `Action::Quit` with
 `skip_confirmation` over the Shell's Niri IPC socket from the default Power menu, as
 `toggle-overview` sends `ToggleOverview`; the Shell never runs a `niri` executable.
+Without Niri, log out asks logind to terminate the session.
 
 ## Taskbar
 
@@ -522,6 +542,7 @@ restarts and must be reopened; queued actions are not replayed.
 ## Known limitations
 
 - Window previews, overview typing and window session restore need the Niri fork.
+- Without Niri IPC, the taskbar orders windows as the compositor lists them, not by workspace.
 - Window session restore does not restore stacked columns after their first window or dialogs.
 - The launcher's file search is a name index refreshed every minute, not a content index.
 - External monitor brightness (DDC/CI) is not controlled by the brightness keys.

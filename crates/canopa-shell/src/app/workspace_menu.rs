@@ -34,7 +34,7 @@ impl App {
             }
             WorkspaceEvent::Renamed { id, response } => {
                 if let Some(action) = rename_action(id, response) {
-                    super::niri::run_niri_action(action);
+                    super::niri::run_compositor_action(action);
                 }
                 Task::none()
             }
@@ -61,6 +61,10 @@ impl App {
         window: iced::window::Id,
         bounds: Option<iced::Rectangle>,
     ) -> Task<Message> {
+        // Renaming and moving workspaces have no standard protocol.
+        if !self.niri.state().has_niri() {
+            return Task::none();
+        }
         let Some((workspace, position, count)) = self.workspace_place(id) else {
             return Task::none();
         };
@@ -112,14 +116,14 @@ impl App {
             MenuCommand::Heading => Task::none(),
             // Niri's indices start at 1; `position` is this workspace's from 0.
             MenuCommand::MoveUp => {
-                super::niri::run_niri_action(niri_ipc::Action::MoveWorkspaceToIndex {
+                super::niri::run_compositor_action(niri_ipc::Action::MoveWorkspaceToIndex {
                     index: position,
                     reference,
                 });
                 Task::none()
             }
             MenuCommand::MoveDown => {
-                super::niri::run_niri_action(niri_ipc::Action::MoveWorkspaceToIndex {
+                super::niri::run_compositor_action(niri_ipc::Action::MoveWorkspaceToIndex {
                     index: position + 2,
                     reference,
                 });

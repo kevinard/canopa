@@ -102,17 +102,11 @@ impl Client {
     }
 }
 
+/// The Canopa compositor that validates configuration: `CANOPA_NIRI_BIN`,
+/// else the bundled build. Settings never uses another Niri (ADR 0164).
 pub fn program() -> PathBuf {
     std::env::var_os("CANOPA_NIRI_BIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let packaged = PathBuf::from("/usr/lib/canopa/niri");
-            if packaged.is_file() {
-                packaged
-            } else {
-                PathBuf::from("niri")
-            }
-        })
+        .map_or_else(|| PathBuf::from("/usr/lib/canopa/niri"), PathBuf::from)
 }
 pub fn validate(path: &Path) -> Result<()> {
     crate::storage::command(

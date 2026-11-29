@@ -250,7 +250,7 @@ pub fn spawn_command_with_timeout_fire_and_forget(
 pub(crate) mod app_scope;
 mod applications;
 #[cfg(not(test))]
-pub use applications::run_niri_action as niri_action;
+pub use applications::compositor_action;
 pub use applications::{focus_window, launch_application};
 #[cfg(not(test))]
 pub use applications::{

@@ -539,6 +539,7 @@ impl AppNiriEvent {
             AppNiriEvent::Ipc(crate::niri::NiriEvent::Event(event)) => {
                 niri_event_diagnostic_label(event)
             }
+            AppNiriEvent::Ipc(crate::niri::NiriEvent::Snapshot(_)) => "Wayland::Snapshot",
             AppNiriEvent::OutputSizes(_) => "Niri::OutputSizes",
         }
     }

@@ -102,11 +102,11 @@ fn place_announcement(
     Some(parts.join(", "))
 }
 
-pub(super) fn run_niri_action(action: niri_ipc::Action) {
+pub(super) fn run_compositor_action(action: niri_ipc::Action) {
     #[cfg(not(test))]
     tokio::spawn(async move {
-        if let Err(error) = crate::command::niri_action(action).await {
-            tracing::warn!(target: "canopa_shell::niri", %error, "niri action failed");
+        if let Err(error) = crate::command::compositor_action(action).await {
+            tracing::warn!(target: "canopa_shell::niri", %error, "compositor action failed");
         }
     });
     #[cfg(test)]
@@ -141,7 +141,9 @@ impl App {
     pub(super) fn handle_niri_event(&mut self, event: NiriEvent) -> Task<Message> {
         match event {
             NiriEvent::Connected => {
-                self.niri.state_mut().connected = true;
+                let state = self.niri.state_mut();
+                state.connected = true;
+                state.source = crate::niri::Source::Niri;
                 tracing::info!(
                     target: "canopa_shell::niri",
                     "niri ipc connected"
@@ -157,7 +159,7 @@ impl App {
                 tracing::info!(
                     target: "canopa_shell::niri",
                     affected_module_count,
-                    "niri ipc unavailable"
+                    "compositor state unavailable"
                 );
                 let _ = self.modules.handle(
                     super::module_runtime::ModuleRuntimeIntent::ApplyStateToKind {
@@ -173,32 +175,27 @@ impl App {
                 );
                 Task::none()
             }
+            NiriEvent::Snapshot(snapshot) => {
+                let state = self.niri.state_mut();
+                if state.source != crate::niri::Source::Wayland {
+                    tracing::info!(
+                        target: "canopa_shell::niri",
+                        "compositor state from standard Wayland protocols"
+                    );
+                }
+                state.connected = true;
+                state.source = crate::niri::Source::Wayland;
+                let task = self.replace_workspaces(snapshot.workspaces);
+                self.replace_windows(snapshot.windows);
+                self.refresh_taskbar();
+                task
+            }
             NiriEvent::Event(event) => {
                 use niri_ipc::Event;
                 let mut task = Task::none();
                 match event {
                     Event::WorkspacesChanged { workspaces } => {
-                        let changed = !workspace_render_state_equal(
-                            &self.niri.state().workspaces,
-                            &workspaces,
-                        );
-                        tracing::debug!(
-                            target: "canopa_shell::niri",
-                            workspace_count = workspaces.len(),
-                            changed,
-                            "niri workspaces changed"
-                        );
-                        if changed {
-                            // Outputs come and go with their workspaces.
-                            let outputs_changed = workspace_outputs(&self.niri.state().workspaces)
-                                != workspace_outputs(&workspaces);
-                            self.rebuild_workspace_item_modules(&workspaces);
-                            self.niri.state_mut().workspaces = workspaces;
-                            self.push_focused_window_state();
-                            if outputs_changed {
-                                task = self.refresh_niri_output_sizes();
-                            }
-                        }
+                        task = self.replace_workspaces(workspaces);
                     }
                     Event::WindowFocusChanged { id } => {
                         tracing::trace!(
@@ -246,20 +243,7 @@ impl App {
                         }
                         self.push_focused_window_state();
                     }
-                    Event::WindowsChanged { windows } => {
-                        tracing::trace!(
-                            target: "canopa_shell::niri",
-                            window_count = windows.len(),
-                            focused_present = windows.iter().any(|w| w.is_focused),
-                            "niri windows changed"
-                        );
-                        self.niri.state_mut().focused_window_id =
-                            windows.iter().find(|w| w.is_focused).map(|w| w.id);
-                        self.niri.state_mut().windows =
-                            windows.into_iter().map(|w| (w.id, w)).collect();
-                        self.niri.state_mut().windows_known = true;
-                        self.push_focused_window_state();
-                    }
+                    Event::WindowsChanged { windows } => self.replace_windows(windows),
                     Event::WindowOpenedOrChanged { window } => {
                         tracing::trace!(
                             target: "canopa_shell::niri",
@@ -328,6 +312,47 @@ impl App {
                 Task::batch([task, self.sync_window_session()])
             }
         }
+    }
+
+    /// Take a new workspace list, rebuilding the workspace modules when what
+    /// they draw changed.
+    fn replace_workspaces(&mut self, workspaces: Vec<niri_ipc::Workspace>) -> Task<Message> {
+        let changed = !workspace_render_state_equal(&self.niri.state().workspaces, &workspaces);
+        tracing::debug!(
+            target: "canopa_shell::niri",
+            workspace_count = workspaces.len(),
+            changed,
+            "workspaces changed"
+        );
+        if !changed {
+            return Task::none();
+        }
+        // Outputs come and go with their workspaces.
+        let outputs_changed =
+            workspace_outputs(&self.niri.state().workspaces) != workspace_outputs(&workspaces);
+        self.rebuild_workspace_item_modules(&workspaces);
+        self.niri.state_mut().workspaces = workspaces;
+        self.push_focused_window_state();
+        if outputs_changed && self.niri.state().has_niri() {
+            self.refresh_niri_output_sizes()
+        } else {
+            Task::none()
+        }
+    }
+
+    /// Take the full window list.
+    fn replace_windows(&mut self, windows: Vec<niri_ipc::Window>) {
+        tracing::trace!(
+            target: "canopa_shell::niri",
+            window_count = windows.len(),
+            focused_present = windows.iter().any(|w| w.is_focused),
+            "windows changed"
+        );
+        let state = self.niri.state_mut();
+        state.focused_window_id = windows.iter().find(|w| w.is_focused).map(|w| w.id);
+        state.windows = windows.into_iter().map(|w| (w.id, w)).collect();
+        state.windows_known = true;
+        self.push_focused_window_state();
     }
 
     /// Typing in the overview searches the launcher: the first key opens the
@@ -401,7 +426,7 @@ impl App {
         } else if self.niri.overview_launcher_shown {
             self.niri.overview_query.clear();
             self.niri.overview_launcher_shown = false;
-            run_niri_action(niri_ipc::Action::CloseOverview {});
+            run_compositor_action(niri_ipc::Action::CloseOverview {});
         }
     }
 

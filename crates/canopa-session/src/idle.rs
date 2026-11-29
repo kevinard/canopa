@@ -16,8 +16,7 @@ use tokio::{
 };
 
 /// The compositor whose `msg` actions the Stasis rules run: the explicit
-/// `CANOPA_NIRI_BIN`, else the bundled Canopa compositor, else `niri` from `PATH`,
-/// the same choice Canopa Settings makes.
+/// `CANOPA_NIRI_BIN`, else the bundled Canopa compositor, else `niri` from `PATH`.
 pub fn compositor() -> PathBuf {
     std::env::var_os("CANOPA_NIRI_BIN")
         .map(PathBuf::from)

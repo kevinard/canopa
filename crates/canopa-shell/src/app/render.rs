@@ -644,7 +644,8 @@ impl App {
         }
         if kind == ModuleKind::Minimap {
             let niri = self.niri.state();
-            if !niri.connected {
+            // Layout positions come only from Niri.
+            if !niri.has_niri() {
                 return ModuleState::Unavailable;
             }
             return crate::modules::minimap::strip(niri, &surface.output_name)

@@ -35,6 +35,7 @@ mod session;
 mod surface;
 mod theme;
 mod wallpaper;
+mod wayland_windows;
 
 use app::App;
 use app::eligible_outputs::EligibleOutputState;

@@ -1,6 +1,6 @@
 # Canopa Shell
 
-Canopa Shell is Canopa's desktop shell for the Niri Wayland compositor. It renders configurable bar surfaces on Wayland outputs and hosts panels, drawers, menus, and the Notification Center. Modules show information or trigger actions.
+Canopa Shell is Canopa's desktop shell for the Niri Wayland compositor; it also runs on other Wayland compositors with layer-shell, reading workspaces and windows from standard protocols. It renders configurable bar surfaces on Wayland outputs and hosts panels, drawers, menus, and the Notification Center. Modules show information or trigger actions.
 
 ## Language
 

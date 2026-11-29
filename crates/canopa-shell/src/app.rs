@@ -270,6 +270,9 @@ impl Message {
             Message::Niri(messages::AppNiriEvent::Ipc(crate::niri::NiriEvent::Event(event))) => {
                 messages::niri_event_diagnostic_label(event)
             }
+            Message::Niri(messages::AppNiriEvent::Ipc(crate::niri::NiriEvent::Snapshot(_))) => {
+                "Wayland::Snapshot"
+            }
             Message::VolumeAdjust { .. } => "VolumeAdjust",
             Message::VolumeSet(_) => "VolumeSet",
             Message::VolumeToggleMute => "VolumeToggleMute",
@@ -602,7 +605,7 @@ impl App {
                 };
                 #[cfg(not(test))]
                 tokio::spawn(async move {
-                    if let Err(error) = crate::command::niri_action(action).await {
+                    if let Err(error) = crate::command::compositor_action(action).await {
                         tracing::warn!(target: "canopa_shell::niri", %error, "minimap action failed");
                     }
                 });
@@ -654,14 +657,8 @@ impl App {
                     workspace_id = id,
                     "niri focus workspace requested"
                 );
-                tokio::task::spawn_blocking(move || {
-                    if let Ok(mut socket) = niri_ipc::socket::Socket::connect() {
-                        let _ = socket.send(niri_ipc::Request::Action(
-                            niri_ipc::Action::FocusWorkspace {
-                                reference: niri_ipc::WorkspaceReferenceArg::Id(id),
-                            },
-                        ));
-                    }
+                niri::run_compositor_action(niri_ipc::Action::FocusWorkspace {
+                    reference: niri_ipc::WorkspaceReferenceArg::Id(id),
                 });
                 Task::none()
             }
