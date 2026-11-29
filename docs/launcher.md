@@ -458,10 +458,10 @@ Glyph appearance depends on installed fonts. A configured extension that uses
 ## Clipboard history and snippets
 
 Open **Canopa Settings → Launcher → Clipboard history** to choose whether to
-record history and, while recording, whether to include images and how many
-recent entries to keep (1 to 64). **Save changes** applies those options to the
-running Shell.
-Both recording and image capture are off by default. You can also type `clip`
+record history and, while recording, whether to include images, whether to keep
+history after the Shell restarts, and how many recent entries to keep (1 to 64).
+**Save changes** applies those options to the running Shell.
+Recording, image capture and keeping history are off by default. You can also type `clip`
 in Applications and select **Turn on clipboard history**.
 
 Each copy becomes one entry. History keeps what Canopa understands of it:
@@ -497,17 +497,27 @@ Some copies never enter history:
   with Tab, or rely on the password manager marking it sensitive.
 
 Recording needs Wayland data control: `ext-data-control-v1`, which Canopa's
-compositor provides, or the older `wlr-data-control` of wlroots-based compositors. History is kept in memory only and is lost when the Shell
-restarts; an entry you put back stays on the clipboard until something else is
-copied or the Shell exits. Enabled recording can capture the current clipboard
-selection when Shell starts.
+compositor provides, or the older `wlr-data-control` of wlroots-based compositors.
+An entry you put back stays on the clipboard until something else is copied or
+the Shell exits. Enabled recording can capture the current clipboard selection
+when Shell starts.
+
+By default history is kept in memory only and is lost when the Shell restarts.
+With **Keep history after the Shell restarts**, every entry, images included,
+is also written to `$XDG_STATE_HOME/canopa/shell/clipboard-history/`: an index
+and one file per kept format, all readable only by you. When the Shell starts,
+that history returns below anything copied since. The files are not encrypted,
+so anything copied without a sensitive mark, such as a password from a manager
+that does not set one, stays on disk until it leaves history. Removing an entry,
+**Clear clipboard history**, and turning off recording or keeping history delete
+the stored copies.
 
 Type `snip` and select **New snippet from clipboard** to save the current text
 with a name. This works with recording off. For example, `snip invoice footer`
 searches snippet names and text. Enter copies the original text, including
 line breaks and indentation. Use Tab to rename or delete a snippet.
 
-The `recording`, `images` and `max_entries` preferences share an owner-only
+The `recording`, `images`, `persist` and `max_entries` preferences share an owner-only
 file with up to 64 named text snippets. The file is
 `$XDG_STATE_HOME/canopa/shell/clipboard.json`, with
 `~/.local/state` as the default state directory. `clip` and `snip` are reserved
@@ -520,5 +530,5 @@ local search keywords.
 - Calculations need `qalc`; zoned times need GNU `date`.
 - Currency conversion, compound quantities (`5 ft 2 in`) and scientific-notation
   input are not supported.
-- Clipboard history is not kept across Shell restarts, and an entry put back on
-  the clipboard leaves it when the Shell exits.
+- Clipboard history survives Shell restarts only when you turn that on, and an
+  entry put back on the clipboard leaves it when the Shell exits.

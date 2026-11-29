@@ -63,6 +63,9 @@ pub struct Saved {
     images: bool,
     #[serde(default = "default_entries")]
     max_entries: usize,
+    /// Keep recent copies on disk across Shell restarts.
+    #[serde(default)]
+    persist: bool,
     pub snippets: Vec<Snippet>,
 }
 
@@ -73,6 +76,7 @@ impl Default for Saved {
             recording: false,
             images: false,
             max_entries: default_entries(),
+            persist: false,
             snippets: Vec::new(),
         }
     }
@@ -91,6 +95,7 @@ pub struct Options {
     pub recording: bool,
     pub images: bool,
     pub max_entries: usize,
+    pub persist: bool,
 }
 
 const fn default_entries() -> usize {
@@ -103,6 +108,7 @@ impl Default for Options {
             recording: false,
             images: false,
             max_entries: default_entries(),
+            persist: false,
         }
     }
 }
@@ -113,6 +119,7 @@ impl Saved {
             recording: self.recording,
             images: self.images,
             max_entries: self.max_entries,
+            persist: self.persist,
         }
     }
 
@@ -120,6 +127,7 @@ impl Saved {
         self.recording = options.recording;
         self.images = options.images;
         self.max_entries = options.max_entries;
+        self.persist = options.persist;
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -232,6 +240,11 @@ pub fn path() -> Result<PathBuf, String> {
         .map_err(|error| error.to_string())
 }
 
+/// The owner-only folder holding recent copies while `persist` is on.
+pub fn history_path() -> Result<PathBuf, String> {
+    path().map(|path| path.with_file_name("clipboard-history"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +273,7 @@ mod tests {
                 recording: true,
                 images: true,
                 max_entries: 3,
+                persist: true,
             });
             Ok(())
         })

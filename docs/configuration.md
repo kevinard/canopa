@@ -619,6 +619,7 @@ Canopa keeps some settings outside `config.kdl`. Settings is the usual editor.
 | `~/.config/canopa/stasis.rune` | Idle policy ([session tools](session-tools.md)) |
 | `~/.config/canopa/launcher.json` | Launcher extensions, keywords, search shortcuts, pins and aliases ([launcher](launcher.md)) |
 | `~/.local/state/canopa/shell/clipboard.json` | Clipboard history options and snippets |
+| `~/.local/state/canopa/shell/clipboard-history/` | Recent copies, when clipboard history is kept after restarts |
 
 ### Compositor titlebars
 

@@ -103,6 +103,7 @@ pub struct ClipboardEditor {
     saved: clipboard::Options,
     pub recording: bool,
     pub images: bool,
+    pub persist: bool,
     pub limit: String,
 }
 
@@ -112,6 +113,7 @@ impl ClipboardEditor {
             saved: options,
             recording: options.recording,
             images: options.images,
+            persist: options.persist,
             limit: options.max_entries.to_string(),
         }
     }
@@ -120,6 +122,7 @@ impl ClipboardEditor {
     pub fn dirty(&self) -> bool {
         self.recording != self.saved.recording
             || self.images != self.saved.images
+            || self.persist != self.saved.persist
             || self.limit != self.saved.max_entries.to_string()
     }
 
@@ -147,6 +150,7 @@ impl ClipboardEditor {
             recording: self.recording,
             images: self.images,
             max_entries: limit,
+            persist: self.persist,
         };
         let saved = clipboard::Saved::update(path, |current| {
             if current.options() != self.saved {

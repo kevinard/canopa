@@ -17,6 +17,7 @@ use canopa_clipboard::{Clipboard, Error, Payload, Source};
 use canopa_launcher::clipboard::{Edit, Options, Saved, TEXT_BYTES, Text};
 
 mod image_data;
+mod store;
 pub use image_data::Image;
 
 /// Plain text types, most precise first. Restores offer all of them.
@@ -57,6 +58,9 @@ pub struct Entry {
     received: Instant,
 }
 
+/// One stored representation: its MIME type and bytes.
+type Part = (&'static str, Arc<[u8]>);
+
 /// One copy, in the representations history keeps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
@@ -82,6 +86,28 @@ impl Content {
                 image.memory() + text.as_ref().map_or(0, |text| text.as_str().len())
             }
             Self::Files(files) => files.memory(),
+        }
+    }
+    /// What history keeps, one representation per part, for the disk store.
+    fn parts(&self) -> (Planned, Vec<Part>) {
+        let plain = |text: &Text| (TEXT_TYPES[0], Arc::from(text.as_str().as_bytes()));
+        match self {
+            Self::Text { text, html } => (
+                Planned::Text,
+                std::iter::once(plain(text))
+                    .chain(html.iter().map(|html| (HTML, html.clone())))
+                    .collect(),
+            ),
+            Self::Image { image, text } => (
+                Planned::Image,
+                std::iter::once((image.mime(), image.bytes()))
+                    .chain(text.iter().map(plain))
+                    .collect(),
+            ),
+            Self::Files(files) => (
+                Planned::Files { gnome: false },
+                vec![(URIS, files.payload().get(URIS).cloned().unwrap_or_default())],
+            ),
         }
     }
     /// Every representation, in the order a paste target should prefer them.
@@ -194,7 +220,7 @@ struct Plan {
     /// The primary representation first, then its companions.
     parts: Vec<(&'static str, usize)>,
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Planned {
     Text,
     Image,
@@ -260,18 +286,24 @@ async fn capture(clipboard: &Clipboard, generation: u64, plan: Plan) -> Option<C
         read => read,
     }
     .ok()?;
-    let mut parts = read.parts.into_iter();
+    tokio::task::spawn_blocking(move || assemble(plan.kind, read.parts))
+        .await
+        .ok()?
+}
+
+/// Builds an entry from a primary representation and an optional companion,
+/// read from an offer or from disk. Blocking: images are decoded here.
+fn assemble(kind: Planned, parts: Vec<Vec<u8>>) -> Option<Content> {
+    let mut parts = parts.into_iter();
     let primary = parts.next()?;
     let companion = parts.next();
-    Some(match plan.kind {
+    Some(match kind {
         Planned::Text => Content::Text {
             text: text(primary)?,
             html: companion.filter(|html| !html.is_empty()).map(Arc::from),
         },
         Planned::Image => Content::Image {
-            image: tokio::task::spawn_blocking(move || Image::decode(primary))
-                .await
-                .ok()??,
+            image: Image::decode(primary)?,
             text: companion.and_then(text),
         },
         Planned::Files { gnome } => Content::Files(Files::parse(&primary, gnome)?),
@@ -298,6 +330,21 @@ pub struct Runtime {
     capture_since: Instant,
     /// Started when recording first turns on; it also serves restored entries.
     clipboard: Option<Clipboard>,
+    /// Stored history still to merge, while persistence is on.
+    restore: Restore,
+    /// Started when history is first stored or erased.
+    writer: Option<store::Writer>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Restore {
+    Pending,
+    Done,
+}
+
+/// Whether history is kept on disk under these options.
+fn persisted(options: Options) -> bool {
+    options.recording && options.persist
 }
 
 impl Default for Runtime {
@@ -310,6 +357,8 @@ impl Default for Runtime {
             next_id: 0,
             capture_since: Instant::now(),
             clipboard: None,
+            restore: Restore::Pending,
+            writer: None,
         }
     }
 }
@@ -336,6 +385,7 @@ impl Runtime {
             return;
         }
         let view = Arc::make_mut(&mut self.view);
+        let first = !view.loaded;
         view.loaded = true;
         view.load_error = None;
         let previous = view.saved.options();
@@ -354,6 +404,56 @@ impl Runtime {
         view.saved = Arc::new(saved);
         if next.recording && self.clipboard.is_none() {
             self.start();
+        }
+        if persisted(next) {
+            if !first && !persisted(previous) {
+                // Turned on mid-session: keep what is already recorded.
+                self.restore = Restore::Done;
+            }
+            self.persist();
+        } else {
+            // Also removes a store left while the Shell was not running.
+            self.restore = Restore::Done;
+            if (first || persisted(previous))
+                && let Some(writer) = self.writer()
+            {
+                writer.erase();
+            }
+        }
+    }
+
+    #[cfg(not(test))]
+    fn writer(&mut self) -> Option<&store::Writer> {
+        if self.writer.is_none() {
+            let started = canopa_launcher::clipboard::history_path()
+                .map_err(std::io::Error::other)
+                .and_then(store::Writer::start);
+            match started {
+                Ok(writer) => self.writer = Some(writer),
+                Err(error) => tracing::warn!(%error, "could not start the clipboard history store"),
+            }
+        }
+        self.writer.as_ref()
+    }
+    /// Tests never touch the disk; the store has its own tests.
+    #[cfg(test)]
+    fn writer(&mut self) -> Option<&store::Writer> {
+        self.writer.as_ref()
+    }
+
+    /// Stores the current history when it is kept on disk.
+    fn persist(&mut self) {
+        if !persisted(self.view.saved.options()) || self.restore == Restore::Pending {
+            return;
+        }
+        let entries: Arc<[_]> = self
+            .view
+            .history
+            .iter()
+            .map(|entry| (entry.id, entry.content.clone()))
+            .collect();
+        if let Some(writer) = self.writer() {
+            writer.save(entries);
         }
     }
 
@@ -375,6 +475,9 @@ impl Runtime {
     pub fn clear(&mut self) {
         Arc::make_mut(&mut self.view).history.clear();
         self.capture_since = Instant::now();
+        // Stored entries not merged yet are cleared too.
+        self.restore = Restore::Done;
+        self.persist();
     }
 
     pub fn forget(&mut self, id: u64) {
@@ -382,6 +485,7 @@ impl Runtime {
             .history
             .retain(|entry| entry.id != id);
         self.capture_since = Instant::now();
+        self.persist();
     }
 
     /// Restores an entry as the selection, served by the Shell, and moves it first.
@@ -396,6 +500,7 @@ impl Runtime {
             .ok_or(Error::Stopped)
             .and_then(|clipboard| clipboard.publish(Source::Payload(entry.content.payload())));
         view.history.insert(0, entry);
+        self.persist();
         Some(async move {
             answer(pending)
                 .await
@@ -433,6 +538,11 @@ impl Runtime {
                 let position = history.partition_point(|entry| entry.received > received);
                 history.insert(position, entry);
                 trim_history(history, options);
+                self.persist();
+            }
+            Observed::Restored(contents) if self.restore == Restore::Pending => {
+                self.restore = Restore::Done;
+                self.merge(contents, options);
             }
             Observed::Status(value) if self.view.status != value => {
                 Arc::make_mut(&mut self.view).status = value;
@@ -447,6 +557,32 @@ impl Runtime {
         }
     }
 
+    /// Adds stored entries below everything copied since the Shell started.
+    fn merge(&mut self, contents: Vec<Content>, options: Options) {
+        let view = Arc::make_mut(&mut self.view);
+        let history = &mut view.history;
+        let oldest = history
+            .last()
+            .map_or_else(Instant::now, |entry| entry.received);
+        let mut older = oldest;
+        for content in contents {
+            if (!options.images && matches!(content, Content::Image { .. }))
+                || history.iter().any(|entry| entry.content == content)
+            {
+                continue;
+            }
+            older = older.checked_sub(Duration::from_millis(1)).unwrap_or(older);
+            self.next_id += 1;
+            history.push(Entry {
+                id: self.next_id,
+                content,
+                received: older,
+            });
+        }
+        trim_history(history, options);
+        self.persist();
+    }
+
     pub fn subscription(&self) -> iced::Subscription<Observation> {
         let options = self.view.saved.options();
         match &self.clipboard {
@@ -454,6 +590,7 @@ impl Runtime {
                 Capture {
                     epoch: self.epoch,
                     images: options.images,
+                    restore: persisted(options) && self.restore == Restore::Pending,
                     clipboard: clipboard.clone(),
                 },
                 watch,
@@ -477,11 +614,13 @@ fn trim_history(history: &mut Vec<Entry>, options: Options) {
 struct Capture {
     epoch: u64,
     images: bool,
+    /// Read the stored history before watching.
+    restore: bool,
     clipboard: Clipboard,
 }
 impl std::hash::Hash for Capture {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (self.epoch, self.images).hash(state);
+        (self.epoch, self.images, self.restore).hash(state);
     }
 }
 
@@ -500,6 +639,8 @@ enum Observed {
     },
     Status(Option<String>),
     Restart,
+    /// Stored history, newest first.
+    Restored(Vec<Content>),
 }
 
 /// Reads each new selection that another client owns.
@@ -507,12 +648,29 @@ fn watch(key: &Capture) -> impl iced::futures::Stream<Item = Observation> + use<
     let Capture {
         epoch,
         images,
+        restore,
         clipboard,
     } = key.clone();
     iced::stream::channel(
         2,
         move |mut out: iced::futures::channel::mpsc::Sender<Observation>| async move {
             let send = |kind| Observation { epoch, kind };
+            if restore {
+                let stored = tokio::task::spawn_blocking(|| {
+                    let directory = canopa_launcher::clipboard::history_path()
+                        .map_err(std::io::Error::other)?;
+                    store::load(&directory)
+                })
+                .await
+                .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "could not read the stored clipboard history");
+                    Vec::new()
+                });
+                if out.send(send(Observed::Restored(stored))).await.is_err() {
+                    return;
+                }
+            }
             let mut changes = clipboard.changes();
             let mut seen = None;
             loop {
@@ -642,12 +800,16 @@ mod tests {
         values.iter().map(|value| (*value).to_owned()).collect()
     }
     fn recording(images: bool, max_entries: usize) -> (Runtime, Saved) {
+        recording_with(images, max_entries, false)
+    }
+    fn recording_with(images: bool, max_entries: usize, persist: bool) -> (Runtime, Saved) {
         let mut runtime = Runtime::default();
         let mut saved = Saved::default();
         saved.set_options(Options {
             recording: true,
             images,
             max_entries,
+            persist,
         });
         runtime.commit(saved.clone());
         (runtime, saved)
@@ -700,6 +862,62 @@ mod tests {
         );
         assert_eq!(plan(&types(&["text/plain", SENSITIVE]), true), None);
         assert_eq!(plan(&types(&["application/x-private"]), true), None);
+    }
+
+    fn restored(runtime: &Runtime, contents: Vec<Content>) -> Observation {
+        Observation {
+            epoch: runtime.epoch,
+            kind: Observed::Restored(contents),
+        }
+    }
+    fn texts(runtime: &Runtime) -> Vec<&str> {
+        runtime
+            .view
+            .history
+            .iter()
+            .map(|entry| match &entry.content {
+                Content::Text { text, .. } => text.as_str(),
+                _ => "other",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stored_history_merges_once_below_copies_made_since_start() {
+        let (mut runtime, _) = recording_with(false, 8, true);
+        runtime.observe(observed(&runtime, plain("fresh"), Instant::now()));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(2, 2)
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        let image = Content::Image {
+            image: Image::decode(bytes.into_inner()).unwrap(),
+            text: None,
+        };
+        let stored = vec![plain("fresh"), plain("older"), image, plain("oldest")];
+        runtime.observe(restored(&runtime, stored.clone()));
+        // Deduplicated, and images stay out while image capture is off.
+        assert_eq!(texts(&runtime), ["fresh", "older", "oldest"]);
+        let ids: std::collections::HashSet<_> =
+            runtime.view.history.iter().map(|entry| entry.id).collect();
+        assert_eq!(ids.len(), 3);
+        runtime.observe(restored(&runtime, vec![plain("again")]));
+        assert_eq!(texts(&runtime), ["fresh", "older", "oldest"]);
+        // A later copy still goes first.
+        runtime.observe(observed(&runtime, plain("newest"), Instant::now()));
+        assert_eq!(texts(&runtime)[0], "newest");
+    }
+
+    #[test]
+    fn clearing_or_not_persisting_skips_stored_history() {
+        let (mut cleared, _) = recording_with(false, 8, true);
+        cleared.clear();
+        cleared.observe(restored(&cleared, vec![plain("stored")]));
+        assert!(cleared.view.history.is_empty());
+
+        let (mut memory_only, _) = recording(false, 8);
+        memory_only.observe(restored(&memory_only, vec![plain("stored")]));
+        assert!(memory_only.view.history.is_empty());
     }
 
     #[test]
