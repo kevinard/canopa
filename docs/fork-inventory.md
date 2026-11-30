@@ -20,8 +20,8 @@ exists), **Drop** (no longer needed).
 | Fork | Base | Patch size | Used by | Main verdict |
 | --- | --- | --- | --- | --- |
 | winit | 0.30.13 | 29 files, +3,690/−60 | Files, portal, Settings (via iced_winit) | Port to 0.31; upstream focus, inhibitor, parents |
-| iced_winit | 0.14.0 | 6 files, +660/−41 | all ordinary Iced windows | Upstream transient/dialog/token/event batching |
-| iced_runtime | 0.14.0 | 4 files, +632 | same | Public API for the above |
+| iced_winit | 0.14.1 | 6 files, +660/−41 | all ordinary Iced windows | Upstream transient/dialog/token/event batching |
+| iced_runtime | 0.14.1 | 4 files, +632 | same | Public API for the above |
 | iced_layershell | 0.19.1 (waycrate) | 7 files, +266/−16 | Shell, Notify | Replace output/token parts; upstream the rest |
 | layershellev | 0.19.1 (waycrate) | 3 files, +347 | Shell, Notify | Same |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
@@ -40,31 +40,37 @@ Notify) are unaffected.
 
 | # | Area | Size | What it changes | Why | Upstream (2026-11-10) | Verdict |
 | --- | --- | --- | --- | --- | --- | --- |
-| W1 | Wayland drag-and-drop, source and target | ~1,515 lines (41%): `drag_drop.rs`, `handlers.rs`, `pipes.rs` | Native data-device drags from the exact left press, file-URI offers, Copy/Move negotiation, offers retained after Leave/Drop, completion after the origin window closes, pipe I/O off the dispatch thread (≤16 workers, 16 MiB, 5 s) | Files drag and drop; winit 0.30 has none (ADR 0023, 0024; Files ADR 0010/0094/0095) | Merged on master (#4571, 0.31 betas); 0.30 backport refused (#4810). Upstream uses `latest_button_serial()` rather than the exact press | **Replace** with 0.31's API when Iced moves; upstream the exact-origin, retained-offer and bounded-pipe guarantees |
-| W1b | Drag icon (kevinard/winit#8, stacked on W1) | ~150 | `DragDrop::start_with_icon`: an RGBA `DragIcon` with scale and hotspot on a `wl_shm` surface given the drag icon role in `start_drag`, offset with `wl_surface.offset` where available, destroyed when the drag ends | Files shows what is dragged under the pointer (Files ADR 0170) | 0.31's drag source (#4571) is the counterpart to check for icon support when W1 is replaced | **Replace** with W1 on the 0.31 move, keeping an icon |
-| W2 | Keyboard-shortcut inhibition scoped to focus | ~545 (15%) | keyboard-shortcuts-inhibit-v1 manager per surface and seat; Active only when every focused seat acknowledges | GlobalShortcuts editor must receive the keys it configures (ADR 0068) | Issue #2776 open; no code upstream | **Upstream** |
+| W1 | Wayland drag-and-drop, source and target | ~1,515 lines (41%): `drag_drop.rs`, `handlers.rs`, `pipes.rs` | Native data-device drags from the exact left press, file-URI offers, Copy/Move negotiation, offers retained after Leave/Drop, completion after the origin window closes, pipe I/O off the dispatch thread (≤16 workers, 16 MiB, 5 s) | Files drag and drop; winit 0.30 has none (ADR 0023, 0024; Files ADR 0010/0094/0095) | Merged on master (#4571, 0.31 betas); 0.30 backport refused (#4810). Upstream uses `latest_button_serial()` rather than the exact press, aborts a dropped offer on a later enter, and reads pipes without a bound | **Replace** with 0.31's API when Iced moves; upstream the exact-origin, retained-offer and bounded-pipe guarantees |
+| W1b | Drag icon (kevinard/winit#8, stacked on W1) | ~150 | `DragDrop::start_with_icon`: an RGBA `DragIcon` with scale and hotspot on a `wl_shm` surface given the drag icon role in `start_drag`, offset with `wl_surface.offset` where available, destroyed when the drag ends | Files shows what is dragged under the pointer (Files ADR 0170) | 0.31's drag source (#4571) has a `DragIcon`, without a buffer scale | **Replace** with W1 on the 0.31 move, keeping an icon |
+| W2 | Keyboard-shortcut inhibition scoped to focus | ~545 (15%) | keyboard-shortcuts-inhibit-v1 manager per surface and seat; Active only when every focused seat acknowledges | GlobalShortcuts editor must receive the keys it configures (ADR 0068) | Issue #2776 open; no code upstream (#2787 is a 2023 draft) | **Upstream** |
 | W3 | Source-owned shortcut recording | ~1,130 (31%) | Captures base keysym plus effective modifiers before normal dispatch, swallows repeats, cancels on focus/keymap/layout change; xkb helpers | Iced key events lack effective modifiers and arrive after text fields react (ADR 0069) | Nothing upstream | **Keep**; upstream only the xkb helpers |
-| W4 | Focus and activation tied to input | ~405 (11%) | Implements Wayland `focus_window()` (empty upstream) with recent-input tokens; `request_activation_token_for_input()` | Files inspector refocused the wrong Browser (ADR 0021); AppChooser needs a fresh token (ADR 0028) | `focus_window` still `{}`; issue #3633 open | **Upstream** |
-| W4b | Configure and close for retired windows (kevinard/winit#9, stacked on W4) | ~16 | `configure` and `request_close` ignore windows winit already retired instead of `expect("got configure for dead window.")` | W4 keeps a closed source window's xdg role alive until its activation answers, so the compositor can still configure it; Files crashed intermittently after a question window returned focus (2026-11-14) | Upstream has the same `expect` but never keeps a retired role alive | **Upstream with W4** |
-| W5 | Transient and foreign parents before first configure | ~105 (3%) | `with_transient_parent`, `with_foreign_parent` (xdg-foreign-v2 plus xdg-dialog-v1 modal) | Quick Look kept its tiled size when parented late (ADR 0019); portal dialogs parent across processes (ADR 0026) | Issue #4256, PR #4627 open; no xdg-foreign | **Upstream** |
+| W4 | Focus and activation tied to input | ~405 (11%) | Implements Wayland `focus_window()` (empty upstream) with recent-input tokens; `request_activation_token_for_input()` | Files inspector refocused the wrong Browser (ADR 0021); AppChooser needs a fresh token (ADR 0028) | `focus_window` still `{}`; issue #3633 open. Open PR #4782 puts an input serial on stock activation tokens, without an age or focus check | **Upstream** |
+| W4b | Configure and close for retired windows (kevinard/winit#9, stacked on W4) | ~16 | `configure` and `request_close` ignore windows winit already retired instead of `expect("got configure for dead window.")` | W4 keeps a closed source window's xdg role alive until its activation answers, so the compositor can still configure it; Files crashed intermittently after a question window returned focus (2026-11-14) | 0.31 ignores configure and close for dead windows (#4819, merged 2026-11-11); 0.30 keeps the `expect` | **Drop** at 0.31 |
+| W5 | Transient and foreign parents before first configure | ~105 (3%) | `with_transient_parent`, `with_foreign_parent` (xdg-foreign-v2 plus xdg-dialog-v1 modal) | Quick Look kept its tiled size when parented late (ADR 0019); portal dialogs parent across processes (ADR 0026) | 0.31 sets the parent before the first commit (#4819) and has `WindowType::Dialog` with `with_modal` on xdg-dialog-v1 (#4627, merged 2026-11-24), for windows of the same process; no xdg-foreign | **Replace** the transient parent at 0.31; **Upstream** the foreign parent, sharing #4627's single xdg-dialog object |
 
 Several hunks are not rustfmt-formatted; clean them before submission.
 
-## iced_winit and iced_runtime 0.14.0
+## iced_winit and iced_runtime 0.14.1
 
-Iced commit `3997291f`. Iced master (0.15-dev) still uses winit 0.30.13, so the
-0.31 move has not started.
+The tip of Iced's `0.14` branch, `38237dd2` (`iced_winit` 0.14.1, `iced_widget`
+0.14.2), rebased from `595af03a` on 2026-11-30. Iced master (0.15-dev) is a new
+generation (generic widgets, `vello_cpu` instead of tiny-skia, a rewritten
+`text_input`, a new `UserInterface::update`) on `iced-rs/winit`, which is 0.30.13
+plus sctk 0.21 and server-side key repeat; its winit 0.31 move (#3415) is open.
+exwlshell targets iced 0.14, so Canopa stays on this branch until 0.15 is released
+and the layer-shell crates support it.
 
 | # | Change | Why | Depends on winit | Verdict |
 | --- | --- | --- | --- | --- |
 | W1/R1 | `window::open_transient` (`OpenResponse`, parent in `CreateWindow`, set before first configure) | Floating Quick Look and dialogs at requested size (ADR 0019) | W5 | **Upstream** |
 | W2/R1 | `window::open_dialog[_with_activation]` | Portal FileChooser/AppChooser parenting (ADR 0026, 0028) | W5 | **Upstream** |
 | W3/R1 | `window::request_activation_token` (serial-matched, 1 s expiry) | AppChooser hands a fresh token to the chosen app (ADR 0028) | W4 | **Upstream** |
-| W4 | Input-transition boundary: stop a batch at the first `State::Outdated` and requeue the tail | Alt+2, Tab, typing ran against the old Preferences tree; Ctrl+L dropped the first character (ADR 0020) | none | **Upstream**: correctness bug still on master (conflicts with master's new `update` signature) |
+| W4 | Input-transition boundary: stop a batch at the first `State::Outdated` and requeue the tail | Alt+2, Tab, typing ran against the old Preferences tree; Ctrl+L dropped the first character (ADR 0020) | none | **Upstream**: correctness bug still on master; propose stopping inside `UserInterface::update` at the first widget invalidation |
 | W5/R2 | Drag-and-drop adapter and types (`window::drag_drop`) | Files DnD (ADR 0023) | W1 | **Keep** until an upstream API is agreed |
 | W5b/R2b | Drag icons (`DragDrop::start_with_icon`, `Icon`; kevinard/iced#9, stacked on W5) | Files drag icon (Files ADR 0170) | W1b | **Keep** with W5 |
 | W6/R3 | Shortcut inhibition and recording adapter | ADR 0068/0069 | W2, W3 | **Keep**; upstream the inhibitor alone |
-| W7 | `try_next` → `try_recv` | futures-channel deprecation under strict Clippy | none | **Drop** at rebase (master already has it) |
+| W7 | `try_next` → `try_recv` | futures-channel deprecation under strict Clippy | none | **Drop** at 0.15 (master `8a8d94c0`); the `0.14` branch still calls `try_next` |
+| W8 | Wheel-scrolled `text_input` (kevinard/iced#10) | Read a long path or name by scrolling the field sideways without moving the caret | none | **Upstream** as a horizontal scroll action on master's shared text editing core; master's `text_input` is a new implementation |
 
 Minor: `OpenDialog` on non-Wayland backends opens an unparented window instead
 of returning `None` as documented.

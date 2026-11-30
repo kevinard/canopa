@@ -3409,8 +3409,8 @@ dependencies = [
 
 [[package]]
 name = "iced"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_core",
  "iced_debug",
@@ -3425,8 +3425,8 @@ dependencies = [
 
 [[package]]
 name = "iced_core"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "bitflags 2.13.0",
  "bytes",
@@ -3442,8 +3442,8 @@ dependencies = [
 
 [[package]]
 name = "iced_debug"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -3452,8 +3452,8 @@ dependencies = [
 
 [[package]]
 name = "iced_devtools"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_debug",
  "iced_program",
@@ -3476,8 +3476,8 @@ dependencies = [
 
 [[package]]
 name = "iced_futures"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "futures",
  "iced_core",
@@ -3490,8 +3490,8 @@ dependencies = [
 
 [[package]]
 name = "iced_graphics"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "bitflags 2.13.0",
  "bytemuck",
@@ -3548,8 +3548,8 @@ dependencies = [
 
 [[package]]
 name = "iced_program"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -3557,8 +3557,8 @@ dependencies = [
 
 [[package]]
 name = "iced_renderer"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_graphics",
  "iced_tiny_skia",
@@ -3569,8 +3569,8 @@ dependencies = [
 
 [[package]]
 name = "iced_runtime"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "bytes",
  "iced_core",
@@ -3581,8 +3581,8 @@ dependencies = [
 
 [[package]]
 name = "iced_tiny_skia"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3598,8 +3598,8 @@ dependencies = [
 
 [[package]]
 name = "iced_wgpu"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "bitflags 2.13.0",
  "bytemuck",
@@ -3620,7 +3620,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.14.2"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_renderer",
  "log",
@@ -3632,8 +3632,8 @@ dependencies = [
 
 [[package]]
 name = "iced_winit"
-version = "0.14.0"
-source = "git+https://github.com/kevinard/iced?rev=6590c03941200731d06f32ed64c71fb63f344f0f#6590c03941200731d06f32ed64c71fb63f344f0f"
+version = "0.14.1"
+source = "git+https://github.com/kevinard/iced?rev=7637f143d8e4ce8034333693eacdc64a59ee8389#7637f143d8e4ce8034333693eacdc64a59ee8389"
 dependencies = [
  "iced_debug",
  "iced_program",

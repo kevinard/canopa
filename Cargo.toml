@@ -142,19 +142,19 @@ unic-langid = "0.9"
 # two incompatible copies of their shared types. See
 # docs/vendor-maintenance.md and docs/fork-inventory.md.
 winit = { git = "https://github.com/kevinard/winit", rev = "35125e8b470afafcb2b6d1b0033f154af5e310ca" }
-iced = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_core = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_debug = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_devtools = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_futures = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_graphics = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_program = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_renderer = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_runtime = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_tiny_skia = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_wgpu = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_widget = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
-iced_winit = { git = "https://github.com/kevinard/iced", rev = "6590c03941200731d06f32ed64c71fb63f344f0f" }
+iced = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_core = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_debug = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_devtools = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_futures = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_graphics = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_program = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_renderer = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_runtime = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_tiny_skia = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_wgpu = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_widget = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
+iced_winit = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
 iced_layershell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
 iced_layershell_macros = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
 iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
