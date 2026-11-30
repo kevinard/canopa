@@ -73,10 +73,9 @@ flate2.workspace = true
 lzma-rust2.workspace = true
 zstd.workspace = true
 bzip2.workspace = true
-uucore.workspace = true
 shlex.workspace = true
 thiserror.workspace = true
-rustix = { workspace = true, features = ["event", "net"] }
+rustix = { workspace = true, features = ["event", "net", "pipe"] }
 rusqlite.workspace = true
 tempfile.workspace = true
 futures-channel.workspace = true

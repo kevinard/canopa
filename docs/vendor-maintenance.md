@@ -17,7 +17,6 @@ fork's `canopa/main` branch; `Cargo.lock` records the exact commits.
 | [kevinard/iced](https://github.com/kevinard/iced) | iced-rs/iced | iced and all 12 `iced_*` crates Canopa locks | `0.14` branch at `38237dd2` (iced_winit 0.14.1, iced_widget 0.14.2) |
 | [kevinard/exwlshelleventloop](https://github.com/kevinard/exwlshelleventloop) | waycrate/exwlshelleventloop | iced_layershell, iced_layershell_macros, iced_exdevtools, layershellev, waycrate_xkbkeycode | v0.19.1 (`5e39311c`) |
 | [kevinard/reis](https://github.com/kevinard/reis) | ids1024/reis | reis | 0.7.1 (`02bc1b52`) |
-| [kevinard/coreutils](https://github.com/kevinard/coreutils) | uutils/coreutils | uucore, uucore_procs | uucore 0.12.0 (`dc1efd89`) |
 | [kevinard/niri](https://github.com/kevinard/niri) | niri-wm/niri | niri-ipc, canopa-niri-protocol | Niri `0e0d706c`; the `rev` is always the compositor pin in `packaging/forks.json`, so the Shell and Settings speak the IPC and the `canopa-niri-v1` protocol of the compositor they ship with (`scripts/test-fork-sources.py` checks it) |
 
 The layer-shell crates also pull crates.io `dpi` 0.1.2 through `winit-core`
@@ -81,7 +80,6 @@ Each row is one or more tracking PRs in the fork named in the table above.
 | Exported Wayland dialog parents and modal hints | The FileChooser portal needs out-of-process ownership before initial configure. Optional xdg-foreign-v2/xdg-dialog-v1 objects remain owned by the child. |
 | Focus-scoped keyboard shortcut inhibition | A shortcut editor must receive input without freeing existing registrations. The ordinary-window adapter tracks actual permission/focus per seat and retires retained guards with the native owner; layer surfaces decline it. |
 | Source-owned shortcut recording | Capture base symbols and actual post-press native modifiers before widgets, with generation-checked cancellation and consumed-cycle cleanup. The Iced result stream remains bounded and explicit Apply retains permission ownership. |
-| Descriptor copy progress with a per-call pipe | Files needs cooperative cancellation and byte reporting without reopening selected paths or sharing residual pipe data after failures. |
 | Named Wayland output snapshots | The shell plans Bar Surfaces from output names even before a window exists; upstream does not expose this snapshot to application messages. |
 | Activation token context | Banner actions need the originating surface and recent input serial on the existing connection. |
 | Surface-owned idle inhibition | The shell's manual idle-inhibitor module needs optional protocol support, idempotent requests and cleanup when bar surfaces retire. |
@@ -99,6 +97,9 @@ Each row is one or more tracking PRs in the fork named in the table above.
 
 Removed local patches:
 
+- Descriptor copy progress (uucore, kevinard/coreutils): Files now splices
+  through its own per-call pipe and no longer depends on uucore
+  ([ADR 0167](adr/0167-files-copies-bytes-without-uucore.md)).
 - AT-SPI cache signal wrapping (accesskit_unix): upstream 0.24.1 (#819) wraps the
   AddAccessible/RemoveAccessible payloads. Repeat Notify's signature test, the
   Shell native accessibility test and an Orca replacement/retirement check on

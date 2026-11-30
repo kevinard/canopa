@@ -242,12 +242,13 @@ Copy, Merge, Retry, cross-filesystem Move, Recovery export, saved-container
 migration, Undo returns and New Document.
 
 1. Register the private stage and payload in the journal.
-2. Copy the bytes with `uucore::buf_copy::copy_with_progress` on held descriptors
-   (`operations/copy_backend.rs`), checking that the copied count equals the output
+2. Copy the bytes with `copy_with_progress` on held descriptors
+   (`operations/copy_backend.rs`): splice through a private pipe in 64 KiB windows,
+   with a bounded read/write fallback, checking that the copied count equals the output
    length. Large outputs are synced every 32 MiB (write-behind) so progress follows
    the device. On btrfs the whole source is first cloned into the empty output
    (`FICLONE`, `btrfs.rs`): no data is read or written and the copy shares the
-   source's extents. Any refusal truncates the output and uutils copies instead.
+   source's extents. Any refusal truncates the output and the bytes are copied instead.
 3. Fingerprint the output once: size, mode, mtime, type and an XXH3-128 hash of the
    content or raw symlink target (`operations/fingerprint.rs`).
 4. Apply attributes and metadata: permission bits, access and modification times,
@@ -750,14 +751,15 @@ safe even after other programs touched the files.
 could overwrite later work or adopt replacements. Consequence: proof needs the
 recorded kernel identities of the same boot; anything else is review-only.
 
-**uutils moves the bytes; Files keeps Move.** Content copy uses
-`uucore::buf_copy::copy_with_progress` on held descriptors (uucore pinned to the
-kevinard/coreutils fork in the root `Cargo.toml`). `uu_cp::copy` was rejected: its
+**Files moves the bytes and keeps Move.** Content copy splices held descriptors
+in `operations/copy_backend.rs`; it moved out of a uucore fork, which Canopa used
+for nothing else ([ADR 0167](../adr/0167-files-copies-bytes-without-uucore.md)).
+`uu_cp::copy` was rejected: its
 options take only paths (a `/proc/self/fd/N` operand is copied as a symlink) and it
 has no progress, cancellation or conflict hooks. Move is not delegated to `uu_mv`,
 which performs the rename and its cross-device copy-and-remove itself with no hook
 between the copy and source removal, while Files must commit the destination first.
-uucore also keeps exit status in one process-global atomic, which cannot isolate
+uutils also keeps exit status in one process-global atomic, which cannot isolate
 concurrent operations.
 
 **btrfs as an optional fast path.** Clones replace copied bytes, shared extents

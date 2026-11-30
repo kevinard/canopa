@@ -12,6 +12,9 @@ use std::{
 };
 mod attributes;
 mod copy_backend;
+/// The byte mover behind every content copy, exported for `examples/copy_measure.rs`.
+#[doc(hidden)]
+pub use copy_backend::copy_with_progress;
 mod copy_batch;
 pub(crate) mod execution;
 mod fingerprint;
