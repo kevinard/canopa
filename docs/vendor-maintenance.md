@@ -126,7 +126,7 @@ gate) keeps the two in step.
 | --- | --- | --- | --- | --- |
 | [kevinard/niri](https://github.com/kevinard/niri), with [kevinard/smithay](https://github.com/kevinard/smithay) from Niri's lockfile | niri-wm/niri, Smithay/smithay | Niri `0e0d706c`, Smithay `54cf9c10` | `scripts/build-niri.py` | `/usr/lib/canopa/niri` (`canopa-compositor`) |
 | [kevinard/xdg-desktop-portal](https://github.com/kevinard/xdg-desktop-portal) | flatpak/xdg-desktop-portal | 1.22.1 (`1d20fadc`) | `scripts/build-xdg-portal-compat.py` | `/usr/lib/canopa/xdg-desktop-portal` (`canopa`) |
-| [kevinard/cups](https://github.com/kevinard/cups) | OpenPrinting/cups | v2.4.20 (`ef80eeae`) | `scripts/build-cups-authentication.py`, `build-print-ipp-backend.py`, `build-print-ipp-receiver.py` | optional release bundle `lib/canopa/print/` |
+| [kevinard/cups](https://github.com/kevinard/cups) | OpenPrinting/cups | 2.4.x branch at `be1026cd` (2.4.21 pre-release) | `scripts/build-cups-authentication.py`, `build-print-ipp-backend.py`, `build-print-ipp-receiver.py` | optional release bundle `lib/canopa/print/` |
 
 `python3 scripts/fork_sources.py fetch NAME... --archives DIR` downloads and
 verifies the pinned archives. Every builder:
