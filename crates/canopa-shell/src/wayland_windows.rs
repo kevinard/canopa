@@ -579,9 +579,6 @@ impl Dispatch<niri::CanopaNiriV1, ()> for State {
                 state.model.overview_open = open != 0;
                 state.changed = true;
             }
-            niri::Event::OverviewTyped { text } => {
-                state.signals.push(NiriEvent::OverviewTyped(text));
-            }
             niri::Event::WorkspaceLabelClicked { id_hi, id_lo } => {
                 let id = join_id(id_hi, id_lo);
                 state.signals.push(NiriEvent::WorkspaceLabelClicked(id));

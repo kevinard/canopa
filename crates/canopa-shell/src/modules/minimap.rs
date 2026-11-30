@@ -36,7 +36,9 @@ pub struct MinimapColumn {
     /// The column holds the workspace's active window.
     pub active: bool,
     /// The column's left edge in the workspace view, when Niri reports it:
-    /// negative or past the view's width when it is off screen.
+    /// negative or past the view's width when it is off screen. Niri reports
+    /// only tiles at least partly in view; a column it leaves out sits at an
+    /// infinite distance on its side (see `workspace_strip`).
     pub view_x: Option<f64>,
     /// The edge of the view the column is pinned to; it stays on screen while
     /// the rest of the strip scrolls.
@@ -148,6 +150,21 @@ pub(crate) fn workspace_strip(niri: &NiriState, workspace: &niri_ipc::Workspace)
             urgent: window.is_urgent,
             title: window.title.clone().or_else(|| window.app_id.clone()),
         });
+    }
+
+    // Niri gives no position for a column entirely out of view. Once some
+    // column has one, the others are off screen: to the left before the first
+    // positioned column, to the right after it.
+    if let Some(first) = columns.iter().position(|column| column.view_x.is_some()) {
+        for (index, column) in columns.iter_mut().enumerate() {
+            if column.view_x.is_none() {
+                column.view_x = Some(if index < first {
+                    f64::NEG_INFINITY
+                } else {
+                    f64::INFINITY
+                });
+            }
+        }
     }
 
     // Niri fills the working area's height with each column's tiles, so the
@@ -881,6 +898,33 @@ mod tests {
         assert_eq!(strip.active_title(), Some("Window 12"));
         // Without output sizes, the tallest column sets the scale.
         assert_eq!(strip.workspace_height, 1000.0);
+    }
+
+    #[test]
+    fn columns_niri_reports_no_position_for_are_off_screen() {
+        let at = |mut window: niri_ipc::Window, x: Option<f64>| {
+            window.layout.tile_pos_in_workspace_view = x.map(|x| (x, 0.0));
+            window
+        };
+        let mut state = niri(vec![
+            at(window(11, 1, Some((1, 1)), (500.0, 1000.0)), None),
+            at(window(12, 1, Some((2, 1)), (500.0, 1000.0)), Some(-250.0)),
+            at(window(13, 1, Some((3, 1)), (500.0, 1000.0)), Some(250.0)),
+            at(window(14, 1, Some((4, 1)), (500.0, 1000.0)), None),
+        ]);
+        state.output_sizes.insert("eDP-1".into(), (1000.0, 1000.0));
+
+        let shown = strip(&state, "eDP-1").expect("strip");
+        let visible: Vec<_> = (shown.columns.iter())
+            .map(|column| column.visible_range(shown.view))
+            .collect();
+        assert_eq!(visible, [None, Some((0.5, 1.0)), Some((0.0, 1.0)), None]);
+
+        // Without any position (another compositor), every column counts as
+        // visible.
+        let state = niri(vec![window(11, 1, Some((1, 1)), (500.0, 1000.0))]);
+        let shown = strip(&state, "eDP-1").expect("strip");
+        assert_eq!(shown.columns[0].visible_range(shown.view), Some((0.0, 1.0)));
     }
 
     #[test]

@@ -1,8 +1,11 @@
-//! An owned FD, pinned compositor identity and bounded asynchronous protocol.
-//! Dropping the owner closes authority even while UI/RPC futures still exist.
+//! A shortcut lease: pinned compositor identity and a bounded asynchronous
+//! protocol over a socket whose other end is the `gnome_shell` task, which
+//! holds the lease's accelerators in Niri. Dropping the owner closes the
+//! socket, and with it the lease's authority, even while UI/RPC futures still
+//! exist.
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use futures_util::{StreamExt, stream::BoxStream};
-use std::{collections::BTreeMap, os::fd::OwnedFd, path::PathBuf, time::Duration};
+use std::{collections::BTreeMap, path::PathBuf, time::Duration};
 use tokio::{
     io::AsyncWriteExt,
     net::UnixStream,
@@ -11,11 +14,11 @@ use tokio::{
 };
 use zbus::{Connection, names::OwnedUniqueName};
 
+mod gnome_shell;
 #[cfg(test)]
 mod tests;
 mod wire;
-const SERVICE: &str = "org.canopa.Niri.GlobalShortcuts1";
-const PATH: &str = "/org/canopa/Niri/GlobalShortcuts1";
+use gnome_shell::SERVICE;
 const CALL_TIME: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -112,7 +115,6 @@ impl Drop for Lease {
 pub struct Endpoint {
     owner: OwnedUniqueName,
     pid: u32,
-    socket: PathBuf,
 }
 impl Endpoint {
     pub async fn resolve(connection: &Connection, socket: PathBuf) -> Result<Self> {
@@ -131,16 +133,11 @@ impl Endpoint {
                 ipc.peer_cred()?.pid().and_then(|p| u32::try_from(p).ok()) == Some(pid),
                 "Shortcut provider belongs to another compositor"
             );
-            let proxy = proxy(connection, owner.clone()).await?;
-            ensure!(
-                proxy.get_property::<u32>("Version").await? == 1,
-                "Unsupported shortcut provider"
-            );
             ensure!(
                 bus.get_name_owner(SERVICE.try_into()?).await? == owner,
                 "Shortcut owner changed during discovery"
             );
-            Ok(Self { owner, pid, socket })
+            Ok(Self { owner, pid })
         })
         .await?
     }
@@ -158,26 +155,12 @@ impl Endpoint {
                         == self.pid,
                 "Shortcut owner changed"
             );
-            let ipc = UnixStream::connect(&self.socket).await?;
-            ensure!(
-                ipc.peer_cred()?.pid().and_then(|p| u32::try_from(p).ok()) == Some(self.pid),
-                "Shortcut compositor changed process"
-            );
-            let message = connection
-                .call_method(
-                    Some(self.owner.as_str()),
-                    PATH,
-                    Some(SERVICE),
-                    "OpenShortcuts",
-                    &(),
-                )
-                .await?;
-            ensure!(
-                message.header().unix_fds() == Some(1),
-                "Invalid shortcut descriptor count"
-            );
-            let fd: zbus::zvariant::OwnedFd = message.body().deserialize()?;
-            let socket = socket(fd.into(), self.pid)?;
+            let (client, server) = UnixStream::pair()?;
+            tokio::spawn(gnome_shell::serve(
+                server,
+                connection.clone(),
+                self.owner.clone(),
+            ));
             let events = owners
                 .map(|signal| {
                     signal
@@ -186,38 +169,10 @@ impl Endpoint {
                         .and_then(|args| args.new_owner().as_ref().map(ToString::to_string))
                 })
                 .boxed();
-            initialize(socket, events, self.owner.to_string()).await
+            initialize(client, events, self.owner.to_string()).await
         })
         .await?
     }
-}
-async fn proxy(connection: &Connection, owner: OwnedUniqueName) -> zbus::Result<zbus::Proxy<'_>> {
-    zbus::proxy::Builder::<zbus::Proxy<'_>>::new(connection)
-        .destination(owner)?
-        .path(PATH)?
-        .interface(SERVICE)?
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-}
-fn socket(fd: OwnedFd, pid: u32) -> Result<UnixStream> {
-    use rustix::net::{self, AddressFamily, SocketType};
-    ensure!(
-        net::sockopt::socket_type(&fd)? == SocketType::STREAM
-            && net::sockopt::socket_domain(&fd)? == AddressFamily::UNIX
-            && u32::try_from(
-                net::sockopt::socket_peercred(&fd)?
-                    .pid
-                    .as_raw_nonzero()
-                    .get()
-            )
-            .ok()
-                == Some(pid),
-        "Invalid shortcut descriptor origin"
-    );
-    let socket = std::os::unix::net::UnixStream::from(fd);
-    socket.set_nonblocking(true)?;
-    Ok(UnixStream::from_std(socket)?)
 }
 async fn initialize(
     mut socket: UnixStream,

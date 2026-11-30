@@ -55,9 +55,9 @@ with the parent.
 
 ## Compositor contracts
 
-The backend uses Niri's Mutter-compatible ScreenCast service plus private Canopa
-services from the fork. It reads each version property before consent and fails
-closed when one is missing or unknown.
+The backend uses Niri's Mutter-compatible ScreenCast service, its GNOME Shell
+accelerators and private Canopa services from the fork. It reads each version
+property before consent and fails closed when one is missing or unknown.
 
 | Service or protocol | Version check | Used for |
 | --- | --- | --- |
@@ -65,10 +65,10 @@ closed when one is missing or unknown.
 | same | `CanopaSourceVersion` = 1 | Live monitor and window identity; without it, view-only legacy capture |
 | `org.canopa.Niri.RemoteInput1` | `PointerVersion` = 1, `MappedPointerVersion` = 2, `TouchVersion` = 1 | Keyboard, relative and mapped pointer, and touch leases |
 | `org.canopa.Niri.InputCapture1` | `Version` 1 (pointer) or 2 (adds keyboard) | Barriers, zones, activation and capture leases |
-| `org.canopa.Niri.GlobalShortcuts1` | `Version` = 1 | Shortcut reservations and activation |
+| `org.gnome.Shell` (`GrabAccelerators`) | none; upstream Niri | Shortcut reservations and activation |
 | `ext-data-control-v1` or `zwlr_data_control_manager_v1` (Wayland) | protocol presence | Clipboard bridge |
 
-Every private service is reached through the unique bus owner resolved before
+Every compositor service is reached through the unique bus owner resolved before
 consent. The backend checks that the Niri IPC peer belongs to that owner and
 revalidates it before each mutation, so a replacement compositor never inherits
 a grant.
@@ -222,13 +222,17 @@ well as CreateSession2.
 
 ## Global shortcuts
 
-The compositor fork owns admission, resolution against the current keymap,
-reservations and press recipients. Each session owns one authenticated private
-lease (`global_shortcuts/transport.rs`); the Iced helper never receives a
-compositor descriptor. Replacing a set of shortcuts is all-or-nothing against the
-observed generation. Releases go to the client that received the press.
-Activation signals carry the source event time in u64 milliseconds; no
-activation token is fabricated.
+Niri holds the shortcuts as accelerators on `org.gnome.Shell` and matches them
+like its own binds, after them ([ADR 0166](../adr/0166-adopt-upstream-niri-shortcuts-and-overview-typing.md)).
+Each session owns one lease (`global_shortcuts/transport.rs`), served by a task
+that holds the session's accelerators (`transport/gnome_shell.rs`); the Iced
+helper never reaches the compositor. Replacing a set of shortcuts is
+all-or-nothing against the observed generation: new or changed triggers are
+grabbed before the old ones are ungrabbed, and a trigger Niri cannot parse rolls
+the replacement back. Niri does not check accelerators against its binds, so the
+editor reports no conflicts, and a shortcut on a key Niri binds never fires.
+Closing a session ungrabs its accelerators. Activation signals carry Niri's input
+time in milliseconds; Niri's activation token is not passed on.
 
 Bind is attempted once per session and shows every action unchecked. Configure
 reopens the editor and replaces the set atomically on Apply; Cancel keeps the
@@ -278,7 +282,7 @@ and the real frontend, and take explicit executable paths and checksums:
 | `scripts/test-remote-desktop-portal.py`, `test-remote-desktop-pointer.py`, `test-remote-desktop-availability.py` | Keyboard, pointer, EI handoff and availability |
 | `scripts/test-clipboard-portal.py` | Clipboard consent, transfers and revocation |
 | `scripts/test-input-capture-portal.py` | Activation, release, topology, keyboard and clipboard |
-| `scripts/test-global-shortcuts-portal.py` | Review, conflicts, recording, signals |
+| `scripts/test-global-shortcuts-portal.py` | Review, reconfiguration, recording, signals |
 | `scripts/test-usb-portal.py`, `test-usb-frontend.py` | Usb consent and frontend ownership with synthetic devices |
 | `scripts/test-desktop-sharing-package.py` | Portable component staging and verification |
 

@@ -287,8 +287,10 @@ Features that need the fork (the Shell degrades without them):
 
 - `canopa-niri-v1` itself, above.
 - Overview typing: text typed in the overview opens the Applications
-  launcher with that text (Niri config `overview { emit-typed-text; }`, set in
-  `packaging/niri/defaults.kdl`).
+  launcher with that text. Upstream Niri's `focus-on-type-in-overview` layer
+  rule, set for the bar in `packaging/niri/defaults.kdl`, gives the first key to
+  the bar, which turns text keys into the launcher query while the overview is
+  open (`App::overview_typed_text`).
 - `Action::SpawnPlaced`: window session restore (`windows { restore #true; }`)
   and workspace templates (`--open-template NAME`) start applications at a given
   workspace, column and width (`src/app/session_restore.rs`, record in

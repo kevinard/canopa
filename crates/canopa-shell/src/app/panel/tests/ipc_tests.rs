@@ -179,10 +179,15 @@ fn open_menu_replacement_completes_a_pending_dmenu_request() {
     assert_eq!(active_menu_entries(&app)[0].label, "Terminal");
 }
 
-fn overview_typed(app: &mut App, text: &str) {
-    let _ = app.update(Message::Niri(crate::niri::NiriEvent::OverviewTyped(
-        text.into(),
-    )));
+/// A key the bar receives, as Niri hands typing in the overview to it.
+fn overview_typed(app: &mut App, bar: iced::window::Id, text: &str) {
+    let _ = app.update(Message::Surface(
+        crate::app::messages::SurfaceEvent::ActionKeyPressed {
+            window: bar,
+            modifiers: iced::keyboard::Modifiers::default(),
+            key: iced::keyboard::Key::Character(text.into()),
+        },
+    ));
 }
 
 #[test]
@@ -198,9 +203,15 @@ fn typing_in_the_overview_opens_the_launcher_with_the_text() {
         items: Vec::new(),
     };
     let (mut app, _) = App::boot(config_with_menu(launcher), vec![]);
-    app.surface_mut(iced::window::Id::unique());
+    let bar = iced::window::Id::unique();
+    app.surface_mut(bar);
 
-    overview_typed(&mut app, "f");
+    // Keys reach the bar outside the overview too; they don't search.
+    overview_typed(&mut app, bar, "f");
+    assert!(!app.foreground.has_active_panel());
+
+    app.niri.state_mut().overview_open = true;
+    overview_typed(&mut app, bar, "f");
 
     assert_eq!(
         app.foreground.active_panel_tree().unwrap().content,
@@ -216,11 +227,11 @@ fn typing_in_the_overview_opens_the_launcher_with_the_text() {
         app.foreground.active_panel_menu_render_state().search_query,
         "f"
     );
-    // Keys Niri reports before the launcher takes the keyboard are appended,
-    // without opening the launcher again.
+    // Keys the bar receives before the launcher takes the keyboard are
+    // appended, without opening the launcher again.
     let panel = app.foreground.active_panel_window();
-    overview_typed(&mut app, "i");
-    overview_typed(&mut app, "x");
+    overview_typed(&mut app, bar, "i");
+    overview_typed(&mut app, bar, "x");
     assert_eq!(app.niri.overview_query(), "fix");
     assert_eq!(app.foreground.active_panel_window(), panel);
 
@@ -232,9 +243,11 @@ fn typing_in_the_overview_opens_the_launcher_with_the_text() {
 #[test]
 fn typing_in_the_overview_does_nothing_without_a_launcher_menu() {
     let (mut app, _) = App::boot(config_with_menu(menu_with_two_entries()), vec![]);
-    app.surface_mut(iced::window::Id::unique());
+    let bar = iced::window::Id::unique();
+    app.surface_mut(bar);
+    app.niri.state_mut().overview_open = true;
 
-    overview_typed(&mut app, "f");
+    overview_typed(&mut app, bar, "f");
 
     assert!(!app.foreground.has_active_panel());
 }

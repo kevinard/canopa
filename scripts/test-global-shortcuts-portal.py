@@ -37,7 +37,6 @@ def load(name, path):
 
 def verify(args, session, result):
     from gi.repository import Gio, GLib
-    Channel = load('shortcut_lease', ROOT / 'scripts/test-global-shortcuts-lease.py').Channel
     config = session.runtime / 'canopa.kdl'
     config.write_text(f'schema-version 1\nappearance {{ color-scheme "{args.scheme}"; }}\n')
     portals = session.runtime / 'portals'
@@ -296,27 +295,15 @@ binds { F10 { spawn "true"; }; }
             passed('another-public-bind-can-open-and-cancel-while-an-editor-inhibits-shortcuts')
         editor_events = len(events)
         if args.check_editor_inhibition:
+            # The bound key, pressed while its editor inhibits shortcuts.
             keys('-k', 'F9')
-            value, descriptors = observer.call_with_unix_fd_list_sync('org.canopa.Niri.GlobalShortcuts1', '/org/canopa/Niri/GlobalShortcuts1', 'org.canopa.Niri.GlobalShortcuts1', 'OpenShortcuts', GLib.Variant('()', ()), None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, None)
-            probe = Channel(socket.socket(fileno=descriptors.get(value.unpack()[0])))
-            try:
-                assert probe.replace([(99, 'F9')])['error'] == 'conflict'
-            finally:
-                probe.stream.close()
-        click(150, 187)
-        keys('-M', 'ctrl', '-k', 'a', '-m', 'ctrl', 'F10')
-        confirm(window)
-        time.sleep(.5)
-        assert any(w['id'] == window['id'] for w in windows())
-        assert listed(key) == rows
-        session.capture('03-conflict-' + args.scheme + '.png')
         click(150, 187)
         keys('-M', 'ctrl', '-k', 'a', '-m', 'ctrl', 'F11')
         confirm(window)
         gone(window)
         changed = listed(key)
         assert changed[0][1]['trigger_description'] == 'F11', changed
-        passed('conflict-keeps-same-iced-editor-and-old-binding-until-successful-reconfiguration')
+        passed('reconfiguration-replaces-the-binding')
         if args.check_editor_inhibition:
             # The same lease emits input edges before the subsequent committed
             # replacement. Waiting for its directed metadata signal fences the
@@ -449,14 +436,10 @@ binds { F10 { spawn "true"; }; }
 
             window = configure(key)
             record(window)
-            chord(68)
-            confirm(window)
-            assert present(window) and listed(key) == changed
-            record(window)
             chord(87)
             changed = save(window, 'F11')
             activated(87)
-            passed('recorded-reserved-key-conflicts-and-the-same-editor-can-record-a-successful-retry')
+            passed('a-recorded-key-replaces-the-binding-and-activates')
 
             window = configure(key)
             record(window)
@@ -546,11 +529,6 @@ binds { F10 { spawn "true"; }; }
         call(caller, FRONT, again, 'org.freedesktop.portal.Session', 'Close')
         passed('saved-successful-choices-are-history-only-and-canceled-bind-consumes-the-attempt')
 
-        value, descriptors = observer.call_with_unix_fd_list_sync('org.canopa.Niri.GlobalShortcuts1', '/org/canopa/Niri/GlobalShortcuts1', 'org.canopa.Niri.GlobalShortcuts1', 'OpenShortcuts', GLib.Variant('()', ()), None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None, None)
-        replacement = Channel(socket.socket(fileno=descriptors.get(value.unpack()[0])))
-        streams.append(replacement.stream)
-        assert replacement.replace([(99, 'F11')])['error'] is None
-        passed('closed-public-session-releases-its-compositor-registration')
         assert len(result['helper_socket_isolation']) == len(session.shortcut_helpers)
         passed('iced-helpers-never-inherit-backend-or-compositor-sockets')
     finally:
@@ -582,7 +560,7 @@ def main():
     args.niri = freeze_niri(args.niri, args.niri_sha256)
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False)
-    paths = [Path(__file__).resolve(), args.binary, args.niri, args.frontend, ROOT / 'scripts/test-global-shortcuts-lease.py', ROOT / 'scripts/native_compositor.py', ROOT / 'scripts/validate-desktop.py', ROOT / 'packaging/portal/canopa.portal']
+    paths = [Path(__file__).resolve(), args.binary, args.niri, args.frontend, ROOT / 'scripts/native_compositor.py', ROOT / 'scripts/validate-desktop.py', ROOT / 'packaging/portal/canopa.portal']
     if args.portal_descriptor:
         args.portal_descriptor = args.portal_descriptor.resolve(strict=True); paths.append(args.portal_descriptor)
     paths.extend([ROOT / 'scripts/desktop-fixture/portal-parent.c', Path('/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml'), Path('/usr/share/wayland-protocols/unstable/xdg-foreign/xdg-foreign-unstable-v2.xml')])

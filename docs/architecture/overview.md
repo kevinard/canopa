@@ -204,9 +204,9 @@ Session-bus names Canopa processes own:
 | `org.freedesktop.FileManager1` | canopa-files | File manager interface (activation file installed opt-in on Arch) |
 
 Canopa's compositor fork adds `org.canopa.Niri.WindowPreview1` (taskbar
-thumbnails), `org.canopa.Niri.RemoteInput1`, `org.canopa.Niri.InputCapture1` and
-`org.canopa.Niri.GlobalShortcuts1` (desktop sharing). The portal also uses Niri's
-`org.gnome.Mutter.ScreenCast` implementation.
+thumbnails), `org.canopa.Niri.RemoteInput1` and `org.canopa.Niri.InputCapture1`
+(desktop sharing). The portal also uses Niri's `org.gnome.Mutter.ScreenCast`
+implementation, and its `org.gnome.Shell` accelerators for global shortcuts.
 
 ### Local sockets
 
@@ -264,10 +264,10 @@ distribution's `/usr/bin/niri` and its own session are left alone. Shipped
 defaults are [`packaging/niri/defaults.kdl`](../../packaging/niri/defaults.kdl)
 (installed as `/usr/share/canopa/niri-defaults.kdl` and included by the user's
 `niri.kdl`). Canopa relies on fork features: drag-source lifetime, screencast,
-remote input, input capture, shortcut leases, layout and window-parent IPC,
-spawn placement (`SpawnPlaced`, used by window session restore), typed text in
-the overview (`overview { emit-typed-text }`, which opens the launcher), touch
-gestures, window previews and pinned columns. The Shell, Settings and Notify use
+remote input, input capture, window-parent IPC, spawn placement (`SpawnPlaced`,
+used by window session restore), touch gestures, window previews and pinned
+columns. Typing in the overview opens the launcher through upstream Niri's
+`focus-on-type-in-overview` layer rule. The Shell, Settings and Notify use
 the fork's `niri-ipc` crate, pinned to the same commit as the compositor.
 
 Niri draws window frames and the overview. Settings supplies the palette and title typography through

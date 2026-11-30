@@ -1,4 +1,4 @@
-//! Interactive review stays open on conflicts; only Apply proposes a mutation.
+//! Interactive review stays open when Niri refuses a trigger; only Apply proposes a mutation.
 use super::{Actions, Binding, transport::Snapshot};
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};

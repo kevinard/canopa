@@ -83,10 +83,13 @@ layer-rule {
     match namespace="^canopa(-shell)?-wallpaper$"
     place-within-backdrop true
 }
-// Typing in the overview searches the launcher: Niri reports the text and
-// Canopa Shell opens Applications with it.
+// Typing in the overview searches the launcher: Niri hands the first key to
+// Canopa Shell's bar, which opens Applications with it.
+layer-rule {
+    match namespace="^canopa-shell$"
+    focus-on-type-in-overview true
+}
 overview {
-    emit-typed-text
     backdrop-color "#10191d"
     // Each workspace is named above it.
     workspace-labels
