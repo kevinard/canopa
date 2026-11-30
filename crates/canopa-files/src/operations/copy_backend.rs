@@ -1,11 +1,15 @@
-//! Synchronous descriptor-only content and metadata transfer (ADR0153).
+//! Synchronous descriptor-only content and metadata transfer.
 //! Cancellation/checkpoint errors return on the calling thread; no writer can
 //! outlive this call. Cancellation callbacks return Interrupted; changed
 //! selection/placement checks return WouldBlock. Native I/O errors propagate. The caller
 //! owns hashing, sync, cleanup, publication, and durable completion.
 use std::{
-    fs, io,
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    fs,
+    io::{self, Read, Write},
+    os::{
+        fd::AsFd,
+        unix::fs::{MetadataExt, PermissionsExt},
+    },
 };
 
 pub(super) fn copy_regular(
@@ -18,18 +22,100 @@ pub(super) fn copy_regular(
         // namespace checks as a copied window, after the clone.
         return progress(cloned);
     }
-    let copied = uucore::buf_copy::copy_with_progress(input, output, progress)?;
+    let copied = copy_with_progress(input, output, progress)?;
     if output.metadata()?.len() != copied {
         return Err(super::fingerprint::changed());
     }
     Ok(())
 }
 
+/// Copy the input's remaining bytes to the output in 64 KiB windows, reporting
+/// each window to `progress` once it is written, and return the byte count.
+///
+/// `progress(0)` runs before any I/O; an error from it stops the copy and is
+/// returned as is, leaving cleanup to the caller. Bytes move with splice(2)
+/// through a pipe owned by this call, so neither a concurrent copy nor a failed
+/// write can leave buffered data for another one. When either end refuses
+/// splice, the rest is copied with bounded reads and writes. This never clones,
+/// offloads or reflinks (`copy_file_range`), which would bypass the write-behind
+/// and hole accounting of the caller.
+pub fn copy_with_progress(
+    input: &mut fs::File,
+    output: &mut fs::File,
+    mut progress: impl FnMut(u64) -> io::Result<()>,
+) -> io::Result<u64> {
+    const WINDOW: usize = 64 * 1024;
+    progress(0)?;
+    let mut written = 0;
+    if let Ok((reader, writer)) = io::pipe() {
+        loop {
+            match splice(&*input, &writer, WINDOW) {
+                Ok(0) => return Ok(written),
+                Ok(count) => {
+                    let spliced = drain_pipe(&reader, output, count)?;
+                    written += count as u64;
+                    progress(count as u64)?;
+                    if !spliced {
+                        break;
+                    }
+                }
+                Err(rustix::io::Errno::INTR) => {}
+                Err(_) => break,
+            }
+        }
+    }
+    let mut window = vec![0; WINDOW];
+    loop {
+        let count = match input.read(&mut window) {
+            Ok(0) => return Ok(written),
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        output.write_all(&window[..count])?;
+        written += count as u64;
+        progress(count as u64)?;
+    }
+}
+
+/// Move `count` bytes waiting in the pipe to the output, leaving the pipe empty.
+/// Returns `false` when the output refused splice and the bytes were written
+/// with read/write instead.
+fn drain_pipe(pipe: &io::PipeReader, output: &mut fs::File, count: usize) -> io::Result<bool> {
+    let mut remaining = match splice(pipe, &*output, count) {
+        Ok(moved) => count - moved,
+        Err(_) => {
+            let mut window = Vec::with_capacity(count);
+            pipe.take(count as u64).read_to_end(&mut window)?;
+            output.write_all(&window)?;
+            return Ok(false);
+        }
+    };
+    while remaining > 0 {
+        match splice(pipe, &*output, remaining)? {
+            0 => return Err(io::ErrorKind::WriteZero.into()),
+            moved => remaining -= moved,
+        }
+    }
+    Ok(true)
+}
+
+fn splice(from: impl AsFd, to: impl AsFd, length: usize) -> rustix::io::Result<usize> {
+    rustix::pipe::splice(
+        from,
+        None,
+        to,
+        None,
+        length,
+        rustix::pipe::SpliceFlags::empty(),
+    )
+}
+
 /// Clone a whole source into a new, empty output on btrfs (ADR 0152). No data
 /// is read or written: the output shares the source's extents, which btrfs
 /// copies on the next write to either file. Only a fresh copy from the start of
 /// its source qualifies; anything else, and every refusal, returns `None` with
-/// an empty output so uutils copies the bytes. The caller's snapshot checks and
+/// an empty output so the bytes are copied instead. The caller's snapshot checks and
 /// output receipt apply to a clone exactly as to a copy.
 fn clone_regular(input: &fs::File, output: &fs::File) -> io::Result<Option<u64>> {
     use rustix::fs::{SeekFrom, seek};
@@ -78,7 +164,7 @@ impl WriteBehind {
 
 /// Holes of a sparse source, punched in the copy as it is written (ADR0174).
 ///
-/// uutils copies every byte; the holes read as zeros. Each range the source
+/// The copy writes every byte; the holes read as zeros. Each range the source
 /// reports as a hole is punched once the copy has passed it, before the
 /// write-behind sync, so those zeros are dropped from the page cache instead of
 /// reaching the device. The copy keeps the source's logical size and contents
@@ -200,4 +286,65 @@ pub(super) fn restore_metadata(output: &fs::File, metadata: &fs::Metadata) -> io
         times = times.set_accessed(time);
     }
     output.set_times(times)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_with_progress;
+    use std::{
+        fs,
+        io::{self, Read, Seek, Write},
+    };
+
+    fn source(length: usize) -> fs::File {
+        let mut file = tempfile::tempfile().unwrap();
+        let bytes: Vec<u8> = (0..length).map(|index| (index % 251) as u8).collect();
+        file.write_all(&bytes).unwrap();
+        file.rewind().unwrap();
+        file
+    }
+
+    #[test]
+    fn copies_every_byte_in_bounded_windows_after_an_initial_check() {
+        let mut input = source(200 * 1024 + 17);
+        let mut output = tempfile::tempfile().unwrap();
+        let mut steps = Vec::new();
+        let copied = copy_with_progress(&mut input, &mut output, |count| {
+            steps.push(count);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(copied, 200 * 1024 + 17);
+        assert_eq!(steps.first(), Some(&0));
+        assert!(
+            steps[1..]
+                .iter()
+                .all(|&count| count > 0 && count <= 64 * 1024)
+        );
+        assert_eq!(steps.iter().sum::<u64>(), copied);
+        let (mut expected, mut actual) = (Vec::new(), Vec::new());
+        input.rewind().unwrap();
+        input.read_to_end(&mut expected).unwrap();
+        output.rewind().unwrap();
+        output.read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn a_progress_error_stops_the_copy_and_is_returned_unchanged() {
+        let mut input = source(512 * 1024);
+        let mut output = tempfile::tempfile().unwrap();
+        let mut calls = 0;
+        let error = copy_with_progress(&mut input, &mut output, |count| {
+            calls += 1;
+            if count > 0 {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Interrupted);
+        assert_eq!(calls, 2);
+        assert!(output.metadata().unwrap().len() <= 64 * 1024);
+    }
 }

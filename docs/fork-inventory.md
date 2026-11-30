@@ -25,7 +25,6 @@ exists), **Drop** (no longer needed).
 | iced_layershell | 0.19.1 (waycrate) | 7 files, +266/−16 | Shell, Notify | Replace output/token parts; upstream the rest |
 | layershellev | 0.19.1 (waycrate) | 3 files, +347 | Shell, Notify | Same |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
-| uucore | 0.12.0 | 1 file, +51 | Files | Upstream or reimplement (~50 lines) |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 15 files, +196/−21 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
 | CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
@@ -98,14 +97,11 @@ WouldBlock. Needed so RemoteDesktop and InputCapture notice revocation between
 bounded reads (ADR 0046, 0062, 0111); upstream `read()` loops unbounded and
 accepts FDs. **Upstream** (small, opt-in).
 
-## uucore 0.12.0
+## uucore (retired)
 
-`buf_copy::copy_with_progress` (+51): splice through a per-call pipe in 64 KiB
-chunks with a progress/cancellation callback, falling back to bounded
-`io::copy`. Files needs progress and cancellation on already-open descriptors
-(Files ADR 0153, 0155). Upstream exposes only `copy_fast`. **Upstream** as an
-optional variant; otherwise reimplement with rustix `splice` and drop uucore,
-which Files uses for nothing else.
+Files moved its descriptor copy (`copy_with_progress`) out of the
+kevinard/coreutils fork and no longer depends on uucore
+([ADR 0167](adr/0167-files-copies-bytes-without-uucore.md)).
 
 ## Niri and Smithay
 
@@ -230,8 +226,8 @@ keep it as an experimental extra.
 2. **Upstream small bug fixes (days each):** Smithay drag-source lifetime,
    `release_source`; Niri screencast resume, creator lifetime
    (#3258), cast-target pinning, pointer button ownership; the four
-   xdg-desktop-portal patches; the five CUPS fixes; reis `read_chunk`; uucore
-   progress; iced_winit event batching; layershell idle inhibit, retired-window
+   xdg-desktop-portal patches; the five CUPS fixes; reis `read_chunk`;
+   iced_winit event batching; layershell idle inhibit, retired-window
    cleanup, RedrawAll.
 3. **Track PR #1966** and plan RemoteInput and touch as a rebase onto it,
    contributing source ownership and stream identity.

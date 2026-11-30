@@ -54,7 +54,6 @@ lzma-rust2 = { version = "0.25", default-features = false, features = ["std", "e
 zstd = { version = "0.14", default-features = false }
 bzip2 = "0.6"
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
-uucore = { version = "=0.12.0", features = ["buf-copy"] }
 reis = "=0.7.1"
 shlex = "2"
 canopa-panel-protocol = { path = "crates/canopa-panel-protocol" }
@@ -161,7 +160,6 @@ iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev 
 layershellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
 waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
 reis = { git = "https://github.com/kevinard/reis", rev = "c99f5a7195977bec7e4cc06861b7b3b447c75625" }
-uucore = { git = "https://github.com/kevinard/coreutils", rev = "1e4f136e045306ff99dd7387585f42a336a184b2" }
 niri-ipc = { git = "https://github.com/kevinard/niri", rev = "6db15b7150183e114663141418c9e44c0880e0b5" }
 
 # Keep file/line panic backtraces without duplicating full debugger data in

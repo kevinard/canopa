@@ -90,7 +90,7 @@ fn main() {
     let mut input = fs::File::open(root.path().join("large")).unwrap();
     let mut output = fs::File::create(root.path().join("component-output")).unwrap();
     let start = Instant::now();
-    uucore::buf_copy::copy_with_progress(&mut input, &mut output, |_| Ok(())).unwrap();
+    canopa_files::operations::copy_with_progress(&mut input, &mut output, |_| Ok(())).unwrap();
     let mover_us = start.elapsed().as_micros();
     let start = Instant::now();
     output.sync_all().unwrap();
