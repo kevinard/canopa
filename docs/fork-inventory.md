@@ -5,10 +5,10 @@ upstream, replaced by an upstream mechanism, kept, or dropped. This is the
 working list behind the upstreaming plan ([issue #49](https://github.com/kevinard/canopa/issues/49));
 see [fork maintenance](vendor-maintenance.md) for the workflow.
 
-Upstream status was last reviewed on 2026-11-10 by comparing every patch with the
-upstream sources; re-check it before acting on a verdict. ADR numbers refer to the
-decision records in the git history at commit `cb300936` (`docs/adr/`,
-`docs/files/adr/`, `docs/shell/adr/`); their surviving rationale is in
+Upstream status was last reviewed on 2026-11-10 (CUPS on 2026-11-30) by comparing
+every patch with the upstream sources; re-check it before acting on a verdict. ADR
+numbers refer to the decision records in the git history at commit `cb300936`
+(`docs/adr/`, `docs/files/adr/`, `docs/shell/adr/`); their surviving rationale is in
 [`architecture/`](architecture/overview.md).
 
 Recommendation key: **Upstream** (send the change), **Replace** (adopt an
@@ -28,7 +28,7 @@ exists), **Drop** (no longer needed).
 | uucore | 0.12.0 | 1 file, +51 | Files | Upstream or reimplement (~50 lines) |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 15 files, +196/−21 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
-| CUPS | 2.4.20 | 4 patches, +191/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
+| CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
 
 Nothing in the repository records an upstream issue or PR for any fork
 (ADR 0001: "No upstream pull request or public fork is published").
@@ -188,7 +188,10 @@ and Clipboard to Canopa; InputCapture, GlobalShortcuts and Usb need
 | input-capture-phase (+2/−19) | Repeated `Enable` keeps Active; `Release` waits for backend signals | Stale phase denied Clipboard reads; rejected activation desynced state (ADR 0062, 0063) | Unchanged | **Upstream** |
 | usb-ownership (+97/−55) | Validate grants as a unique subset, never more writable; no late grants after Close; recheck/reopen cached FDs; `O_CLOEXEC`; fix ref leak | Implements upstream TODOs for Canopa's USB consent (ADR 0064) | TODOs and leak still present | **Upstream** |
 
-## CUPS 2.4.20
+## CUPS 2.4.x
+
+Commit `be1026cd` on upstream's 2.4.x branch, after v2.4.20 and before the
+2.4.21 tag. Re-pin to `v2.4.21` when it ships.
 
 Used only by the opt-in Print backend (`--experimental-print`); packaged
 sessions route Print to xdg-desktop-portal-gtk and the system libcups. The
@@ -198,15 +201,18 @@ The receiver is a test fixture.
 
 | Patch | Change | Why | Upstream | Verdict |
 | --- | --- | --- | --- | --- |
-| auth: qop/default MD5 | Negotiate `qop=auth`; missing algorithm means MD5 | RFC 7616 challenges without `algorithm=` were rejected (ADR 0101) | Fixed on master/2.5, not 2.4.x | **Replace** at 2.5; ask for backport |
+| auth: qop/default MD5 | Negotiate `qop=auth`; missing algorithm means MD5 | RFC 7616 challenges without `algorithm=` were rejected (ADR 0101) | Not on 2.4.x. Partial on master/2.5 since PR #260 (`5f98700d`): accepts only an exact `qop=auth`, not a list, and writes an empty `algorithm=` when the challenge has none | **Keep** on 2.4.x; at 2.5 adopt upstream's `http->qop` and upstream the gaps |
 | auth: legacy `opaque` | Echo `opaque` in RFC 2069 replies | Required by servers | Still missing | **Upstream** |
-| auth: DigestOptions | Apply the parsed setting | DenyMD5 silently ignored | Fixed in 2.4.x (950643d9, unreleased 2.4.21) | **Drop** at 2.4.21 |
 | auth: credential buffers | 128-byte users, 2,048-byte userpass, refuse truncation, capability symbol | Stock client truncates at 190 bytes (ADR 0094, 0101) | Still 256-byte | **Upstream** the truncation refusal; larger sizes only if required |
 | auth: quoted pairs | Decode `\"`/`\\` in challenge fields, escape in Digest output | 30 of 48 oracle cases failed; consent showed a mis-decoded realm (ADR 0103) | Still raw | **Upstream** |
 | auth: incomplete headers | EOF in headers is an error even with a cached 401 | `cupsSendRequest` looped forever (ADR 0106) | Still present | **Upstream** (a hang) |
 | custom-media | `media-bottom-margin` written to `.bottom`, not `.top` | Custom paper kept a 12.7 mm bottom margin (ADR 0109) | Still present, also libcups3 | **Upstream** (one-line bug) |
 | ipp-backend | Re-encode explicit `printer-resolution` after option conversion | PPD path dropped the chosen resolution (ADR 0110) | Not handled | **Upstream**; keep optional |
-| ipp-receiver (test-only) | Inclusive range check; keep declared MIME formats | Valid custom sizes rejected (ADR 0107, 0108) | Still present | **Upstream** |
+| ipp-receiver (test-only) | Inclusive range check; keep declared MIME formats | Valid custom sizes rejected (ADR 0107, 0108) | Range check still present. Formats: still present on 2.4.x, fixed on master (`4f05fa3b`) | **Upstream** the range check; drop the formats change at 2.5 |
+
+The base contains upstream `950643d9`, which applies `DigestOptions` (DenyMD5
+was silently ignored), so the fork no longer carries that fix. The capability
+marker's version 1 relies on it.
 
 While Print stays opt-in, the release bundle could drop the private runtime and
 keep it as an experimental extra.
