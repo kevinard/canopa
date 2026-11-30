@@ -41,7 +41,7 @@ The daemon runs on Tokio with zbus ([ADR 0017](../notify/adr/0017-tokio-daemon-r
 [ADR 0023](../notify/adr/0023-zbus-for-dbus.md)). Banners are drawn in the same
 process ([ADR 0018](../notify/adr/0018-same-process-ui-for-version-one.md)).
 
-Features: `default = ["gui", "audio"]`. `gui` adds Iced, `iced_layershell`,
+Features: `default = ["gui", "audio"]`. `gui` adds Iced, `iced_exwlshell`,
 Wayland, image preparation, AccessKit and Niri IPC; `audio` adds Rodio. A
 `--no-default-features` build runs `daemon --headless`, `ctl` and
 `panel-provider` and rejects `--service`.
@@ -171,8 +171,8 @@ Banners are Iced layer-shell surfaces that never take keyboard focus
   4,096 pixels per side) ([ADR 0036](../notify/adr/0036-bounded-banner-image-preparation.md)).
   Icons use an indexed, bounded icon-theme lookup that follows the desktop theme
   unless `icons theme="..."` is set ([ADR 0037](../notify/adr/0037-bounded-indexed-icon-discovery.md)).
-- Banner input asks for an `xdg_activation_v1` token from the click's serial and
-  surface (100 ms budget) before publishing `ActivationToken` and `ActionInvoked`.
+- Banner input asks for an `xdg_activation_v1` token on the banner window, from
+  the serial of the input it received there (100 ms budget) before publishing `ActivationToken` and `ActionInvoked`.
 - Banners expose AT-SPI semantics through AccessKit; the first displayed revision
   is announced politely once.
 - If the renderer stops after startup, status reports it and notifications are

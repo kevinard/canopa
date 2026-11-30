@@ -2120,29 +2120,11 @@ impl super::App {
         iced::Task<Message>,
         Option<tokio::sync::oneshot::Receiver<Option<String>>>,
     ) {
-        use iced_layershell::actions::{
-            ActivationTokenCallback, LayerShellCustomAction, LayerShellCustomActionWithId,
-        };
         let Some(window) = self.foreground.active_panel_window() else {
             return (iced::Task::none(), None);
         };
-        let (complete, received) = tokio::sync::oneshot::channel();
-        let complete = std::sync::Mutex::new(Some(complete));
-        let callback = ActivationTokenCallback::new(move |token| {
-            if let Some(complete) = complete.lock().ok().and_then(|mut slot| slot.take()) {
-                let _ = complete.send(token);
-            }
-        });
-        (
-            iced::Task::done(Message::LayerShell(LayerShellCustomActionWithId::new(
-                Some(window),
-                LayerShellCustomAction::RequestActivationToken {
-                    app_id: String::new(),
-                    callback,
-                },
-            ))),
-            Some(received),
-        )
+        let (request, received) = super::layer_shell_message::request_activation_token(window);
+        (request, Some(received))
     }
 }
 

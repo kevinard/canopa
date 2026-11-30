@@ -1,7 +1,7 @@
 //! Retire pointer gesture state when a notification revision changes.
 use super::{BannerTarget, BannerUiMessage};
 use iced::{Element, Renderer, Theme};
-use iced_layershell::reexport::core::{
+use iced_exwlshell::reexport::core::{
     self, Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
     overlay, renderer,
     widget::{Operation, Tree},

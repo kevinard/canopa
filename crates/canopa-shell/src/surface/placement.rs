@@ -1,5 +1,5 @@
 use crate::config::Edge;
-use iced_layershell::reexport::Anchor;
+use iced_exwlshell::reexport::Anchor;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Point {

@@ -134,23 +134,23 @@ impl App {
 }
 
 fn set_inhibition(window: Id, enabled: bool) -> Task<Message> {
-    use iced_layershell::actions::{
-        IdleInhibitionCallback, LayerShellCustomAction, LayerShellCustomActionWithId,
+    use iced_exwlshell::actions::{
+        ExWlShellCustomAction, ExWlShellCustomActionWithId, IdleInhibitionSink,
     };
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     let (sender, receiver) = iced::futures::channel::oneshot::channel();
     let sender = Mutex::new(Some(sender));
-    let callback = IdleInhibitionCallback(Arc::new(move |available| {
+    let sink = IdleInhibitionSink::callback(move |available| {
         if let Ok(mut sender) = sender.lock()
             && let Some(sender) = sender.take()
         {
             let _ = sender.send(available);
         }
-    }));
+    });
     Task::batch([
-        Task::done(Message::LayerShell(LayerShellCustomActionWithId(
+        Task::done(Message::LayerShell(ExWlShellCustomActionWithId(
             Some(window),
-            LayerShellCustomAction::SetIdleInhibition { enabled, callback },
+            ExWlShellCustomAction::SetIdleInhibition { enabled, sink },
         ))),
         Task::perform(
             async move { receiver.await.unwrap_or(false) },

@@ -1,5 +1,5 @@
 use iced::Task;
-use iced_layershell::actions::ActionCallback;
+use iced_exwlshell::actions::RegionActionCB;
 
 use super::{App, Message};
 use crate::surface::bar_geometry::BarGeometry;
@@ -19,10 +19,15 @@ impl App {
             return Task::none();
         }
         let bar = self.bar_for_window(window);
-        let size = BarGeometry::host_size(bar, width);
+        let anchor = bar.edge.anchor();
+        let size = super::layer_shell_message::layer_size(BarGeometry::host_size(bar, width));
         self.surface_mut(window).drawer_width = width;
-        Task::done(Message::SizeChange { id: window, size })
-            .chain(self.drawer_bar_input_region(window))
+        Task::done(Message::LayoutChange {
+            id: window,
+            anchor,
+            size,
+        })
+        .chain(self.drawer_bar_input_region(window))
     }
 
     pub(super) fn drawer_bar_input_region(&self, window: iced::window::Id) -> Task<Message> {
@@ -55,11 +60,11 @@ impl App {
         };
         Task::done(Message::SetInputRegion {
             id: window,
-            callback: ActionCallback::new(move |region| {
-                // The backend reuses its region object across surfaces.
-                region.subtract(0, 0, i32::MAX, i32::MAX);
+            // Each request starts from an empty region.
+            callback: RegionActionCB::new(move |region| {
                 for &(x, y, width, height) in &rectangles {
-                    region.add(x, y, width, height);
+                    // Fails only once the surface is gone.
+                    let _ = region.add(x, y, width, height);
                 }
             }),
         })

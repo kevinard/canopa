@@ -2,7 +2,7 @@
 //! Iced's Sensor reports edge proximity, which is insufficient for this contract.
 use super::{BannerTarget, BannerUiMessage, PendingBannerAcknowledgement};
 use iced::{Element, Renderer, Theme};
-use iced_layershell::reexport::core::{
+use iced_exwlshell::reexport::core::{
     self, Clipboard, Event, Layout, Length, Rectangle, Shell, Size, Vector, Widget, layout, mouse,
     overlay, renderer,
     widget::{Operation, Tree},

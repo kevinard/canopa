@@ -1,5 +1,5 @@
 use iced::Task;
-use iced_layershell::reexport::{
+use iced_exwlshell::reexport::{
     Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption,
 };
 use std::time::Duration;
@@ -52,17 +52,17 @@ fn panel_content_label(content: &crate::surface::panel::PanelContent) -> &'stati
 
 fn panel_window_settings(plan: PanelPhysicalPlan) -> NewLayerShellSettings {
     let anchor = panel_layer_anchor(&plan.edge, plan.width.fills(), plan.height.fills());
-    let mut margin = panel_layer_margin(
+    let mut margin = super::layer_shell_message::margin(panel_layer_margin(
         &plan.edge,
         plan.placement.layer_margin(&plan.edge),
         plan.width,
         plan.height,
-    );
+    ));
     match plan.edge {
-        crate::config::Edge::Left => margin.3 += plan.edge_offset,
-        crate::config::Edge::Right => margin.1 += plan.edge_offset,
-        crate::config::Edge::Top => margin.0 += plan.edge_offset,
-        crate::config::Edge::Bottom => margin.2 += plan.edge_offset,
+        crate::config::Edge::Left => margin.left += plan.edge_offset,
+        crate::config::Edge::Right => margin.right += plan.edge_offset,
+        crate::config::Edge::Top => margin.top += plan.edge_offset,
+        crate::config::Edge::Bottom => margin.bottom += plan.edge_offset,
     }
 
     NewLayerShellSettings {
@@ -70,7 +70,7 @@ fn panel_window_settings(plan: PanelPhysicalPlan) -> NewLayerShellSettings {
         // Respect other reserved bars. Push-bar drawers overlap their own
         // bar's original reservation through the edge margin above.
         exclusive_zone: Some(0),
-        size: Some(plan.layer_size()),
+        size: super::layer_shell_message::layer_size(plan.layer_size()),
         margin: Some(margin),
         layer: Layer::Overlay,
         keyboard_interactivity: KeyboardInteractivity::OnDemand,
@@ -665,29 +665,11 @@ impl App {
         handle: crate::external_panel::ExternalPanelSessionHandle,
         event: crate::external_panel::protocol::ProviderEvent,
     ) -> Task<Message> {
-        use iced_layershell::actions::{
-            ActivationTokenCallback, LayerShellCustomAction, LayerShellCustomActionWithId,
-        };
         let (request, token) = if handle.requests_activation(&event)
             && let Some(window) = self.foreground.active_panel_window()
         {
-            let (complete, received) = tokio::sync::oneshot::channel();
-            let complete = std::sync::Arc::new(std::sync::Mutex::new(Some(complete)));
-            let callback = ActivationTokenCallback::new(move |token| {
-                if let Some(complete) = complete.lock().unwrap().take() {
-                    let _ = complete.send(token);
-                }
-            });
-            (
-                Task::done(Message::LayerShell(LayerShellCustomActionWithId::new(
-                    Some(window),
-                    LayerShellCustomAction::RequestActivationToken {
-                        app_id: String::new(),
-                        callback,
-                    },
-                ))),
-                Some((received, std::time::Instant::now())),
-            )
+            let (request, received) = super::layer_shell_message::request_activation_token(window);
+            (request, Some((received, std::time::Instant::now())))
         } else {
             (Task::none(), None)
         };
@@ -1906,6 +1888,7 @@ mod tests {
         PanelMenuEntryTarget as MenuEntryTarget, dmenu_entry_views, search_menu_entries,
     };
     use super::*;
+    use iced_exwlshell::reexport::LayerSize;
 
     fn panel_position_for_test(
         edge: crate::config::Edge,
@@ -2891,7 +2874,12 @@ mod tests {
                 (1920, 1080),
             ));
             assert_eq!(settings.exclusive_zone, Some(0), "{edge:?}");
-            let (top, right, bottom, left) = settings.margin.unwrap();
+            let iced_exwlshell::reexport::Margin {
+                top,
+                right,
+                bottom,
+                left,
+            } = settings.margin.unwrap();
             let distance = match edge {
                 crate::config::Edge::Top => top,
                 crate::config::Edge::Bottom => bottom,
@@ -2912,7 +2900,7 @@ mod tests {
             (1920, 48),
         ));
 
-        assert_eq!(settings.size, Some((0, 400)));
+        assert_eq!(settings.size, LayerSize::fill_width(400));
         assert!(settings.anchor.contains(Anchor::Left));
         assert!(settings.anchor.contains(Anchor::Right));
         assert_eq!(
@@ -2931,8 +2919,11 @@ mod tests {
             (1920, 48),
         ));
 
-        assert_eq!(settings.size, Some((0, 240)));
-        assert_eq!(settings.margin, Some((0, 0, 0, 0)));
+        assert_eq!(settings.size, LayerSize::fill_width(240));
+        assert_eq!(
+            settings.margin,
+            Some(iced_exwlshell::reexport::Margin::default())
+        );
     }
 
     #[test]
@@ -2945,10 +2936,13 @@ mod tests {
             (48, 1080),
         ));
 
-        assert_eq!(settings.size, Some((320, 0)));
+        assert_eq!(settings.size, LayerSize::fill_height(320));
         assert!(settings.anchor.contains(Anchor::Top));
         assert!(settings.anchor.contains(Anchor::Bottom));
-        assert_eq!(settings.margin, Some((0, 0, 0, 0)));
+        assert_eq!(
+            settings.margin,
+            Some(iced_exwlshell::reexport::Margin::default())
+        );
     }
 
     #[test]
@@ -3005,7 +2999,7 @@ mod tests {
             PlannedDimension::Exact(height) => height,
             _ => unreachable!(),
         };
-        assert_eq!(panel_window_settings(plan).size, Some((372, height)));
+        assert_eq!(panel_window_settings(plan).size, LayerSize::px(372, height));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 use iced::Task;
-use iced_layershell::reexport::KeyboardInteractivity;
+use iced_exwlshell::reexport::KeyboardInteractivity;
 
 use super::{App, Message};
 use crate::modules::{InteractionEvent, Zone};

@@ -12,9 +12,9 @@ use canopa_notify::{
     Urgency, UserRule,
 };
 #[cfg(feature = "gui")]
-use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
+use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, Margin};
 #[cfg(feature = "gui")]
-use iced_layershell::settings::StartMode;
+use iced_exwlshell::settings::StartMode;
 use notifications::{notification, notification_with_body};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -566,10 +566,18 @@ fn notification_banner_surface_maps_to_iced_layer_shell_settings() {
     );
     assert_eq!(
         settings.size,
-        Some((0, 0)),
+        LayerSize::FILL,
         "the compositor assigns both available dimensions"
     );
-    assert_eq!(settings.margin, (12, 12, 16, 8));
+    assert_eq!(
+        settings.margin,
+        Margin {
+            top: 12,
+            right: 12,
+            bottom: 16,
+            left: 8
+        }
+    );
     assert!(
         settings.events_transparent,
         "empty startup must not intercept desktop input"

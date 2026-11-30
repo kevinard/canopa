@@ -88,7 +88,7 @@ iced = { version = "0.14", default-features = false, features = [
   "wayland",
   "image",
 ] }
-iced_layershell = { version = "0.19.1", default-features = false }
+iced_exwlshell = { version = "0.21.4", default-features = false }
 iced_runtime = "0.14"
 iced_renderer = { version = "0.14", default-features = false }
 iced_tiny_skia = { version = "0.14", default-features = false, features = ["image", "wayland"] }
@@ -154,11 +154,11 @@ iced_tiny_skia = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4
 iced_wgpu = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
 iced_widget = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
 iced_winit = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
-iced_layershell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
-iced_layershell_macros = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
-iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
-layershellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
-waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "cf808408f51115d24e2fc8acd245689747748380" }
+exwlshellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
+iced_exwlshell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
+iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
+iced_wayland_subscriber = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
+waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
 reis = { git = "https://github.com/kevinard/reis", rev = "c99f5a7195977bec7e4cc06861b7b3b447c75625" }
 niri-ipc = { git = "https://github.com/kevinard/niri", rev = "6db15b7150183e114663141418c9e44c0880e0b5" }
 

@@ -22,8 +22,9 @@ use iced::{
     widget::{Space, column, container, progress_bar},
     window::Id,
 };
-use iced_layershell::reexport::{
-    Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption,
+use iced_exwlshell::reexport::{
+    Anchor, BlurOption, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
+    OutputOption,
 };
 
 #[cfg(not(test))]
@@ -80,18 +81,22 @@ impl Default for OsdRuntime {
 
 fn settings(output: Option<&str>) -> NewLayerShellSettings {
     NewLayerShellSettings {
-        size: Some((WIDTH, HEIGHT)),
+        size: LayerSize::px(WIDTH, HEIGHT),
         layer: Layer::Overlay,
         anchor: Anchor::Bottom,
         // Respect bars' reservations, so it never covers a bottom bar.
         exclusive_zone: Some(0),
-        margin: Some((0, 0, BOTTOM_MARGIN, 0)),
+        margin: Some(Margin {
+            bottom: BOTTOM_MARGIN,
+            ..Margin::default()
+        }),
         keyboard_interactivity: KeyboardInteractivity::None,
         events_transparent: true,
         output_option: output.map_or(OutputOption::Active, |output| {
             OutputOption::OutputName(output.into())
         }),
         namespace: Some("canopa-shell-osd".into()),
+        blur_option: BlurOption::None,
     }
 }
 

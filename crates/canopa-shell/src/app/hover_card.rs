@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use iced::Task;
-use iced_layershell::actions::{LayerShellCustomAction, LayerShellCustomActionWithId};
+use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId};
 
 use super::messages::PointerChange;
 use super::{App, Message};
@@ -414,14 +414,16 @@ impl App {
             let tree = entry.tree.clone();
             if crate::surface::tooltip_popup::popup_size(&tree) != before {
                 let settings = self.tooltip_window_settings(target_window, &tree);
-                if let Some(size) = settings.size {
-                    tasks.push(Task::done(Message::SizeChange { id: popup, size }));
-                }
+                tasks.push(Task::done(Message::LayoutChange {
+                    id: popup,
+                    anchor: settings.anchor,
+                    size: settings.size,
+                }));
                 if let Some(margin) = settings.margin {
                     tasks.push(Task::done(Message::LayerShell(
-                        LayerShellCustomActionWithId::new(
+                        ExWlShellCustomActionWithId::new(
                             Some(popup),
-                            LayerShellCustomAction::MarginChange(margin),
+                            ExWlShellCustomAction::MarginChange(margin),
                         ),
                     )));
                 }

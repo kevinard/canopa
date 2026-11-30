@@ -1,6 +1,6 @@
 use iced::Task;
-use iced_layershell::actions::IcedNewPopupSettings;
-use iced_layershell::reexport::KeyboardInteractivity;
+use iced_exwlshell::actions::IcedNewPopupSettings;
+use iced_exwlshell::reexport::{KeyboardInteractivity, PixelSize, Position};
 
 use super::app_effects::AppEffect;
 use super::{App, Message};
@@ -54,11 +54,11 @@ fn menu_popup_window_settings(
     );
 
     IcedNewPopupSettings::at_position_on_current_surface(
-        size,
-        (placement.position.x, placement.position.y),
+        PixelSize::px(size.0.max(1), size.1.max(1)),
+        Position::new(placement.position.x, placement.position.y),
     )
-    .anchor(iced_layershell::reexport::PopupAnchor::TopLeft)
-    .gravity(iced_layershell::reexport::PopupGravity::BottomRight)
+    .anchor(iced_exwlshell::reexport::PopupAnchor::TopLeft)
+    .gravity(iced_exwlshell::reexport::PopupGravity::BottomRight)
 }
 
 impl App {
@@ -299,6 +299,7 @@ impl App {
 mod tests {
     use crate::app::{App, Message, messages, surfaces};
     use crate::config::Config;
+    use iced_exwlshell::reexport::{PixelSize, Position};
 
     fn make_config() -> Config {
         Config::default()
@@ -927,12 +928,13 @@ mod tests {
         };
         let settings = super::menu_popup_window_settings(&crate::config::Edge::Bottom, 48, &tree);
 
-        assert_eq!(settings.size, crate::surface::menu_popup::popup_size(&tree));
+        let (width, height) = crate::surface::menu_popup::popup_size(&tree);
+        assert_eq!(settings.size, PixelSize::px(width, height));
         assert_eq!(
             settings.placement,
-            iced_layershell::reexport::PopupPlacement::Position((
+            iced_exwlshell::reexport::PopupPlacement::Position(Position::new(
                 350,
-                -(crate::surface::menu_popup::popup_size(&tree).1 as i32),
+                -(height as i32)
             )),
         );
     }
@@ -956,10 +958,11 @@ mod tests {
         };
         let settings = super::menu_popup_window_settings(&crate::config::Edge::Top, 48, &tree);
 
-        assert_eq!(settings.size, crate::surface::menu_popup::popup_size(&tree));
+        let (width, height) = crate::surface::menu_popup::popup_size(&tree);
+        assert_eq!(settings.size, PixelSize::px(width, height));
         assert_eq!(
             settings.placement,
-            iced_layershell::reexport::PopupPlacement::Position((350, 48)),
+            iced_exwlshell::reexport::PopupPlacement::Position(Position::new(350, 48)),
         );
     }
 }

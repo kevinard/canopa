@@ -291,12 +291,13 @@ Patched upstream projects live in GitHub forks under `kevinard/`, each with a
 in this repository.
 
 - **Rust crates** are patched in the root `Cargo.toml` `[patch.crates-io]`
-  section by git `rev`: winit, the iced crates, iced_layershell and layershellev
+  section by git `rev`: winit, the iced crates, iced_exwlshell and exwlshellev
   (exwlshelleventloop), reis and niri-ipc. They carry Wayland
   transient parents, foreign-parent dialogs, input-bound focus and activation
   tokens, data-device drag and drop, keyboard-shortcut inhibition and recording,
-  the input batch boundary, layer-shell output snapshots, activation tokens, idle
-  inhibition and retired-window cleanup, and an EIS read fix for desktop sharing.
+  the input batch boundary, layer-shell activation tokens bound to the interacting
+  surface, idle inhibition, redraw notifications and replies to the forked window
+  actions, and an EIS read fix for desktop sharing.
 - **Separately built programs** are pinned by fork commit and archive SHA-256 in
   [`packaging/forks.json`](../../packaging/forks.json): the Niri compositor (with
   a Smithay fork), the xdg-desktop-portal frontend, and an optional private CUPS

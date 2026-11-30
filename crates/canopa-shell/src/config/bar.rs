@@ -1,4 +1,4 @@
-use iced_layershell::reexport::Anchor;
+use iced_exwlshell::reexport::Anchor;
 
 use super::style::Style;
 
@@ -255,12 +255,12 @@ pub enum BarLayer {
 }
 
 impl BarLayer {
-    pub fn layer_shell(self) -> iced_layershell::reexport::Layer {
+    pub fn layer_shell(self) -> iced_exwlshell::reexport::Layer {
         match self {
-            BarLayer::Background => iced_layershell::reexport::Layer::Background,
-            BarLayer::Bottom => iced_layershell::reexport::Layer::Bottom,
-            BarLayer::Top => iced_layershell::reexport::Layer::Top,
-            BarLayer::Overlay => iced_layershell::reexport::Layer::Overlay,
+            BarLayer::Background => iced_exwlshell::reexport::Layer::Background,
+            BarLayer::Bottom => iced_exwlshell::reexport::Layer::Bottom,
+            BarLayer::Top => iced_exwlshell::reexport::Layer::Top,
+            BarLayer::Overlay => iced_exwlshell::reexport::Layer::Overlay,
         }
     }
 }
@@ -281,7 +281,7 @@ impl Edge {
         matches!(self, Edge::Top | Edge::Bottom)
     }
 
-    /// Map this edge to iced_layershell anchor bits.
+    /// Map this edge to layer-shell anchor bits.
     ///
     /// Side edges (left/right) stretch the full screen height.
     /// Top/bottom edges stretch the full screen width.

@@ -16,7 +16,7 @@ fn graphical_stack_does_not_enable_linux_theme_detection() {
     assert!(workspace_manifest.contains("iced = { version = \"0.14\", default-features = false"));
     assert!(
         workspace_manifest
-            .contains("iced_layershell = { version = \"0.19.1\", default-features = false")
+            .contains("iced_exwlshell = { version = \"0.21.4\", default-features = false")
     );
     assert!(!workspace_manifest.contains("linux-theme-detection"));
     assert!(!crate_manifest.contains("mundy"));

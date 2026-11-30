@@ -7,7 +7,7 @@
 use std::time::{Duration, Instant};
 
 use iced::Task;
-use iced_layershell::actions::{LayerShellCustomAction, LayerShellCustomActionWithId};
+use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId};
 
 use super::{App, Message};
 use crate::config::BarVisibility;
@@ -151,9 +151,9 @@ impl App {
                 self.surfaces.surface_mut(window).auto_hide.hide_at = Some(now);
             }
             tasks.push(Task::done(Message::LayerShell(
-                LayerShellCustomActionWithId::new(
+                ExWlShellCustomActionWithId::new(
                     Some(window),
-                    LayerShellCustomAction::ExclusiveZoneChange(zone),
+                    ExWlShellCustomAction::ExclusiveZoneChange(zone),
                 ),
             )));
         }

@@ -271,7 +271,7 @@ display left apart and shifts the arrangement to start at 0, 0; sizes are rounde
 Niri rounds them. `display::validate` refuses typed overlapping positions. The
 drawing's scale comes from the displays' sizes only, so it does not change while
 they move. While Displays has focus with several displays, Settings runs
-`canopa-settings identify-displays` (`src/identify.rs`, an `iced_layershell` overlay
+`canopa-settings identify-displays` (`src/identify.rs`, an `iced_exwlshell` overlay
 per output) and writes the labels to its standard input as JSON lines; dropping the
 process removes them. Names Niri reports as "Unknown" come from the connector's EDID
 in `/sys/class/drm`.

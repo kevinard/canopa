@@ -53,6 +53,7 @@ mod tray;
 mod view;
 mod visibility;
 mod wallpaper;
+mod wayland_outputs;
 mod widget_ops;
 mod workspace_menu;
 
@@ -67,6 +68,9 @@ pub(crate) struct App {
     config: Config,
     configuration: configuration::ConfigurationRuntime,
     eligible_outputs: eligible_outputs::EligibleOutputState,
+    /// The runtime's shell broadcast, which reports Wayland outputs; absent in unit tests.
+    shell_events: Option<iced_exwlshell::shell::ShellReceiver>,
+    wayland_outputs: wayland_outputs::WaylandOutputs,
     wallpaper: wallpaper::Wallpaper,
     shared: shared::SharedContext,
     surfaces: surfaces::SurfaceManager,
@@ -131,22 +135,23 @@ pub enum Message {
         generation: u64,
         message: Box<Message>,
     },
-    LayerShell(iced_layershell::actions::LayerShellCustomActionWithId),
+    LayerShell(iced_exwlshell::actions::ExWlShellCustomActionWithId),
     NewLayerShell {
-        settings: iced_layershell::reexport::NewLayerShellSettings,
+        settings: iced_exwlshell::reexport::NewLayerShellSettings,
         id: iced::window::Id,
     },
     SetInputRegion {
         id: iced::window::Id,
-        callback: iced_layershell::actions::ActionCallback,
+        callback: iced_exwlshell::actions::RegionActionCB,
     },
-    SizeChange {
+    LayoutChange {
         id: iced::window::Id,
-        size: (u32, u32),
+        anchor: iced_exwlshell::reexport::Anchor,
+        size: iced_exwlshell::reexport::LayerSize,
     },
     KeyboardInteractivityChange {
         id: iced::window::Id,
-        keyboard_interactivity: iced_layershell::reexport::KeyboardInteractivity,
+        keyboard_interactivity: iced_exwlshell::reexport::KeyboardInteractivity,
     },
     RemoveWindow(iced::window::Id),
     CanopaAccessibilityFrame(iced::window::Id),
@@ -164,7 +169,8 @@ pub enum Message {
     Ipc(messages::IpcEvent),
     ExternalPanel(messages::ExternalPanelEvent),
     Surface(messages::SurfaceEvent),
-    WaylandOutputSnapshot(Vec<String>),
+    /// A named Wayland output appeared, changed or went away.
+    WaylandOutput(wayland_outputs::Change),
     Menu(messages::MenuEvent),
     Panel(messages::PanelEvent),
     Modules(messages::ModuleRuntimeEvent),
@@ -214,7 +220,7 @@ impl Message {
     fn diagnostic_label(&self) -> &'static str {
         match self {
             Message::Surface(event) => event.diagnostic_label(),
-            Message::WaylandOutputSnapshot(_) => "WaylandOutputSnapshot",
+            Message::WaylandOutput(_) => "WaylandOutput",
             Message::Configuration(_) => "Configuration",
             Message::Notice(_) => "Notice",
             Message::Session(_) => "Session",
@@ -254,7 +260,7 @@ impl Message {
     fn perf_label(&self) -> &'static str {
         match self {
             Message::Surface(messages::SurfaceEvent::Tick) => "Surface::Tick",
-            Message::WaylandOutputSnapshot(_) => "WaylandOutputSnapshot",
+            Message::WaylandOutput(_) => "WaylandOutput",
             Message::Ipc(_) => "Ipc",
             Message::ExternalPanel(_) => "ExternalPanel",
             Message::Surface(_) => "Surface",
@@ -285,12 +291,6 @@ impl Message {
             Message::PerfReport => "PerfReport",
             _ => "LayerShell",
         }
-    }
-}
-
-impl From<iced_layershell::WaylandOutputSnapshot> for Message {
-    fn from(snapshot: iced_layershell::WaylandOutputSnapshot) -> Self {
-        Message::WaylandOutputSnapshot(snapshot.outputs)
     }
 }
 
@@ -335,7 +335,7 @@ impl App {
     }
 
     /// `allowed_outputs`: output names to create windows on. Empty means no concrete Outputs
-    /// are known yet, so no Bar Surfaces are created until a Wayland Output Snapshot arrives.
+    /// are known yet, so no Bar Surfaces are created until a named Wayland output is reported.
     #[cfg(test)]
     pub(crate) fn boot(config: Config, allowed_outputs: Vec<String>) -> (Self, Task<Message>) {
         let eligible_outputs = if allowed_outputs.is_empty() {
@@ -376,6 +376,8 @@ impl App {
             config,
             configuration: Default::default(),
             eligible_outputs,
+            shell_events: None,
+            wayland_outputs: Default::default(),
             wallpaper: Default::default(),
             shared: shared::SharedContext::new(),
             surfaces,
@@ -558,7 +560,7 @@ impl App {
                 | messages::SurfaceEvent::PointerPressed(window),
             ) if self.osd.contains(window) => Task::none(),
             Message::Surface(event) => self.handle_surface_event(event),
-            Message::WaylandOutputSnapshot(outputs) => self.handle_wayland_output_snapshot(outputs),
+            Message::WaylandOutput(change) => self.handle_wayland_output(change),
             Message::Ipc(event) => self.handle_ipc_event(event),
             Message::ExternalPanel(event) => self.handle_external_panel_event(event),
             Message::Menu(event) => self.handle_menu_event(event),
@@ -1820,7 +1822,7 @@ mod tests {
         assert_eq!(module.module_type(), descriptor.config_name);
     }
 
-    // --- Wayland Output Snapshot tests ---
+    // --- Wayland output tests ---
 
     #[test]
     fn compositor_workspaces_do_not_open_bar_surfaces() {
@@ -1846,12 +1848,9 @@ mod tests {
     }
 
     #[test]
-    fn wayland_output_snapshot_opens_surface_for_new_output() {
+    fn wayland_outputs_opens_surface_for_new_output() {
         let (mut app, _) = App::boot(make_config(), vec!["eDP-1".into()]);
-        let _ = app.update(Message::WaylandOutputSnapshot(vec![
-            "eDP-1".into(),
-            "DP-1".into(),
-        ]));
+        let _ = app.set_wayland_outputs_for_test(&["eDP-1", "DP-1"]);
         let known_names: Vec<&str> = app
             .surfaces
             .values()
@@ -1864,10 +1863,10 @@ mod tests {
     }
 
     #[test]
-    fn wayland_output_snapshot_no_duplicate_for_known_output() {
+    fn wayland_outputs_no_duplicate_for_known_output() {
         let (mut app, _) = App::boot(make_config(), vec!["eDP-1".into()]);
         let before = app.surfaces.len();
-        let _ = app.update(Message::WaylandOutputSnapshot(vec!["eDP-1".into()]));
+        let _ = app.set_wayland_outputs_for_test(&["eDP-1"]);
         assert_eq!(
             app.surfaces.len(),
             before,
@@ -1876,16 +1875,32 @@ mod tests {
     }
 
     #[test]
-    fn wayland_output_snapshot_removes_surfaces_for_missing_outputs() {
+    fn wayland_outputs_removes_surfaces_for_missing_outputs() {
         let (mut app, _) = App::boot(make_config(), vec!["eDP-1".into()]);
 
-        let _ = app.update(Message::WaylandOutputSnapshot(Vec::new()));
+        let _ = app.set_wayland_outputs_for_test(&[]);
 
         assert!(app.surfaces.is_empty());
     }
 
     #[test]
-    fn wayland_output_snapshot_skips_untargeted_output() {
+    fn output_events_plan_bars_once_named_and_retire_them_on_removal() {
+        let (mut app, _) = App::boot(make_config(), Vec::new());
+        assert!(app.surfaces.is_empty());
+        let _ = app.update(Message::WaylandOutput(wayland_outputs::Change::Named {
+            global: 4,
+            name: "eDP-1".into(),
+        }));
+        assert!(!app.surfaces.is_empty());
+        assert!(app.surfaces.values().all(|s| s.output_name == "eDP-1"));
+        let _ = app.update(Message::WaylandOutput(wayland_outputs::Change::Removed {
+            global: 4,
+        }));
+        assert!(app.surfaces.is_empty());
+    }
+
+    #[test]
+    fn wayland_outputs_skips_untargeted_output() {
         use crate::config::BarConfig;
         let config = Config {
             appearance: Default::default(),
@@ -1904,10 +1919,7 @@ mod tests {
         };
         let (mut app, _) = App::boot(config, vec!["eDP-1".into()]);
         let before = app.surfaces.len();
-        let _ = app.update(Message::WaylandOutputSnapshot(vec![
-            "eDP-1".into(),
-            "HDMI-A-1".into(),
-        ]));
+        let _ = app.set_wayland_outputs_for_test(&["eDP-1", "HDMI-A-1"]);
         assert_eq!(
             app.surfaces.len(),
             before,
@@ -1918,7 +1930,7 @@ mod tests {
     // --- Story 9.1: App-level multi-bar tests ---
 
     #[test]
-    fn wayland_output_snapshot_gets_all_targeting_bar() {
+    fn wayland_outputs_gets_all_targeting_bar() {
         use crate::config::BarConfig;
         let config = Config {
             appearance: Default::default(),
@@ -1935,10 +1947,7 @@ mod tests {
             panel_providers: vec![],
         };
         let (mut app, _) = App::boot(config, vec!["eDP-1".into()]);
-        let _ = app.update(Message::WaylandOutputSnapshot(vec![
-            "eDP-1".into(),
-            "DP-1".into(),
-        ]));
+        let _ = app.set_wayland_outputs_for_test(&["eDP-1", "DP-1"]);
         let output_names: Vec<&str> = app
             .surfaces
             .values()
@@ -1952,7 +1961,7 @@ mod tests {
     }
 
     #[test]
-    fn wayland_output_snapshot_creates_one_surface_per_bar_targeting_output() {
+    fn wayland_outputs_creates_one_surface_per_bar_targeting_output() {
         use crate::config::BarConfig;
         let config = Config {
             appearance: Default::default(),
@@ -1977,10 +1986,7 @@ mod tests {
         };
         let (mut app, _) = App::boot(config, vec!["eDP-1".into()]);
         let before = app.surfaces.len();
-        let _ = app.update(Message::WaylandOutputSnapshot(vec![
-            "eDP-1".into(),
-            "DP-1".into(),
-        ]));
+        let _ = app.set_wayland_outputs_for_test(&["eDP-1", "DP-1"]);
         assert_eq!(
             app.surfaces.len(),
             before + 2,
@@ -1989,7 +1995,7 @@ mod tests {
     }
 
     #[test]
-    fn wayland_output_snapshot_creates_horizontal_and_side_bars() {
+    fn wayland_outputs_creates_horizontal_and_side_bars() {
         let config = Config {
             appearance: Default::default(),
             osd: Default::default(),
@@ -2013,7 +2019,7 @@ mod tests {
             panel_providers: vec![],
         };
         let (mut app, _) = App::boot(config, vec![]);
-        let _ = app.update(Message::WaylandOutputSnapshot(vec!["DP-1".into()]));
+        let _ = app.set_wayland_outputs_for_test(&["DP-1"]);
         // Both bars must be registered for DP-1.
         let names: Vec<String> = app
             .surfaces
@@ -2040,16 +2046,30 @@ pub(crate) fn glass_region(
     window: Option<iced::window::Id>,
     shape: Option<canopa_ui::glass::Shape>,
 ) -> Task<Message> {
-    use iced_layershell::actions::{LayerShellCustomAction, LayerShellCustomActionWithId};
+    use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId};
+    use iced_exwlshell::reexport::{BlurOption, BlurRegion};
     let Some(window) = window else {
         return Task::none();
     };
     if crate::theme::appearance().high_contrast() {
         return Task::none();
     }
-    Task::done(Message::LayerShell(LayerShellCustomActionWithId(
+    let blur = shape.map_or(BlurOption::None, |shape| {
+        BlurOption::Region(
+            canopa_ui::glass::rectangles(shape)
+                .into_iter()
+                .map(|(x, y, width, height)| BlurRegion {
+                    x,
+                    y,
+                    width,
+                    height,
+                })
+                .collect(),
+        )
+    });
+    Task::done(Message::LayerShell(ExWlShellCustomActionWithId(
         Some(window),
-        LayerShellCustomAction::SetBlurRegion(shape.map(canopa_ui::glass::rectangles)),
+        ExWlShellCustomAction::BlurOptionChange(blur),
     )))
 }
 

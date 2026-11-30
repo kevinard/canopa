@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use iced::{Element, Length, Task, widget::image, window::Id};
-use iced_layershell::reexport::{
-    Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption,
+use iced_exwlshell::reexport::{
+    Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
 };
 
 use super::{App, Message, eligible_outputs::EligibleOutputState};
@@ -83,7 +83,7 @@ impl Wallpaper {
 fn settings(output: &str) -> NewLayerShellSettings {
     NewLayerShellSettings {
         anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
-        size: Some((0, 0)),
+        size: LayerSize::FILL,
         layer: Layer::Background,
         exclusive_zone: Some(-1),
         keyboard_interactivity: KeyboardInteractivity::None,
