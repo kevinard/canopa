@@ -863,11 +863,14 @@ mod tests {
         app.perf = Some(super::perf::PerfTracker::default());
 
         let _ = app.update(Message::Niri(NiriEvent::Snapshot(Default::default())));
-        let _ = app.update(Message::Niri(NiriEvent::OverviewTyped("a".into())));
+        let _ = app.update(Message::Niri(NiriEvent::WorkspaceLabelClicked(1)));
 
         let snapshot = app.perf.as_ref().unwrap().snapshot_and_reset();
         assert_eq!(snapshot.updates.get("Niri::Snapshot"), Some(&1));
-        assert_eq!(snapshot.updates.get("Niri::OverviewTyped"), Some(&1));
+        assert_eq!(
+            snapshot.updates.get("Niri::WorkspaceLabelClicked"),
+            Some(&1)
+        );
     }
 
     #[test]

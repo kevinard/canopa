@@ -1,7 +1,8 @@
 # Niri scrolling-layout integration
 
 Date: 2026-11-14
-Status: accepted
+Status: accepted; the overview typing and `viewport-ipc` parts are superseded by
+[ADR 0166](../../adr/0166-adopt-upstream-niri-shortcuts-and-overview-typing.md)
 
 The Shell exposes Niri's scrolling layout through the minimap, taskbar layout
 menu, window previews, session restore, workspace templates, overview typing and

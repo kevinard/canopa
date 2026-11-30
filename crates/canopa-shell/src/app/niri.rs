@@ -159,7 +159,6 @@ impl App {
                 Task::none()
             }
             NiriEvent::Snapshot(snapshot) => self.apply_compositor_snapshot(snapshot),
-            NiriEvent::OverviewTyped(text) => self.search_from_overview(&text),
             // Clicking a workspace's name in the overview renames it.
             NiriEvent::WorkspaceLabelClicked(id) => {
                 let workspace = (self.niri.state().workspaces.iter())
@@ -237,13 +236,13 @@ impl App {
         self.push_focused_window_state();
     }
 
-    /// Typing in the overview searches the launcher: the first key opens the
-    /// launcher over the overview with the text, and keys Niri reports before
-    /// the launcher takes the keyboard extend it. Niri gives the keyboard to
-    /// the launcher's top-layer surface while the overview stays open, so no
-    /// key reaches a window in between; the overview closes with the
-    /// launcher (`finish_overview_search`).
-    fn search_from_overview(&mut self, text: &str) -> Task<Message> {
+    /// Typing in the overview searches the launcher. Niri's
+    /// `focus-on-type-in-overview` layer rule gives the first unbound key to
+    /// the bar; that key opens the launcher over the overview with its text,
+    /// and keys the bar receives before the launcher takes the keyboard extend
+    /// it. The overview stays open, so no key reaches a window in between; it
+    /// closes with the launcher (`finish_overview_search`).
+    pub(super) fn search_from_overview(&mut self, text: &str) -> Task<Message> {
         let Some(menu) = self
             .config
             .menus
@@ -257,8 +256,8 @@ impl App {
         else {
             return Task::none();
         };
-        // Keys typed before the launcher takes the keyboard still arrive from
-        // the overview; they extend the query of the launcher already opening.
+        // Keys typed before the launcher takes the keyboard still arrive at
+        // the bar; they extend the query of the launcher already opening.
         let launcher_open = self.foreground.active_panel_tree().is_some_and(|tree| {
             tree.content == crate::surface::panel::PanelContent::Menu(menu.clone())
         });

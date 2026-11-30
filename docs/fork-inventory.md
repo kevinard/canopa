@@ -26,7 +26,7 @@ exists), **Drop** (no longer needed).
 | layershellev | 0.19.1 (waycrate) | 3 files, +347 | Shell, Notify | Same |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
 | uucore | 0.12.0 | 1 file, +51 | Files | Upstream or reimplement (~50 lines) |
-| Niri + Smithay | Niri b22eb842, Smithay 8a270232 | 41 files, +11,191/−230 (Niri); 8 files, +279 (Smithay) | the packaged compositor | Upstream fixes; replace shortcuts; keep capture/remote input optional |
+| Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 15 files, +196/−21 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
 | CUPS | 2.4.20 | 4 patches, +191/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
 
@@ -103,7 +103,18 @@ which Files uses for nothing else.
 
 ## Niri and Smithay
 
-Cumulative recipes, each extending the previous one:
+The topics were rebased onto Niri `0e0d706c` and Smithay `54cf9c10` on
+2026-11-30. Upstream then covered three of them, which were dropped
+([ADR 0166](adr/0166-adopt-upstream-niri-shortcuts-and-overview-typing.md)):
+`canopa/global-shortcuts` (#10, replaced by upstream's `org.gnome.Shell`
+accelerators), `canopa/viewport-ipc` (#14, upstream reports
+`tile_pos_in_workspace_view`) and `canopa/overview-typing` (#17, replaced by the
+`focus-on-type-in-overview` layer rule), along with Smithay's
+`keyboard-keymap-id` (upstream `KeyboardHandle::keymap_file()`). The
+framed-overview topic (#23) is folded into `canopa/window-navigation-preview`
+(#30).
+
+The cumulative recipes the topics grew from, each extending the previous one:
 
 | Recipe | Extends | Pins | Adds | Lines added over the previous recipe (approx.) |
 | --- | --- | --- | --- | --- |
@@ -128,7 +139,6 @@ private sockets.
 | Smithay: `is_alive()` on Pointer/TouchGrab; DnD grabs cancel when their `wl_data_source` is destroyed; dead grab unset on source destruction | GTK `drag_cancel` still produced a Drop on release in Niri (Sway is correct); broke Files cancellation (ADR 0024) | Not in Smithay master; #1968 is related but different | **Upstream to Smithay** |
 | Niri `pw_utils.rs` (+13): reset damage trackers and cursor state on each PipeWire `Streaming` transition | Static windows never delivered a frame after pipewiresrc's pause/resume (ADR 0043) | Still `is_active = true; redraw()` on main | **Upstream to Niri** |
 | Smithay keyboard `release_source` forwards a key-up only for forwarded presses and re-advertises modifiers | Consumed keys leaked lone key-ups on source disconnect (ADR 0065) | Not upstream | **Upstream to Smithay** |
-| Smithay `KeyboardHandle::keymap_id()` | Detect keymap changes without serializing | Absent | **Upstream to Smithay** |
 | Pointer button ownership (`pointer_buttons.rs`, suppressed-button API, `VirtualPointerDevice::is_alive`) | Overlapping virtual pointers duplicated presses; one source's loss released another's buttons; mid-drag loss became a drop | Not upstream | **Upstream to Niri/Smithay** |
 | Cast target pinned on the compositor loop (no lookup by output name at StartCast) | Connector names can outlive their Output (ADR 0048) | PR #1966's `mapping-id` uses the output name, the same flaw | **Upstream** |
 | Recording stops when its creator's D-Bus name disappears | SIGKILLed worker left recording alive (ADR 0056) | Issue #3258 proposes this | **Upstream**, referencing #3258 |
@@ -142,29 +152,25 @@ private sockets.
 | `RemoteInput1.OpenPointer`, `OpenMappedPointer`; `canopa-source-id`, `mapping-id`, `canopa-physical-scale` stream parameters | desktop-pointer | Relative and stream-mapped absolute pointer; per-Output identity | Absolute input bound to the approved recording (ADR 0049–0053) | #1966 | **Keep, then replace**; use standard `mapping-id` |
 | `RemoteInput1.OpenMappedTouch` | remote-touch | 40-byte touch commands on live stream mappings; contact registry where physical touch wins | RemoteDesktop touch (ADR 0117) | #1966 reports working touch | **Keep, then replace**; offer contact rules to #1966 |
 | `org.canopa.Niri.InputCapture1` v1 (pointer) and v2 (keyboard, keymap revisions) | input-capture, input-capture-keyboard | Pointer barriers on outer zone edges; keyboard routing before seat XKB with separate capture state | InputCapture portal (ADR 0059–0063, 0111) | No upstream work; no standard protocol | **Keep, optional**; propose a Mutter-compatible interface on Smithay EIS |
-| `org.canopa.Niri.GlobalShortcuts1` | global-shortcuts | Up to 16 leases; atomic replace; Activated/Deactivated with source timestamps; per-keyboard press ownership; conflict detection with binds and a11y grabs | GlobalShortcuts portal (ADR 0066, 0068) | **Upstream merged `org.gnome.Shell` GrabAccelerator (PR #4744, 2026-11-07, unreleased)** | **Re-evaluate now**: try the upstream API; upstream timestamp and ownership gaps |
 
 ### Layout and input features (2026-11-14, tracking PRs #14–#18)
 
 | Change | Topic, base | Why | Upstream | Verdict |
 | --- | --- | --- | --- | --- |
-| `tile_pos_in_workspace_view` for scrolling tiles (settled view position) | `canopa/viewport-ipc`, base (#14) | Shell minimap frames the visible area | Not upstream | **Upstream** |
 | IPC `Window.parent_id` | `canopa/window-parent-ipc`, base (#15) | No longer read: the Shell takes parents from the wlr protocol | Not upstream | **Drop** once nothing reads it |
 | wlr-foreign-toplevel `parent` events | `canopa/foreign-toplevel-parent`, base (#28) | Taskbar groups dialogs under their parent (11), on any compositor that sends it | Upstream still has `FIXME: parent` | **Upstream** |
-| `canopa-niri-v1` (`canopa-niri-protocol` crate): Niri's ids, workspace membership, layout, focused workspace, active window, overview state, typed text and label clicks on the wlr and ext-workspace handles | `canopa/shell-protocol`, on canopa/main (#29) | The Shell reads the Canopa compositor through Wayland ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)) | Canopa-specific | **Keep**, private |
+| `canopa-niri-v1` (`canopa-niri-protocol` crate): Niri's ids, workspace membership, layout, focused workspace, active window, overview state and label clicks on the wlr and ext-workspace handles | `canopa/shell-protocol`, on canopa/main (#29) | The Shell reads the Canopa compositor through Wayland ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)) | Canopa-specific | **Keep**, private |
 | `SpawnPlaced` action bound to the activation token | `canopa/spawn-placement`, base (#16) | Session restore and workspace templates (09) | Not upstream | **Discuss upstream** |
-| `overview { emit-typed-text; }` and `Event::OverviewTyped` | `canopa/overview-typing`, on global-shortcuts (#17) | Type to search from the overview (04) | Related upstream branch `focus-on-type` | **Keep**, compare with upstream |
 | Touchscreen 3/4-finger swipes, `gestures { touchscreen-swipe }` | `canopa/touch-gestures`, on remote-input-touch (#18) | Strip and overview by touch (13) | Touchpad-only upstream | **Upstream** after hardware tests |
 | `org.canopa.Niri.WindowPreview1.Capture`, `window-previews { off; }` | `canopa/window-preview`, base (#19) | Taskbar and workspace hover-card thumbnails, window bar previews (08) | No upstream service | **Keep**, private |
 | Pinned columns: `PinColumn`/`UnpinColumn`/`TogglePinnedColumn`, `open-pinned`, `WindowLayout.pinned` | `canopa/pinned-columns`, base (#20) | Columns that stay on screen (10) | No upstream equivalent | **Discuss upstream** |
 | Optional `layout { titlebar { … } }` (style, button order and side, title alignment, double-click action), `draw-titlebar` window rule, reserved frame geometry and bounds, pointer/touch controls with hover and pressed states | `canopa/titlebars`, base ([#22](https://github.com/kevinard/niri/pull/22)) | Consistent frames for SSD windows ([ADR 0153](adr/0153-compositor-owned-ssd-titlebars.md), style from appearance per [ADR 0155](adr/0155-titlebar-style-from-appearance.md)) | No upstream submission planned | **Keep**, Canopa presentation |
-| Work-area clipping, a window bar (always, on demand or off) with app icons, a sliding focus fill, overflow counts and window thumbnails, a titlebar layout menu, folding pinned columns and a floating scratchpad | `canopa/framed-overview`, base ([#23](https://github.com/kevinard/niri/pull/23)), and `canopa/window-navigation-preview` ([#30](https://github.com/kevinard/niri/pull/30)) | Orient users in scrolling layouts and recover hidden floating windows ([ADR 0160](adr/0160-window-bar-and-scrolling-presentation.md)) | Upstream discussion [#4197](https://github.com/niri-wm/niri/discussions/4197) covers offscreen-window navigation | **Keep**, Canopa presentation |
+| Work-area clipping, a window bar (always, on demand or off) with app icons, a sliding focus fill, overflow counts and window thumbnails, a titlebar layout menu, folding pinned columns and a floating scratchpad | `canopa/window-navigation-preview`, on canopa/window-navigation-base ([#30](https://github.com/kevinard/niri/pull/30)) | Orient users in scrolling layouts and recover hidden floating windows ([ADR 0160](adr/0160-window-bar-and-scrolling-presentation.md)) | Upstream discussion [#4197](https://github.com/niri-wm/niri/discussions/4197) covers offscreen-window navigation | **Keep**, Canopa presentation |
 | `overview { workspace-cards; }`: backdrop layers drawn inside rounded zoomed-out workspaces centred on the working area, a dimmed backdrop, workspace labels, a veiled empty workspace and outlined cards with the current one ringed, window names on the previews, cards that fill the screen and a compact empty workspace | `canopa/overview-workspace-cards`, on window-navigation-preview ([#31](https://github.com/kevinard/niri/pull/31)) | A legible Overview with named workspaces | Upstream draws backdrop layers only in the backdrop | **Discuss upstream** |
 | `overview { workspace-labels; }`: workspace names in the regular overview; drag a label to move its workspace, and the `OverviewWorkspaceLabelClicked` IPC event for a click | `canopa/overview-workspace-labels` and `canopa/overview-workspace-label-actions`, on overview-workspace-cards ([#32](https://github.com/kevinard/niri/pull/32), [#27](https://github.com/kevinard/niri/pull/27)) | Named, reorderable workspaces in the Overview | Upstream names workspaces only in its own UI and has no workspace drag | **Discuss upstream** |
 | Smithay `DrmDeviceFd::set_keep_last_frame` (surfaces and device left as they are on drop, framebuffers closed with `CLOSEFB`); Niri `NIRI_KEEP_LAST_FRAME_ON_EXIT` | `canopa/keep-last-frame`, base (#21, Smithay #5) | Login screen to desktop handoff without a blank screen ([ADR 0151](adr/0151-niri-login-compositor.md)) | No CLOSEFB support in Smithay master | **Upstream to Smithay**; Niri may prefer a config option |
 
-Most fork behavior lives in dedicated modules: `dbus/global_shortcuts*`,
-`dbus/remote_input*`, `dbus/input_capture*`, `input/remote_touch*`,
+Most fork behavior lives in dedicated modules: `dbus/remote_input*`, `dbus/input_capture*`, `input/remote_touch*`,
 `layout/titlebar.rs` and `input/titlebar_grab.rs`. Upstream input dispatch,
 tile sizing/rendering and ScreenCast glue remain the main merge points.
 
@@ -210,17 +216,15 @@ keep it as an experimental extra.
 1. **Drop now:** iced_winit W7 and the rustfmt-only Niri hunk (accesskit_unix
    was already dropped for upstream 0.24.1).
 2. **Upstream small bug fixes (days each):** Smithay drag-source lifetime,
-   `release_source`, `keymap_id`; Niri screencast resume, creator lifetime
+   `release_source`; Niri screencast resume, creator lifetime
    (#3258), cast-target pinning, pointer button ownership; the four
    xdg-desktop-portal patches; the five CUPS fixes; reis `read_chunk`; uucore
    progress; iced_winit event batching; layershell idle inhibit, retired-window
    cleanup, RedrawAll.
-3. **Re-evaluate GlobalShortcuts** against upstream Niri #4744. It is the largest
-   private block (~3.2k lines plus `input/mod.rs` hooks).
-4. **Track PR #1966** and plan RemoteInput and touch as a rebase onto it,
+3. **Track PR #1966** and plan RemoteInput and touch as a rebase onto it,
    contributing source ownership and stream identity.
-5. **Port layershell to exwlshellev 0.21**, replacing output snapshots and
+4. **Port layershell to exwlshellev 0.21**, replacing output snapshots and
    activation tokens with upstream equivalents.
-6. **Prepare winit 0.31**: upstream W2, W4, W5 there; move Files DnD to the
+5. **Prepare winit 0.31**: upstream W2, W4, W5 there; move Files DnD to the
    upstream data-transfer API; keep W3 local.
-7. **InputCapture:** open an upstream discussion; keep it optional meanwhile.
+6. **InputCapture:** open an upstream discussion; keep it optional meanwhile.

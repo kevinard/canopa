@@ -1095,7 +1095,7 @@ dependencies = [
 [[package]]
 name = "canopa-niri-protocol"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=93c4b38e03bdd301bc3d4e2f350d639a258bb900#93c4b38e03bdd301bc3d4e2f350d639a258bb900"
+source = "git+https://github.com/kevinard/niri?rev=6db15b7150183e114663141418c9e44c0880e0b5#6db15b7150183e114663141418c9e44c0880e0b5"
 dependencies = [
  "bitflags 2.13.0",
  "wayland-backend",
@@ -2228,7 +2228,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2794,7 +2794,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.0",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4856,7 +4856,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "niri-ipc"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=93c4b38e03bdd301bc3d4e2f350d639a258bb900#93c4b38e03bdd301bc3d4e2f350d639a258bb900"
+source = "git+https://github.com/kevinard/niri?rev=6db15b7150183e114663141418c9e44c0880e0b5#6db15b7150183e114663141418c9e44c0880e0b5"
 dependencies = [
  "serde",
  "serde_json",
@@ -6029,7 +6029,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6550,7 +6550,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6608,7 +6608,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7670,7 +7670,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix 1.1.4",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

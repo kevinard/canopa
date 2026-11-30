@@ -255,7 +255,6 @@ matrix. Common conventions:
 | `test-clipboard-portal.py` | Clipboard v1 consent and descriptor lifetimes | `--portal`, `--niri`, `--frontend`, `--harness` or `--normal-backend` |
 | `test-input-capture-portal.py` | InputCapture with EI receiver (`--keyboard`, `--clipboard`, `--phase-case all\|repeated-enable\|stale-release`) | `--binary`, `--niri`, `--frontend` |
 | `test-global-shortcuts-portal.py` | GlobalShortcuts (`--layout us\|fr`, `--xkb-options`, `--check-editor-inhibition`, `--check-keyboard-recording`) | `--binary`, `--niri`, `--frontend` |
-| `test-global-shortcuts-lease.py` | Compositor shortcut leases with real Wayland input | `--niri` |
 | `test-usb-portal.py` | USB consent with synthetic UMockdev devices (`--umockdev PREFIX`) | `--binary`, `--niri`, `--frontend` |
 | `test-usb-frontend.py` | Frontend USB ownership with a controllable consent service | `--frontend`, `--source`, `--umockdev` |
 | `test-desktop-sharing-package.py` | Optional sharing package from real build receipts | `--niri-build`, `--frontend-build` |

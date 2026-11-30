@@ -18,7 +18,7 @@ fork's `canopa/main` branch; `Cargo.lock` records the exact commits.
 | [kevinard/exwlshelleventloop](https://github.com/kevinard/exwlshelleventloop) | waycrate/exwlshelleventloop | iced_layershell, iced_layershell_macros, iced_exdevtools, layershellev, waycrate_xkbkeycode | v0.19.1 (`5e39311c`) |
 | [kevinard/reis](https://github.com/kevinard/reis) | ids1024/reis | reis | 0.7.1 (`02bc1b52`) |
 | [kevinard/coreutils](https://github.com/kevinard/coreutils) | uutils/coreutils | uucore, uucore_procs | uucore 0.12.0 (`dc1efd89`) |
-| [kevinard/niri](https://github.com/kevinard/niri) | niri-wm/niri | niri-ipc, canopa-niri-protocol | Niri `b22eb842`; the `rev` is always the compositor pin in `packaging/forks.json`, so the Shell and Settings speak the IPC and the `canopa-niri-v1` protocol of the compositor they ship with (`scripts/test-fork-sources.py` checks it) |
+| [kevinard/niri](https://github.com/kevinard/niri) | niri-wm/niri | niri-ipc, canopa-niri-protocol | Niri `0e0d706c`; the `rev` is always the compositor pin in `packaging/forks.json`, so the Shell and Settings speak the IPC and the `canopa-niri-v1` protocol of the compositor they ship with (`scripts/test-fork-sources.py` checks it) |
 
 The layer-shell crates also pull crates.io `dpi` 0.1.2 through `winit-core`
 0.31; that copy is unpatched and its types never meet winit 0.30's.
@@ -124,7 +124,7 @@ gate) keeps the two in step.
 
 | Fork | Upstream | Base | Builder | Installed as |
 | --- | --- | --- | --- | --- |
-| [kevinard/niri](https://github.com/kevinard/niri), with [kevinard/smithay](https://github.com/kevinard/smithay) from Niri's lockfile | niri-wm/niri, Smithay/smithay | Niri `b22eb842`, Smithay `8a270232` | `scripts/build-niri.py` | `/usr/lib/canopa/niri` (`canopa-compositor`) |
+| [kevinard/niri](https://github.com/kevinard/niri), with [kevinard/smithay](https://github.com/kevinard/smithay) from Niri's lockfile | niri-wm/niri, Smithay/smithay | Niri `0e0d706c`, Smithay `54cf9c10` | `scripts/build-niri.py` | `/usr/lib/canopa/niri` (`canopa-compositor`) |
 | [kevinard/xdg-desktop-portal](https://github.com/kevinard/xdg-desktop-portal) | flatpak/xdg-desktop-portal | 1.22.1 (`1d20fadc`) | `scripts/build-xdg-portal-compat.py` | `/usr/lib/canopa/xdg-desktop-portal` (`canopa`) |
 | [kevinard/cups](https://github.com/kevinard/cups) | OpenPrinting/cups | v2.4.20 (`ef80eeae`) | `scripts/build-cups-authentication.py`, `build-print-ipp-backend.py`, `build-print-ipp-receiver.py` | optional release bundle `lib/canopa/print/` |
 
@@ -196,23 +196,28 @@ The topics that make up the pin, each a tracking PR in the fork:
 | `canopa/dnd-source-lifetime` (with Smithay `canopa/dnd-source-lifetime`) | `canopa/fixes` | Drag cancellation when the source is destroyed (Files drag and drop) |
 | `canopa/remote-input-keyboard`, `canopa/remote-input-pointer`, `canopa/remote-input-touch` | `canopa/fixes` | Session-owned RemoteDesktop keyboard, pointer and touch input |
 | `canopa/input-capture`, `canopa/input-capture-keyboard` | `canopa/fixes` | Compositor-owned InputCapture pointer and keyboard leases |
-| `canopa/global-shortcuts` | `canopa/fixes` | Compositor-owned GlobalShortcuts leases |
-| `canopa/viewport-ipc` (#14) | `canopa/base` | Minimap visible-area frame |
 | `canopa/window-parent-ipc` (#15) | `canopa/base` | IPC `Window.parent_id`; no longer read since the Shell takes parents from the wlr protocol |
 | `canopa/foreign-toplevel-parent` (#28) | `canopa/base` | Taskbar dialog grouping: the wlr-foreign-toplevel `parent` event |
-| `canopa/shell-protocol` (#29) | `canopa/main` | `canopa-niri-v1`: the Shell's compositor state ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)); the `canopa-niri-protocol` crate comes from the fork pin |
+| `canopa/shell-protocol` (#29) | `canopa/overview-workspace-label-actions` (#27) | `canopa-niri-v1`: the Shell's compositor state ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)); the `canopa-niri-protocol` crate comes from the fork pin |
 | `canopa/spawn-placement` (#16) | `canopa/base` | Window session restore and workspace templates |
-| `canopa/overview-typing` (#17) | `canopa/global-shortcuts` | Type to search from the overview (`overview { emit-typed-text; }` in the shipped defaults) |
 | `canopa/touch-gestures` (#18) | `canopa/remote-input-touch` | Touchscreen strip and overview gestures |
 | `canopa/window-preview` (#19) | `canopa/base` | Taskbar tooltip thumbnails (`org.canopa.Niri.WindowPreview1`) |
 | `canopa/pinned-columns` (#20) | `canopa/base` | Pinned columns in the minimap, workspace hover cards and `Mod+P` defaults |
 | `canopa/titlebars` ([#22](https://github.com/kevinard/niri/pull/22)) | `canopa/base` | Negotiated SSD titlebars: compositor-owned close/maximize controls, dragging and double-click maximize, configurable style and layout, `draw-titlebar` rule |
-| `canopa/framed-overview` ([#23](https://github.com/kevinard/niri/pull/23)) | `canopa/base` | Work-area clipping, the window bar and the titlebar layout menu; the framed Overview it introduced has been removed in favour of Niri's own |
-| `canopa/window-navigation-preview` ([#30](https://github.com/kevinard/niri/pull/30)) | `canopa/window-navigation-base` (`canopa/main` at `a51196bd`, after #23) | The on-demand window bar, folded pinned columns, the scratchpad and floating-window snapping |
+| `canopa/window-navigation-preview` ([#30](https://github.com/kevinard/niri/pull/30)) | `canopa/window-navigation-base` (`canopa/base` with every topic above merged) | Work-area clipping, the window bar and its on-demand mode, the titlebar layout menu, folded pinned columns, the scratchpad and floating-window snapping |
 | `canopa/overview-workspace-labels` ([#32](https://github.com/kevinard/niri/pull/32)) | `canopa/overview-workspace-cards` (#31) | `overview { workspace-labels; }` (in the shipped defaults): the workspace labels in the regular overview |
 | `canopa/overview-workspace-label-actions` ([#27](https://github.com/kevinard/niri/pull/27)) | `canopa/overview-workspace-labels` (#32) | Drag a workspace label in the overview to move its workspace; a click without dragging sends the `OverviewWorkspaceLabelClicked` IPC event, which Canopa Shell answers with its rename prompt |
 | `canopa/overview-workspace-cards` ([#31](https://github.com/kevinard/niri/pull/31)) | `canopa/window-navigation-preview` (#30, for its captions) | Overview workspace cards (`overview { workspace-cards; }`, not in the shipped defaults): the backdrop wallpaper inside each rounded workspace, a dimmed backdrop, workspace labels and a rounded veil over an empty workspace, outlines with a ring around the current workspace, window names on the previews, cards that fill the screen and a compact empty workspace |
 | `canopa/keep-last-frame` (#21, with Smithay `canopa/keep-last-frame`, kevinard/smithay#5) | `canopa/base` | `NIRI_KEEP_LAST_FRAME_ON_EXIT=1` leaves the login screen's last frame on screen for the desktop session (`DRM_IOCTL_MODE_CLOSEFB`) |
+
+Upstream covers what the dropped topics `canopa/global-shortcuts` (#10),
+`canopa/viewport-ipc` (#14) and `canopa/overview-typing` (#17) did, and Smithay
+`canopa/keyboard-keymap-id` (kevinard/smithay#2) is upstream too
+([ADR 0166](adr/0166-adopt-upstream-niri-shortcuts-and-overview-typing.md)).
+`canopa/input-capture-keyboard` (#11) stacks on `canopa/input-capture` and owns
+the per-keyboard sources it took from #10. The state before the rebase is kept
+as `canopa/archive/base-b22eb842` (Niri) and `canopa/archive/base-8a270232`
+(Smithay), so earlier Canopa pins stay fetchable.
 
 The std-only checks `scripts/test-remote-touch-core.py` (workspace gate) and
 `scripts/test-input-capture-keyboard-core.py` read their pure modules from the

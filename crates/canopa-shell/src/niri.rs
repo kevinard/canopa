@@ -150,8 +150,6 @@ pub enum NiriEvent {
     Unavailable,
     /// The whole workspace and window state.
     Snapshot(crate::wayland_windows::Snapshot),
-    /// Text typed in Niri's overview, to search the launcher with.
-    OverviewTyped(String),
     /// A workspace's label was clicked in Niri's overview, to rename it.
     WorkspaceLabelClicked(u64),
 }
@@ -161,7 +159,6 @@ impl NiriEvent {
         match self {
             NiriEvent::Unavailable => "Niri::Unavailable",
             NiriEvent::Snapshot(_) => "Niri::Snapshot",
-            NiriEvent::OverviewTyped(_) => "Niri::OverviewTyped",
             NiriEvent::WorkspaceLabelClicked(_) => "Niri::WorkspaceLabelClicked",
         }
     }

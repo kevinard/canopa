@@ -45,10 +45,36 @@ impl App {
         modifiers: iced::keyboard::Modifiers,
         key: iced::keyboard::Key,
     ) -> Task<Message> {
+        if let Some(text) = self.overview_typed_text(modifiers, &key) {
+            return self.search_from_overview(&text);
+        }
         let Some(trigger) = self.bar_action_key_trigger(window, modifiers, &key) else {
             return Task::none();
         };
         self.dispatch_bar_action(window, trigger)
+    }
+
+    /// The text of a key the bar received while Niri's overview is open: typing
+    /// in the overview, which Niri hands to the bar. Shortcuts (Ctrl, Alt or
+    /// Super held) and keys without text don't count.
+    fn overview_typed_text(
+        &self,
+        modifiers: iced::keyboard::Modifiers,
+        key: &iced::keyboard::Key,
+    ) -> Option<String> {
+        if !self.niri.state().overview_open
+            || modifiers.control()
+            || modifiers.alt()
+            || modifiers.logo()
+        {
+            return None;
+        }
+        match key {
+            iced::keyboard::Key::Character(text) if !text.chars().any(char::is_control) => {
+                Some(text.to_string())
+            }
+            _ => None,
+        }
     }
 
     fn dispatch_bar_action(

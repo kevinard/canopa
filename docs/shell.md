@@ -451,8 +451,9 @@ the accent that rings its workspace there.
   press Enter, to open it.
 - **Overview typing**: typing in Niri's overview (Super+O, or the top-left hot
   corner) opens Applications with that text. Closing the launcher closes the
-  overview. This needs `overview { emit-typed-text; }`, which the shipped Niri
-  defaults set.
+  overview. Niri hands the first key to the bar through the
+  `focus-on-type-in-overview` layer rule, which the shipped Niri defaults set
+  for the `canopa-shell` namespace.
 - **Window thumbnails** in taskbar and workspace cards and portal window pickers
   come from Niri's window preview service. `window-previews { off; }` in Niri
   turns off thumbnails in all three; the cards then show application icons.

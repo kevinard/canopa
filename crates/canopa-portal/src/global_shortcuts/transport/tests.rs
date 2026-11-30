@@ -326,13 +326,3 @@ async fn dropped_mutation_recipient_cannot_leave_unaccounted_authority() {
         assert!(!matches!(event, Notice::Activated { .. }));
     }
 }
-
-#[tokio::test]
-async fn descriptor_origin_requires_unix_stream_and_original_process() {
-    let pid = rustix::process::getpid().as_raw_nonzero().get() as u32;
-    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
-    assert!(socket(stream.into(), pid + 1).is_err());
-    assert!(socket(tempfile::tempfile().unwrap().into(), pid).is_err());
-    let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
-    assert!(socket(stream.into(), pid).is_ok());
-}
