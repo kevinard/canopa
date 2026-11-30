@@ -10,10 +10,13 @@ use iced::{
     widget::{container, row, text},
     window::Id,
 };
-use iced_layershell::{
-    actions::{LayerShellCustomAction, LayerShellCustomActionWithId},
-    reexport::{Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption},
-    settings::{LayerShellSettings, Settings, StartMode},
+use iced_exwlshell::{
+    actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId},
+    reexport::{
+        Anchor, BlurOption, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings,
+        OutputOption,
+    },
+    settings::{LayerShellSettings, StartMode},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -44,7 +47,6 @@ const HEIGHT: u32 = 64;
 enum Message {
     Labels(Vec<Label>),
     Closed,
-    Outputs,
     Open {
         settings: NewLayerShellSettings,
         id: Id,
@@ -52,26 +54,20 @@ enum Message {
     Remove(Id),
 }
 
-impl TryInto<LayerShellCustomActionWithId> for Message {
+impl TryInto<ExWlShellCustomActionWithId> for Message {
     type Error = Self;
-    fn try_into(self) -> Result<LayerShellCustomActionWithId, Self> {
+    fn try_into(self) -> Result<ExWlShellCustomActionWithId, Self> {
         match self {
-            Self::Open { settings, id } => Ok(LayerShellCustomActionWithId(
+            Self::Open { settings, id } => Ok(ExWlShellCustomActionWithId(
                 None,
-                LayerShellCustomAction::NewLayerShell { settings, id },
+                ExWlShellCustomAction::NewLayerShell { settings, id },
             )),
-            Self::Remove(id) => Ok(LayerShellCustomActionWithId(
+            Self::Remove(id) => Ok(ExWlShellCustomActionWithId(
                 Some(id),
-                LayerShellCustomAction::RemoveWindow,
+                ExWlShellCustomAction::RemoveWindow,
             )),
             message => Err(message),
         }
-    }
-}
-
-impl From<iced_layershell::WaylandOutputSnapshot> for Message {
-    fn from(_: iced_layershell::WaylandOutputSnapshot) -> Self {
-        Self::Outputs
     }
 }
 
@@ -113,7 +109,7 @@ impl Identify {
                 Task::batch(tasks)
             }
             Message::Closed => iced::exit(),
-            Message::Outputs | Message::Open { .. } | Message::Remove(_) => Task::none(),
+            Message::Open { .. } | Message::Remove(_) => Task::none(),
         }
     }
 
@@ -198,15 +194,20 @@ impl Identify {
 /// as the bar, that never takes input.
 fn surface(output: &str) -> NewLayerShellSettings {
     NewLayerShellSettings {
-        size: Some((WIDTH, HEIGHT)),
+        size: LayerSize::px(WIDTH, HEIGHT),
         layer: Layer::Overlay,
         anchor: Anchor::Top | Anchor::Left,
         exclusive_zone: Some(0),
-        margin: Some((24, 0, 0, 24)),
+        margin: Some(Margin {
+            top: 24,
+            left: 24,
+            ..Margin::default()
+        }),
         keyboard_interactivity: KeyboardInteractivity::None,
         output_option: OutputOption::OutputName(output.into()),
         events_transparent: true,
         namespace: Some("canopa-settings-identify".into()),
+        blur_option: BlurOption::None,
     }
 }
 
@@ -250,7 +251,7 @@ pub fn run() -> anyhow::Result<()> {
         .unwrap_or_default();
     let font = canopa_ui::font(&appearance);
     let theme = canopa_ui::theme(appearance);
-    iced_layershell::build_pattern::daemon(
+    iced_exwlshell::build_pattern::daemon(
         move || {
             (
                 Identify {
@@ -264,12 +265,9 @@ pub fn run() -> anyhow::Result<()> {
         Identify::update,
         Identify::view,
     )
-    .settings(Settings {
-        default_font: font,
-        layer_settings: LayerShellSettings {
-            start_mode: StartMode::Background,
-            ..Default::default()
-        },
+    .default_font(font)
+    .layer_settings(LayerShellSettings {
+        start_mode: StartMode::Background,
         ..Default::default()
     })
     .theme(move |_: &Identify, _| theme.clone())

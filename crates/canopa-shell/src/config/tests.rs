@@ -59,7 +59,7 @@ mod icon_rule_tests {
 #[allow(clippy::field_reassign_with_default)]
 mod config_tests {
     use super::super::*;
-    use iced_layershell::reexport::Anchor;
+    use iced_exwlshell::reexport::Anchor;
 
     #[test]
     fn known_module_types_include_all_config_facing_names() {

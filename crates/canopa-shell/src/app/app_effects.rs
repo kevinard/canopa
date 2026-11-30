@@ -331,7 +331,7 @@ impl App {
         &self,
         target_window: iced::window::Id,
         tree: &crate::surface::tooltip_popup::TooltipTree,
-    ) -> iced_layershell::reexport::NewLayerShellSettings {
+    ) -> iced_exwlshell::reexport::NewLayerShellSettings {
         let mut settings = super::surfaces::tooltip_popup_window_settings(tree);
         let offset = self
             .surface(target_window)
@@ -346,10 +346,10 @@ impl App {
         let offset = i32::try_from(offset.saturating_add(occupied)).unwrap_or(i32::MAX);
         if let Some(margin) = &mut settings.margin {
             match tree.bar_edge {
-                crate::config::Edge::Left => margin.3 += offset,
-                crate::config::Edge::Right => margin.1 += offset,
-                crate::config::Edge::Top => margin.0 += offset,
-                crate::config::Edge::Bottom => margin.2 += offset,
+                crate::config::Edge::Left => margin.left += offset,
+                crate::config::Edge::Right => margin.right += offset,
+                crate::config::Edge::Top => margin.top += offset,
+                crate::config::Edge::Bottom => margin.bottom += offset,
             }
         }
         settings

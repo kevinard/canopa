@@ -5,10 +5,10 @@ upstream, replaced by an upstream mechanism, kept, or dropped. This is the
 working list behind the upstreaming plan ([issue #49](https://github.com/kevinard/canopa/issues/49));
 see [fork maintenance](vendor-maintenance.md) for the workflow.
 
-Upstream status was last reviewed on 2026-11-10 (CUPS on 2026-11-30) by comparing
-every patch with the upstream sources; re-check it before acting on a verdict. ADR
-numbers refer to the decision records in the git history at commit `cb300936`
-(`docs/adr/`, `docs/files/adr/`, `docs/shell/adr/`); their surviving rationale is in
+Upstream status was last reviewed on 2026-11-30 by comparing every patch with the
+upstream sources; re-check it before acting on a verdict. ADR numbers refer to the
+decision records in the git history at commit `cb300936` (`docs/adr/`,
+`docs/files/adr/`, `docs/shell/adr/`); their surviving rationale is in
 [`architecture/`](architecture/overview.md).
 
 Recommendation key: **Upstream** (send the change), **Replace** (adopt an
@@ -22,8 +22,7 @@ exists), **Drop** (no longer needed).
 | winit | 0.30.13 | 29 files, +3,690/−60 | Files, portal, Settings (via iced_winit) | Port to 0.31; upstream focus, inhibitor, parents |
 | iced_winit | 0.14.1 | 6 files, +660/−41 | all ordinary Iced windows | Upstream transient/dialog/token/event batching |
 | iced_runtime | 0.14.1 | 4 files, +632 | same | Public API for the above |
-| iced_layershell | 0.19.1 (waycrate) | 7 files, +266/−16 | Shell, Notify | Replace output/token parts; upstream the rest |
-| layershellev | 0.19.1 (waycrate) | 3 files, +347 | Shell, Notify | Same |
+| exwlshellev, iced_exwlshell | master 996f60f (waycrate, 0.21.4) | four topics | Shell, Notify, Settings labels | Upstream idle inhibition, token binding, RedrawAll; keep the iced-fork replies while those actions exist |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 15 files, +196/−21 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
@@ -74,20 +73,28 @@ and the layer-shell crates support it.
 Minor: `OpenDialog` on non-Wayland backends opens an unparented window instead
 of returning `None` as documented.
 
-## iced_layershell and layershellev 0.19.1 (waycrate)
+## exwlshellev and iced_exwlshell (waycrate master 996f60f)
 
-Commit `5e39311c`. Upstream was renamed to `exwlshellev` / `iced_exwlshell` and
-rewritten (v0.21.4, 2026-11-06), so a rebase is a port.
+`canopa/base` is upstream master `996f60f` (v0.21.4 plus three commits);
+Canopa pins `canopa/main` `4a2ddcd7`, which merges the four topics below
+([ADR 0168](adr/0168-move-the-layer-shell-runtime-to-exwlshell-0-21.md)). The
+0.19.1 base (`5e39311c`) and its pin `cf808408` stay fetchable as
+`canopa/archive/base-5e39311c`.
 
 | # | Change | Why | Upstream | Verdict |
 | --- | --- | --- | --- | --- |
-| L1/E1 | `WaylandOutputSnapshot` event; forces `Message: From<WaylandOutputSnapshot>` | Shell plans bars from output names before any window exists (Shell ADR 0021) | 0.21 has OutputAdded/Updated/Removed | **Replace** |
-| L2/E2 | `SetIdleInhibition` (idle-inhibit-v1, per unit, idempotent) | Shell idle-inhibitor module (Shell ADR 0017) | none | **Upstream** |
-| L3/E3 | `RequestActivationToken` (xdg-activation from last button/touch serial, 2 s input window, 1 s reply, ≤64 pending) | Notify banner actions, Shell launches | master has `RequestActivationToken(ActivationTokenSink)` | **Replace**; port bounds if missing. Check: keyboard input records no serial, so keyboard-triggered launches may get no token |
-| L4 | Retired-window cleanup after output loss (alias lookup, purge pending actions) | Actions retried forever after output loss | unverified on 0.21 | **Upstream** |
-| L5 | Handle `RedrawAll`/`RelayoutAll` (ignored upstream) | Idle bars kept blank icons after async image load | not handled on master | **Upstream** |
-| L6 | Explicit `None` for the new runtime actions | Required by iced_runtime additions | — | Keep while R1 exists |
-| L7 | `SetBlurRegion` (ext-background-effect-v1: per-unit effect object, blur region from rectangles, blur capability) | Glass surfaces of the Shell and Notify blur exactly their visible shape ([PR #7](https://github.com/kevinard/exwlshelleventloop/pull/7)) | none at 0.19.1 or on master | **Upstream** (port to exwlshellev) |
+| [#1](https://github.com/kevinard/exwlshelleventloop/pull/1) | `SetIdleInhibition { enabled, sink }` (idle-inhibit-v1, per surface, idempotent, ends with the surface) | Shell idle-inhibitor module (Shell ADR 0017) | none | **Upstream** |
+| [#4](https://github.com/kevinard/exwlshelleventloop/pull/4) | Activation tokens carry the latest button, touch or key serial only for the surface that received it; a request without a window answers `NoSurface` | Notify banner actions and Shell launches need a serial the compositor accepts for focus | master mints `RequestActivationToken(ActivationTokenSink)` with the latest serial from any surface | **Upstream** |
+| [#5](https://github.com/kevinard/exwlshelleventloop/pull/5) | Handle iced `RedrawAll`/`RelayoutAll` | Idle bars kept blank icons after an asynchronous image load | ignored on master | **Upstream** |
+| [#6](https://github.com/kevinard/exwlshelleventloop/pull/6) | Answer the kevinard/iced window actions (shortcut inhibition, drag, transient and dialog windows, activation tokens) with `None` | Callers on layer surfaces fall back instead of waiting forever | none (the actions exist only in the iced fork) | Keep while those actions exist |
+
+Closed for upstream equivalents: [#2](https://github.com/kevinard/exwlshelleventloop/pull/2)
+retired-window cleanup (master answers and drops actions for closed or unknown
+windows), [#3](https://github.com/kevinard/exwlshelleventloop/pull/3) output
+snapshots (master reports output added, updated and removed events on the shell
+broadcast; the Shell builds its names from them) and
+[#7](https://github.com/kevinard/exwlshelleventloop/pull/7) background blur
+(master has `BlurOption` and `BlurOptionChange` over ext-background-effect-v1).
 
 ## reis 0.7.1
 
@@ -227,12 +234,11 @@ keep it as an experimental extra.
    `release_source`; Niri screencast resume, creator lifetime
    (#3258), cast-target pinning, pointer button ownership; the four
    xdg-desktop-portal patches; the five CUPS fixes; reis `read_chunk`;
-   iced_winit event batching; layershell idle inhibit, retired-window
-   cleanup, RedrawAll.
+   iced_winit event batching.
 3. **Track PR #1966** and plan RemoteInput and touch as a rebase onto it,
    contributing source ownership and stream identity.
-4. **Port layershell to exwlshellev 0.21**, replacing output snapshots and
-   activation tokens with upstream equivalents.
+4. **Upstream the layer-shell topics** now that Canopa is on exwlshellev 0.21:
+   idle inhibition, surface-bound activation tokens and RedrawAll.
 5. **Prepare winit 0.31**: upstream W2, W4, W5 there; move Files DnD to the
    upstream data-transfer API; keep W3 local.
 6. **InputCapture:** open an upstream discussion; keep it optional meanwhile.

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::{Index, IndexMut};
 
 use iced::Task;
-use iced_layershell::reexport::{KeyboardInteractivity, NewLayerShellSettings};
+use iced_exwlshell::reexport::{KeyboardInteractivity, NewLayerShellSettings};
 
 use super::app_effects::AppEffect;
 use super::bar_surface_plan::PlannedBarSurface;
@@ -108,9 +108,11 @@ pub(super) fn tooltip_popup_window_settings(
     NewLayerShellSettings {
         anchor: crate::surface::placement::layer_anchor(&tree.bar_edge),
         exclusive_zone: Some(0),
-        size: Some(size),
-        margin: Some(tooltip_margin(tree, size, 8)),
-        layer: iced_layershell::reexport::Layer::Overlay,
+        size: super::layer_shell_message::layer_size(size),
+        margin: Some(super::layer_shell_message::margin(tooltip_margin(
+            tree, size, 8,
+        ))),
+        layer: iced_exwlshell::reexport::Layer::Overlay,
         keyboard_interactivity: KeyboardInteractivity::None,
         ..Default::default()
     }
@@ -644,14 +646,6 @@ impl App {
         })
     }
 
-    /// Reconciles live **Bar Surfaces** from a Wayland Output Snapshot.
-    pub(super) fn handle_wayland_output_snapshot(&mut self, outputs: Vec<String>) -> Task<Message> {
-        self.foreground.remember_dismissal_outputs(outputs.clone());
-        let mut tasks = self.reconcile_bar_surfaces_from_observed_outputs(Some(outputs));
-        tasks.extend(self.reconcile_wallpaper());
-        Task::batch(tasks)
-    }
-
     pub(super) fn reconcile_bar_surfaces_from_observed_outputs(
         &mut self,
         observed_outputs: Option<Vec<String>>,
@@ -974,9 +968,10 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::layer_shell_message::margin;
     use crate::config::Edge;
     use crate::modules::ModuleId;
-    use iced_layershell::reexport::Anchor;
+    use iced_exwlshell::reexport::{Anchor, LayerSize};
 
     fn make_config() -> crate::config::Config {
         crate::config::Config::default()
@@ -1108,7 +1103,7 @@ mod tests {
     }
 
     #[test]
-    fn wayland_output_snapshot_closes_panel_when_origin_bar_surface_is_removed() {
+    fn wayland_outputs_closes_panel_when_origin_bar_surface_is_removed() {
         let (mut app, _) = App::boot(make_config(), vec![]);
         let origin = test_wid();
         let panel = test_wid();
@@ -1522,7 +1517,7 @@ mod tests {
         let (mut app, _) = App::boot(config, vec!["DP-1".into()]);
         let old: Vec<_> = app.surfaces.keys().copied().collect();
         assert_eq!(old.len(), 2);
-        let _ = app.update(Message::WaylandOutputSnapshot(vec![]));
+        let _ = app.set_wayland_outputs_for_test(&[]);
         for window in old {
             assert!(!app.surfaces.pending_surface_keys.contains_key(&window));
             let module = crate::modules::ModuleId::new("clock");
@@ -1535,7 +1530,7 @@ mod tests {
             )));
         }
         assert!(app.surfaces.is_empty());
-        let _ = app.update(Message::WaylandOutputSnapshot(vec!["DP-1".into()]));
+        let _ = app.set_wayland_outputs_for_test(&["DP-1"]);
         assert_eq!(app.surfaces.len(), 2);
     }
 
@@ -1732,7 +1727,12 @@ mod tests {
         for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
             let settings = tooltip_popup_window_settings(&tooltip_tree(edge.clone()));
             assert_eq!(settings.exclusive_zone, Some(0), "{edge:?}");
-            let (top, right, bottom, left) = settings.margin.unwrap();
+            let iced_exwlshell::reexport::Margin {
+                top,
+                right,
+                bottom,
+                left,
+            } = settings.margin.unwrap();
             let distance = match edge {
                 Edge::Top => top,
                 Edge::Bottom => bottom,
@@ -1751,9 +1751,9 @@ mod tests {
         let tree = tooltip_tree(crate::config::Edge::Left);
         let settings = tooltip_popup_window_settings(&tree);
 
-        assert_eq!(settings.size, Some((32, 36)));
+        assert_eq!(settings.size, LayerSize::px(32, 36));
         assert_eq!(settings.anchor, Anchor::Left | Anchor::Top);
-        assert_eq!(settings.margin, Some((482, 0, 0, 8)));
+        assert_eq!(settings.margin, Some(margin((482, 0, 0, 8))));
     }
 
     #[test]
@@ -1762,7 +1762,7 @@ mod tests {
         let settings = tooltip_popup_window_settings(&tree);
 
         assert_eq!(settings.anchor, Anchor::Right | Anchor::Top);
-        assert_eq!(settings.margin, Some((482, 8, 0, 0)));
+        assert_eq!(settings.margin, Some(margin((482, 8, 0, 0))));
     }
 
     #[test]

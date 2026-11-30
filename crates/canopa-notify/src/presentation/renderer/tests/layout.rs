@@ -2,8 +2,8 @@ use super::*;
 use core::renderer::Headless;
 use core::widget::{Operation, Tree};
 use futures_util::StreamExt;
-use iced_layershell::actions::{LayerShellCustomAction, LayerShellCustomActionWithId};
-use iced_layershell::reexport::core::{self, Layout, Rectangle, Size};
+use iced_exwlshell::actions::ExWlShellCustomActionWithId;
+use iced_exwlshell::reexport::core::{self, Layout, Rectangle, Size};
 
 async fn software_renderer() -> iced::Renderer {
     iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia"))
@@ -184,13 +184,15 @@ async fn pointer_press_cannot_activate_replacement_content() {
     );
 }
 
+/// The layer-shell messages a frame produces. Each one must convert to an
+/// action addressed to the banner window.
 async fn frame_actions(
     state: &mut BannerUiState,
     renderer: &iced::Renderer,
     viewport: Size,
     tree: &mut Tree,
-) -> Vec<LayerShellCustomAction> {
-    let mut actions = Vec::new();
+) -> Vec<BannerUiMessage> {
+    let mut messages = Vec::new();
     for message in frame_messages_in_tree(state, renderer, viewport, tree) {
         if let Some(mut stream) = iced_runtime::task::into_stream(banner_ui_update(state, message))
         {
@@ -198,13 +200,16 @@ async fn frame_actions(
                 let iced_runtime::Action::Output(message) = action else {
                     panic!("unexpected frame task");
                 };
-                let LayerShellCustomActionWithId(_, action) =
-                    message.try_into().expect("layer-shell frame action");
-                actions.push(action);
+                let ExWlShellCustomActionWithId(window, _) = message
+                    .clone()
+                    .try_into()
+                    .expect("layer-shell frame action");
+                assert!(window.is_some(), "frame actions address the banner window");
+                messages.push(message);
             }
         }
     }
-    actions
+    messages
 }
 
 #[tokio::test]
@@ -215,10 +220,7 @@ async fn measured_content_updates_pointer_input_instead_of_resizing_the_surface(
     let mut tree = Tree::empty();
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 216.0), &mut tree).await;
     assert!(
-        matches!(
-            actions.as_slice(),
-            [LayerShellCustomAction::SetInputRegion(_)]
-        ),
+        matches!(actions.as_slice(), [BannerUiMessage::SetInputRegion { .. }]),
         "measured content must not override compositor-assigned dimensions: {actions:?}"
     );
 }
@@ -238,58 +240,10 @@ fn queued_card_height(renderer: &iced::Renderer, width: f32) -> i32 {
     node.size().height.ceil() as i32
 }
 
-// An external wire peer records actual wl_region requests. No compositor or
-// private geometry helper is mocked; object setup uses ordinary client proxies.
-fn region_requests(callback: &iced_layershell::actions::ActionCallback) -> Vec<(u16, Vec<i32>)> {
-    use std::io::Read;
-    use std::os::unix::net::UnixStream;
-    use wayland_client::{
-        Connection, Proxy,
-        protocol::{wl_compositor, wl_region, wl_registry},
-    };
-    struct RegionClient;
-    wayland_client::delegate_noop!(RegionClient: ignore wl_registry::WlRegistry);
-    wayland_client::delegate_noop!(RegionClient: ignore wl_compositor::WlCompositor);
-    wayland_client::delegate_noop!(RegionClient: ignore wl_region::WlRegion);
-    let (client, mut peer) = UnixStream::pair().unwrap();
-    peer.set_nonblocking(true).unwrap();
-    let connection = Connection::from_socket(client).unwrap();
-    let queue = connection.new_event_queue::<RegionClient>();
-    let handle = queue.handle();
-    let registry = connection.display().get_registry(&handle, ());
-    let compositor = registry.bind::<wl_compositor::WlCompositor, _, _>(1, 4, &handle, ());
-    let region = compositor.create_region(&handle, ());
-    (callback.0)(&region);
-    connection.flush().unwrap();
-    let mut bytes = Vec::new();
-    let mut chunk = [0; 4096];
-    loop {
-        match peer.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(count) => bytes.extend_from_slice(&chunk[..count]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-            Err(error) => panic!("read region requests: {error}"),
-        }
-    }
-    let mut requests = Vec::new();
-    let mut remaining = bytes.as_slice();
-    while !remaining.is_empty() {
-        let object = u32::from_ne_bytes(remaining[..4].try_into().unwrap());
-        let header = u32::from_ne_bytes(remaining[4..8].try_into().unwrap());
-        let length = (header >> 16) as usize;
-        assert!(length >= 8 && length <= remaining.len());
-        if object == region.id().protocol_id() {
-            requests.push((
-                header as u16,
-                remaining[8..length]
-                    .chunks_exact(4)
-                    .map(|word| i32::from_ne_bytes(word.try_into().unwrap()))
-                    .collect(),
-            ));
-        }
-        remaining = &remaining[length..];
-    }
-    requests
+// The rectangle an input region action adds when it runs, as
+// `[x, y, width, height]`; `None` leaves the fresh region empty.
+fn region_requests(region: &BannerInputRegion) -> Option<[i32; 4]> {
+    input_rectangle(region).map(|bounds| [bounds.x, bounds.y, bounds.width, bounds.height])
 }
 
 #[tokio::test]
@@ -308,16 +262,13 @@ async fn bottom_start_banners_take_input_only_in_their_corner() {
         }),
     );
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 600.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(region)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
     let height = queued_card_height(&renderer, 388.0);
     assert_eq!(
         region_requests(region),
-        vec![
-            (2, vec![0, 0, i32::MAX, i32::MAX]),
-            (1, vec![0, 600 - height, 388, height])
-        ]
+        Some([0, 600 - height, 388, height])
     );
 }
 
@@ -328,25 +279,23 @@ async fn queued_input_regions_use_the_latest_viewport_and_remain_empty_after_cle
     let mut tree = Tree::empty();
     queue_banner_ui_presentation(&mut state, 42, Arc::new(AtomicBool::new(false)));
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 216.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(old)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region: old, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
-    let reset = (2, vec![0, 0, i32::MAX, i32::MAX]);
     assert_eq!(
         region_requests(old),
-        vec![
-            reset.clone(),
-            (1, vec![588, 0, 388, queued_card_height(&renderer, 388.0)])
-        ]
+        Some([588, 0, 388, queued_card_height(&renderer, 388.0)])
     );
     let resized = frame_actions(&mut state, &renderer, Size::new(276.0, 216.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(current)] = resized.as_slice() else {
+    let [
+        BannerUiMessage::SetInputRegion {
+            region: current, ..
+        },
+    ] = resized.as_slice()
+    else {
         panic!("{resized:?}");
     };
-    let narrow = vec![
-        reset.clone(),
-        (1, vec![0, 0, 276, queued_card_height(&renderer, 276.0)]),
-    ];
+    let narrow = Some([0, 0, 276, queued_card_height(&renderer, 276.0)]);
     assert_eq!(region_requests(current), narrow);
     assert_eq!(
         region_requests(old),
@@ -361,13 +310,13 @@ async fn queued_input_regions_use_the_latest_viewport_and_remain_empty_after_cle
         }),
     );
     let cleared = frame_actions(&mut state, &renderer, Size::new(276.0, 216.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(empty)] = cleared.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region: empty, .. }] = cleared.as_slice() else {
         panic!("{cleared:?}");
     };
     for callback in [old, current, empty] {
         assert_eq!(
             region_requests(callback),
-            vec![reset.clone()],
+            None,
             "cleared banners must remain click-through"
         );
     }
@@ -1388,7 +1337,12 @@ async fn late_layout_from_lost_output_cannot_restore_its_input_region() {
         &mut Tree::empty(),
     )
     .await;
-    let [LayerShellCustomAction::SetInputRegion(current)] = actions.as_slice() else {
+    let [
+        BannerUiMessage::SetInputRegion {
+            region: current, ..
+        },
+    ] = actions.as_slice()
+    else {
         panic!("fallback must install its measured region: {actions:?}");
     };
     for message in delayed {
@@ -1397,10 +1351,7 @@ async fn late_layout_from_lost_output_cannot_restore_its_input_region() {
     assert!(acknowledged.load(Ordering::SeqCst));
     assert_eq!(
         region_requests(current),
-        vec![
-            (2, vec![0, 0, i32::MAX, i32::MAX]),
-            (1, vec![0, 0, 276, queued_card_height(&renderer, 276.0)]),
-        ],
+        Some([0, 0, 276, queued_card_height(&renderer, 276.0)]),
         "late geometry cannot change the fallback output's input region"
     );
 }
@@ -1515,7 +1466,7 @@ async fn measured_replacements_keep_frame_ownership_without_redundant_input_upda
         frame_actions(&mut state, &renderer, viewport, &mut tree)
             .await
             .as_slice(),
-        [LayerShellCustomAction::SetInputRegion(_)]
+        [BannerUiMessage::SetInputRegion { .. }]
     ));
     assert!(
         replacement.load(Ordering::SeqCst),
@@ -1549,27 +1500,21 @@ async fn three_card_stack_with_overflow_clamps_input_and_clears_to_click_through
     state.presentation.overflow_count = 4;
     let mut tree = Tree::empty();
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 216.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(region)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
-    assert_eq!(
-        region_requests(region),
-        vec![
-            (2, vec![0, 0, i32::MAX, i32::MAX]),
-            (1, vec![588, 0, 388, 216])
-        ]
-    );
+    assert_eq!(region_requests(region), Some([588, 0, 388, 216]));
     assert!(
         !acknowledged.load(Ordering::SeqCst),
         "clipped stack must not start undisplayed timeouts"
     );
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 600.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(region)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
     let requests = region_requests(region);
     assert!(
-        requests[1].1[3] > 300 && requests[1].1[3] < 600,
+        requests.is_some_and(|[_, _, _, height]| height > 300 && height < 600),
         "input follows content, including overflow, not empty surface space"
     );
     assert!(acknowledged.load(Ordering::SeqCst));
@@ -1581,13 +1526,10 @@ async fn three_card_stack_with_overflow_clamps_input_and_clears_to_click_through
         }),
     );
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 600.0), &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(region)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
-    assert_eq!(
-        region_requests(region),
-        vec![(2, vec![0, 0, i32::MAX, i32::MAX])]
-    );
+    assert_eq!(region_requests(region), None);
 }
 
 #[tokio::test]
@@ -1616,7 +1558,7 @@ async fn oversized_card_is_bounded_and_acknowledged_without_losing_natural_conte
     let actions = frame_actions(&mut state, &renderer, Size::new(976.0, 150.0), &mut tree).await;
     assert!(matches!(
         actions.as_slice(),
-        [LayerShellCustomAction::SetInputRegion(_)]
+        [BannerUiMessage::SetInputRegion { .. }]
     ));
     assert!(
         acknowledged.load(Ordering::SeqCst),
@@ -1657,12 +1599,13 @@ async fn oversized_card_is_bounded_and_acknowledged_without_losing_natural_conte
     );
     let grown = Size::new(976.0, natural_height);
     let actions = frame_actions(&mut state, &renderer, grown, &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(region)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
     let requests = region_requests(region);
     assert_eq!(
-        requests[1].1[3], natural_height as i32,
+        requests.map(|[_, _, _, height]| height),
+        Some(natural_height as i32),
         "rich card retains its natural height"
     );
     assert!(
@@ -1680,15 +1623,12 @@ async fn oversized_card_is_bounded_and_acknowledged_without_losing_natural_conte
     let replacement = Arc::new(AtomicBool::new(false));
     queue_banner_ui_presentation(&mut state, 42, replacement.clone());
     let actions = frame_actions(&mut state, &renderer, grown, &mut tree).await;
-    let [LayerShellCustomAction::SetInputRegion(region)] = actions.as_slice() else {
+    let [BannerUiMessage::SetInputRegion { region, .. }] = actions.as_slice() else {
         panic!("{actions:?}");
     };
     assert_eq!(
         region_requests(region),
-        vec![
-            (2, vec![0, 0, i32::MAX, i32::MAX]),
-            (1, vec![588, 0, 388, queued_card_height(&renderer, 388.0)])
-        ]
+        Some([588, 0, 388, queued_card_height(&renderer, 388.0)])
     );
     assert!(
         replacement.load(Ordering::SeqCst),

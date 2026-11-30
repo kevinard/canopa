@@ -61,7 +61,7 @@ impl IcedLayerShellBannerPresenter {
                 u64,
                 tokio::sync::mpsc::Sender<BannerInteraction>,
                 tokio::sync::watch::Sender<BannerRendererState>,
-            ) -> iced_layershell::Result
+            ) -> iced_exwlshell::Result
             + Send
             + 'static,
     {
@@ -94,11 +94,13 @@ impl IcedLayerShellBannerPresenter {
 
     pub fn layer_shell_settings(
         spec: BannerSurfaceSpec,
-    ) -> iced_layershell::settings::LayerShellSettings {
-        use iced_layershell::reexport::{Anchor, KeyboardInteractivity, Layer};
-        use iced_layershell::settings::StartMode;
+    ) -> iced_exwlshell::settings::LayerShellSettings {
+        use iced_exwlshell::reexport::{
+            Anchor, BlurOption, KeyboardInteractivity, Layer, LayerSize, Margin,
+        };
+        use iced_exwlshell::settings::StartMode;
 
-        iced_layershell::settings::LayerShellSettings {
+        iced_exwlshell::settings::LayerShellSettings {
             anchor: match spec.output {
                 BannerOutputSelection::FocusedWithFallback => {
                     Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right
@@ -108,15 +110,21 @@ impl IcedLayerShellBannerPresenter {
                 BannerLayer::Overlay => Layer::Overlay,
             },
             exclusive_zone: spec.exclusive_zone,
-            size: Some((0, 0)),
+            size: LayerSize::FILL,
             // Keep the stack clear of both edges at the anchored corner, with
             // the shell's spacing: 8 px beside a side bar, the bottom lined up
-            // with the bar's (top, right, bottom, left).
-            margin: (12, 12, 16, 8),
+            // with the bar's.
+            margin: Margin {
+                top: 12,
+                right: 12,
+                bottom: 16,
+                left: 8,
+            },
             keyboard_interactivity: match spec.keyboard_interactivity {
                 BannerKeyboardInteractivity::None => KeyboardInteractivity::None,
             },
             start_mode: StartMode::Background,
+            blur_option: BlurOption::None,
             events_transparent: true,
         }
     }
@@ -242,6 +250,16 @@ struct PendingBannerAcknowledgement {
 
 type BannerInputRegion = Arc<Mutex<Option<iced::Rectangle<i32>>>>;
 
+/// The part of the banner surface that takes pointer input, or `None` when it
+/// is click-through. Layer-shell tasks may run out of order, so every queued
+/// input region action reads the latest measurement when it runs.
+fn input_rectangle(region: &BannerInputRegion) -> Option<iced::Rectangle<i32>> {
+    region
+        .lock()
+        .unwrap()
+        .filter(|bounds| bounds.width > 0 && bounds.height > 0)
+}
+
 struct BannerUiState {
     theme: iced::Theme,
     surface: surface::Surface,
@@ -260,7 +278,6 @@ struct BannerUiState {
 
 #[derive(Clone, Debug)]
 enum BannerUiMessage {
-    OutputsChanged,
     OpenLinkRequested(BannerTarget, usize),
     OpenLink {
         target: BannerTarget,
@@ -307,11 +324,15 @@ enum BannerUiMessage {
         action_key: String,
         activation_token: Option<String>,
     },
+    /// Mint a token for the banner surface the user just interacted with.
     RequestActivationToken {
-        app_identity: String,
-        callback: iced_layershell::actions::ActivationTokenCallback,
+        window: iced::window::Id,
+        sink: iced_exwlshell::reexport::ActivationTokenSink,
     },
-    SetInputRegion(BannerInputRegion),
+    SetInputRegion {
+        window: iced::window::Id,
+        region: BannerInputRegion,
+    },
     /// The cards' shapes changed: the compositor blurs behind them.
     Glass {
         window: iced::window::Id,
@@ -330,31 +351,22 @@ enum BannerUiMessage {
     SetKeyboardInteractivity(iced::window::Id, bool),
 }
 
-// Banner placement remains compositor-owned; named output snapshots are for the shell.
-impl From<iced_layershell::WaylandOutputSnapshot> for BannerUiMessage {
-    fn from(_: iced_layershell::WaylandOutputSnapshot) -> Self {
-        Self::OutputsChanged
-    }
-}
-
-impl TryInto<iced_layershell::actions::LayerShellCustomActionWithId> for BannerUiMessage {
+impl TryInto<iced_exwlshell::actions::ExWlShellCustomActionWithId> for BannerUiMessage {
     type Error = Self;
 
-    fn try_into(
-        self,
-    ) -> Result<iced_layershell::actions::LayerShellCustomActionWithId, Self::Error> {
-        use iced_layershell::actions::{LayerShellCustomAction, LayerShellCustomActionWithId};
+    fn try_into(self) -> Result<iced_exwlshell::actions::ExWlShellCustomActionWithId, Self::Error> {
+        use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId};
 
         match self {
             Self::OpenSurface(id) => {
                 let settings = IcedLayerShellBannerPresenter::layer_shell_settings(
                     BannerSurfaceSpec::notification_banner(),
                 );
-                Ok(LayerShellCustomActionWithId::new(
+                Ok(ExWlShellCustomActionWithId::new(
                     None,
-                    LayerShellCustomAction::NewLayerShell {
+                    ExWlShellCustomAction::NewLayerShell {
                         id,
-                        settings: iced_layershell::reexport::NewLayerShellSettings {
+                        settings: iced_exwlshell::reexport::NewLayerShellSettings {
                             size: settings.size,
                             layer: settings.layer,
                             anchor: settings.anchor,
@@ -362,50 +374,60 @@ impl TryInto<iced_layershell::actions::LayerShellCustomActionWithId> for BannerU
                             margin: Some(settings.margin),
                             keyboard_interactivity: settings.keyboard_interactivity,
                             // Upstream Active now passes a null output to the compositor.
-                            output_option: iced_layershell::reexport::OutputOption::Active,
+                            output_option: iced_exwlshell::reexport::OutputOption::Active,
                             events_transparent: true,
                             namespace: Some("canopa-notify-banners".into()),
+                            blur_option: settings.blur_option,
                         },
                     },
                 ))
             }
-            Self::RequestActivationToken {
-                app_identity,
-                callback,
-            } => Ok(LayerShellCustomActionWithId::new(
-                None,
-                LayerShellCustomAction::RequestActivationToken {
-                    app_id: app_identity,
-                    callback,
-                },
+            // No app id: setting one on the committed token is a protocol error.
+            Self::RequestActivationToken { window, sink } => Ok(ExWlShellCustomActionWithId::new(
+                Some(window),
+                ExWlShellCustomAction::RequestActivationToken(sink),
             )),
             Self::SetKeyboardInteractivity(window, exclusive) => {
-                use iced_layershell::reexport::KeyboardInteractivity;
-                Ok(LayerShellCustomActionWithId::new(
+                use iced_exwlshell::reexport::KeyboardInteractivity;
+                Ok(ExWlShellCustomActionWithId::new(
                     Some(window),
-                    LayerShellCustomAction::KeyboardInteractivityChange(if exclusive {
+                    ExWlShellCustomAction::KeyboardInteractivityChange(if exclusive {
                         KeyboardInteractivity::Exclusive
                     } else {
                         KeyboardInteractivity::None
                     }),
                 ))
             }
-            Self::Glass { window, rects } => Ok(LayerShellCustomActionWithId::new(
+            Self::Glass { window, rects } => {
+                use iced_exwlshell::reexport::{BlurOption, BlurRegion};
+                let blur = if rects.is_empty() {
+                    BlurOption::None
+                } else {
+                    BlurOption::Region(
+                        rects
+                            .into_iter()
+                            .map(|(x, y, width, height)| BlurRegion {
+                                x,
+                                y,
+                                width,
+                                height,
+                            })
+                            .collect(),
+                    )
+                };
+                Ok(ExWlShellCustomActionWithId::new(
+                    Some(window),
+                    ExWlShellCustomAction::BlurOptionChange(blur),
+                ))
+            }
+            Self::SetInputRegion { window, region } => Ok(ExWlShellCustomActionWithId::new(
                 Some(window),
-                LayerShellCustomAction::SetBlurRegion((!rects.is_empty()).then_some(rects)),
-            )),
-            Self::SetInputRegion(latest) => Ok(LayerShellCustomActionWithId::new(
-                None,
-                LayerShellCustomAction::SetInputRegion(
-                    iced_layershell::actions::ActionCallback::new(move |region| {
-                        // Layer-shell tasks may run out of order. Every queued action
-                        // resolves the current measured region at execution time.
-                        let bounds = latest.lock().unwrap().unwrap_or_default();
-                        // The adapter reuses a region across resizes. Clear its entire
-                        // old extent, including points outside the current viewport.
-                        region.subtract(0, 0, i32::MAX, i32::MAX);
-                        if bounds.width > 0 && bounds.height > 0 {
-                            region.add(bounds.x, bounds.y, bounds.width, bounds.height);
+                ExWlShellCustomAction::SetInputRegion(
+                    iced_exwlshell::actions::RegionActionCB::new(move |input| {
+                        // Each action starts from an empty region.
+                        if let Some(bounds) = input_rectangle(&region) {
+                            // Fails only once the surface is gone.
+                            let _ = input.add(bounds.x, bounds.y, bounds.width, bounds.height);
                         }
                     }),
                 ),
@@ -498,7 +520,7 @@ fn spawn_banner_ui_thread<F>(
     run_ui: F,
 ) -> anyhow::Result<()>
 where
-    F: FnOnce(u64, tokio::sync::mpsc::Sender<BannerInteraction>) -> iced_layershell::Result
+    F: FnOnce(u64, tokio::sync::mpsc::Sender<BannerInteraction>) -> iced_exwlshell::Result
         + Send
         + 'static,
 {
@@ -519,11 +541,9 @@ fn run_banner_ui(
     runtime_id: u64,
     interactions: tokio::sync::mpsc::Sender<BannerInteraction>,
     renderer_state: tokio::sync::watch::Sender<BannerRendererState>,
-) -> iced_layershell::Result {
-    use iced_layershell::settings::Settings;
-
-    iced_layershell::disable_clipboard();
-    iced_layershell::daemon(
+) -> iced_exwlshell::Result {
+    iced_exwlshell::disable_clipboard();
+    iced_exwlshell::daemon(
         move || {
             let mut state = BannerUiState {
                 theme: canopa_ui::theme(Default::default()),
@@ -551,11 +571,16 @@ fn run_banner_ui(
     .subscription(banner_ui_subscription)
     .theme(|state: &BannerUiState, _| state.theme.clone())
     .style(banner_ui_style)
-    .settings(Settings {
+    .settings(iced::Settings {
         id: Some("canopa-notify-banners".to_string()),
+        ..Default::default()
+    })
+    .wl_settings(iced_exwlshell::ExWlSettings {
         layer_settings: IcedLayerShellBannerPresenter::layer_shell_settings(
             BannerSurfaceSpec::notification_banner(),
         ),
+        // Idle reclamation closes the banner surface to release the renderer.
+        keep_compositor_alive: false,
         ..Default::default()
     })
     .run()
@@ -596,7 +621,6 @@ fn banner_ui_update(
     message: BannerUiMessage,
 ) -> iced::Task<BannerUiMessage> {
     let task = match message {
-        BannerUiMessage::OutputsChanged => iced::Task::none(),
         BannerUiMessage::Shutdown => {
             state.idle_reclamation = None;
             iced::exit()
@@ -699,10 +723,10 @@ fn banner_ui_update(
             else {
                 return iced::Task::none();
             };
-            let Some(banner) = current_banner(state, draft.target) else {
+            if current_banner(state, draft.target).is_none() {
                 return iced::Task::none();
-            };
-            activation_token_task(banner.app_identity.clone(), move |activation_token| {
+            }
+            activation_token_task(state.surface.window(), move |activation_token| {
                 BannerUiMessage::ReplySend {
                     target: draft.target,
                     text: draft.text,
@@ -773,7 +797,10 @@ fn banner_ui_update(
                 iced::Task::none()
             } else {
                 *current = Some(bounds);
-                iced::Task::done(BannerUiMessage::SetInputRegion(state.input_region.clone()))
+                iced::Task::done(BannerUiMessage::SetInputRegion {
+                    window,
+                    region: state.input_region.clone(),
+                })
             }
         }
         BannerUiMessage::PresentationFrame(rendered) => {
@@ -791,7 +818,7 @@ fn banner_ui_update(
             if banner.default_action_key.is_none() {
                 return iced::Task::done(BannerUiMessage::Dismiss(target));
             }
-            activation_token_task(banner.app_identity.clone(), move |activation_token| {
+            activation_token_task(state.surface.window(), move |activation_token| {
                 BannerUiMessage::Activate {
                     target,
                     activation_token,
@@ -808,7 +835,7 @@ fn banner_ui_update(
             ) {
                 return iced::Task::none();
             }
-            activation_token_task(String::new(), move |activation_token| {
+            activation_token_task(state.surface.window(), move |activation_token| {
                 BannerUiMessage::OpenLink {
                     target,
                     segment_index,
@@ -858,7 +885,7 @@ fn banner_ui_update(
             if !banner.actions.iter().any(|action| action.key == action_key) {
                 return iced::Task::none();
             }
-            activation_token_task(banner.app_identity.clone(), move |activation_token| {
+            activation_token_task(state.surface.window(), move |activation_token| {
                 BannerUiMessage::InvokeAction {
                     target,
                     action_key,
@@ -1098,24 +1125,31 @@ fn current_banner(state: &BannerUiState, target: BannerTarget) -> Option<&Banner
         .find(|banner| banner.target() == target)
 }
 
+/// Ask for an activation token minted for the banner surface `window`, which
+/// just received the user's input, then hand it to `on_token`. Without a
+/// surface there is no token.
 fn activation_token_task(
-    app_identity: String,
+    window: Option<iced::window::Id>,
     on_token: impl FnOnce(Option<String>) -> BannerUiMessage + Send + 'static,
 ) -> iced::Task<BannerUiMessage> {
+    use iced_exwlshell::reexport::{ActivationTokenSink, XdgActivationTokenV1State};
+    let Some(window) = window else {
+        return iced::Task::done(on_token(None));
+    };
     let (sender, receiver) = std::sync::mpsc::channel();
-    let sender = Arc::new(Mutex::new(Some(sender)));
-    let callback =
-        iced_layershell::actions::ActivationTokenCallback::new(move |activation_token| {
-            if let Some(sender) = sender.lock().unwrap().take() {
-                let _ = sender.send(activation_token);
-            }
-        });
+    let sender = Mutex::new(Some(sender));
+    let sink = ActivationTokenSink::callback(move |state| {
+        let activation_token = match state {
+            XdgActivationTokenV1State::Ready(token) => Some(token.token().to_owned()),
+            XdgActivationTokenV1State::Unsupported | XdgActivationTokenV1State::NoSurface => None,
+        };
+        if let Some(sender) = sender.lock().unwrap().take() {
+            let _ = sender.send(activation_token);
+        }
+    });
 
     iced::Task::batch([
-        iced::Task::done(BannerUiMessage::RequestActivationToken {
-            app_identity,
-            callback,
-        }),
+        iced::Task::done(BannerUiMessage::RequestActivationToken { window, sink }),
         iced::Task::perform(
             async move {
                 receiver

@@ -4,7 +4,7 @@ Canopa Shell (`crates/canopa-shell`) is the desktop shell for Niri, and runs on
 other Wayland compositors with layer-shell: bars, Quick
 settings, panels and menus, the launcher, the taskbar, the on-screen display, the
 system tray and the Wallpaper portal's background surfaces. It is written in Rust
-with Iced and `iced_layershell`. This document describes how it is built; the user
+with Iced and `iced_exwlshell`. This document describes how it is built; the user
 guide is [shell.md](../shell.md), the launcher guide is [launcher.md](../launcher.md)
 and the configuration reference is [configuration.md](../configuration.md).
 
@@ -132,7 +132,12 @@ hides it 500 ms after the last of these ends. `--toggle-bar` flips each bar's mo
 at runtime and sends `ExclusiveZoneChange`; a configuration install restores the
 configured mode ([Shell ADR 0028](../shell/adr/0028-auto-hiding-bars-and-hover-cards.md)).
 
-Bar Surfaces open only after Wayland reports named outputs. A Bar is a named
+Bar Surfaces open only after Wayland reports named outputs. The runtime starts
+without a surface and reports output added, updated and removed events on its
+shell broadcast; `app/wayland_outputs.rs` keeps the connector name of each output
+by its `wl_registry` global, skips outputs not named yet, and plans Bar Surfaces
+and wallpapers from the names after every change
+([ADR 0168](../adr/0168-move-the-layer-shell-runtime-to-exwlshell-0-21.md)). A Bar is a named
 configuration and a Bar Surface is its instance on one output; output-specific
 behaviour is another named Bar with an `output` target
 ([Shell ADR 0001](../shell/adr/0001-named-bars-for-output-specific-behavior.md)).
@@ -347,9 +352,11 @@ handed to the session, not run as bounded commands
 Niri's activation tokens shape focus on launch: a `Spawn` creates an external
 token (without the urgent-only marker, so the new window takes focus) that lives
 10 seconds. Niri accepts an input serial only if it is no older than the last
-keyboard or pointer enter, and layershellev's `request_activation_token` needs
-input context from the last 2 seconds, so a keyboard-only activation long after
-the last pointer event gets no token.
+keyboard or pointer enter. The Shell asks for a token on the surface the user
+just used (the launcher or panel), without an app id; the runtime gives it the
+serial of the latest button, touch or key event only if that input reached this
+surface, so the token is empty of a serial otherwise. Callers wait at most one
+second for it.
 
 ## Launcher
 

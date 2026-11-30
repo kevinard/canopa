@@ -15,7 +15,7 @@ fork's `canopa/main` branch; `Cargo.lock` records the exact commits.
 | --- | --- | --- | --- |
 | [kevinard/winit](https://github.com/kevinard/winit) | rust-windowing/winit | winit, dpi | 0.30.13 (`e9809ef5`) |
 | [kevinard/iced](https://github.com/kevinard/iced) | iced-rs/iced | iced and all 12 `iced_*` crates Canopa locks | `0.14` branch at `38237dd2` (iced_winit 0.14.1, iced_widget 0.14.2) |
-| [kevinard/exwlshelleventloop](https://github.com/kevinard/exwlshelleventloop) | waycrate/exwlshelleventloop | iced_layershell, iced_layershell_macros, iced_exdevtools, layershellev, waycrate_xkbkeycode | v0.19.1 (`5e39311c`) |
+| [kevinard/exwlshelleventloop](https://github.com/kevinard/exwlshelleventloop) | waycrate/exwlshelleventloop | exwlshellev, iced_exwlshell, iced_exdevtools, iced_wayland_subscriber, waycrate_xkbkeycode | master `996f60f` (0.21.4) |
 | [kevinard/reis](https://github.com/kevinard/reis) | ids1024/reis | reis | 0.7.1 (`02bc1b52`) |
 | [kevinard/niri](https://github.com/kevinard/niri) | niri-wm/niri | niri-ipc, canopa-niri-protocol | Niri `0e0d706c`; the `rev` is always the compositor pin in `packaging/forks.json`, so the Shell and Settings speak the IPC and the `canopa-niri-v1` protocol of the compositor they ship with (`scripts/test-fork-sources.py` checks it) |
 
@@ -80,12 +80,10 @@ Each row is one or more tracking PRs in the fork named in the table above.
 | Exported Wayland dialog parents and modal hints | The FileChooser portal needs out-of-process ownership before initial configure. Optional xdg-foreign-v2/xdg-dialog-v1 objects remain owned by the child. |
 | Focus-scoped keyboard shortcut inhibition | A shortcut editor must receive input without freeing existing registrations. The ordinary-window adapter tracks actual permission/focus per seat and retires retained guards with the native owner; layer surfaces decline it. |
 | Source-owned shortcut recording | Capture base symbols and actual post-press native modifiers before widgets, with generation-checked cancellation and consumed-cycle cleanup. The Iced result stream remains bounded and explicit Apply retains permission ownership. |
-| Named Wayland output snapshots | The shell plans Bar Surfaces from output names even before a window exists; upstream does not expose this snapshot to application messages. |
-| Activation token context | Banner actions need the originating surface and recent input serial on the existing connection. |
+| Activation tokens bound to the interacting surface | Banner actions and Shell launches need a token that carries the serial of the input on the surface that asked, so the compositor moves focus; upstream uses the latest serial from any surface. |
 | Surface-owned idle inhibition | The shell's manual idle-inhibitor module needs optional protocol support, idempotent requests and cleanup when bar surfaces retire. |
-| Surface background blur regions | Translucent Shell and Notify surfaces carry transparent margins; they report their exact visible shape through ext-background-effect-v1, so the compositor blurs only behind it. |
-| Retired-window cleanup | Compositor output loss may remove a backend unit before Closed is delivered; completed closes must not stay in the adapter retry queue. |
 | Renderer redraw and relayout notifications | Asynchronous image completion must refresh idle surfaces; otherwise focused-window titles update while application icons remain blank until an unrelated event. |
+| Layer-surface replies to forked Iced window actions | The kevinard/iced window actions (shortcut inhibition, drag transport, transient and dialog windows, activation tokens) are answered with `None` on layer surfaces, so callers fall back instead of waiting forever. |
 | Transient ordinary Iced windows | Files Quick Look needs a native parent before initial configuration to preserve its requested size. The shared runtime/Winit operation returns an explicit failure when unsupported; layer surfaces decline it. |
 | Portal application activation handoff | AppChooser must consume incoming activation and produce a fresh token from recent input on its own focused window. |
 | User-input-bound ordinary-window focus | Iced GainFocus reached an empty Wayland function; returning from an inspector could focus another Browser. |
@@ -110,7 +108,12 @@ Removed local patches:
 - Notify's `OutputOption::Compositor`: upstream's `Active` layer-surface option now
   passes a null output, so the compositor selects placement directly.
 - Canopa Shell's vendored-manifest sibling path patch: the root workspace patch supplies
-  the common layershellev source.
+  the common layer-shell source.
+- Named Wayland output snapshots, surface background blur regions and retired-window
+  cleanup (exwlshelleventloop #3, #7, #2): upstream 0.21 reports output added, updated
+  and removed events on its shell broadcast, sets blur regions with `BlurOptionChange`,
+  and answers or drops actions for windows that are gone. The Shell builds its output
+  names from those events (ADR 0168).
 - The second AccessKit and generic panel protocol snapshots: each has one source.
 
 ## Separately built programs

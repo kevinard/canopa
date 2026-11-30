@@ -30,7 +30,7 @@ desktop = [
     "dep:image",
     "dep:rustix",
     "dep:resvg",
-    "dep:iced_layershell",
+    "dep:iced_exwlshell",
     "dep:iced",
     "dep:kdl",
     "dep:miette",
@@ -75,7 +75,7 @@ canopa-services = { workspace = true, features = ["audio"] }
 image = { workspace = true, optional = true, features = ["gif", "webp"] }
 rustix = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
-iced_layershell = { workspace = true, optional = true, features = ["linux-theme-detection"] }
+iced_exwlshell = { workspace = true, optional = true, features = ["linux-theme-detection"] }
 iced = { workspace = true, optional = true, features = ["svg", "canvas", "tokio", "tiny-skia"] }
 zbus.workspace = true
 kdl = { workspace = true, optional = true }

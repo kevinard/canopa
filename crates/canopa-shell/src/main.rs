@@ -39,8 +39,9 @@ mod wayland_windows;
 
 use app::App;
 use app::eligible_outputs::EligibleOutputState;
-use iced_layershell::build_pattern::daemon;
-use iced_layershell::settings::{LayerShellSettings, Settings, StartMode};
+use iced_exwlshell::ExWlSettings;
+use iced_exwlshell::build_pattern::daemon;
+use iced_exwlshell::settings::{LayerShellSettings, StartMode};
 
 fn cli_mode_label(command: &cli::Command) -> &'static str {
     match command {
@@ -546,24 +547,13 @@ fn try_main(request: &canopa_config::Request) -> Result<(), AppError> {
         "configuration loaded"
     );
 
-    // Extract default layer-shell settings from the first bar. Normal Bar Surfaces are opened
-    // after the Wayland Output Adapter reports named Outputs.
-    let anchor = config.bars[0].edge.anchor();
-    let layer = config.bars[0].layer.layer_shell();
-    // All dimensions passed to iced_layershell are in logical pixels (NFR11 / Story 7.2).
-    // The compositor multiplies by each output's scale factor for physical rendering.
-    let exclusive_zone = crate::surface::bar_geometry::BarGeometry::reservation(&config.bars[0]);
-    // For horizontal bars (top/bottom) the fixed dimension is the height; for vertical it's width.
-    let size = Some(crate::surface::bar_geometry::BarGeometry::host_size(
-        &config.bars[0],
-        0,
-    ));
-
-    let start_mode = StartMode::Background;
+    // The runtime starts without a surface. Bar Surfaces are opened once the
+    // shell broadcast names Wayland outputs.
     let eligible_outputs = EligibleOutputState::Unknown;
+    let (shell_broadcast, shell_events) = iced_exwlshell::shell::channel();
     tracing::debug!(
         target: "canopa_shell::runtime",
-        "waiting for Wayland Output Snapshot before opening Bar Surfaces"
+        "waiting for named Wayland outputs before opening Bar Surfaces"
     );
 
     daemon(
@@ -571,21 +561,19 @@ fn try_main(request: &canopa_config::Request) -> Result<(), AppError> {
             let (mut app, task) =
                 App::boot_with_eligible_outputs(config.clone(), eligible_outputs.clone());
             app.configure_reload(request.clone(), source.clone(), startup_error.clone());
+            app.follow_wayland_outputs(shell_events.clone());
             (app, task)
         },
         App::namespace,
         App::update,
         App::view,
     )
-    .settings(Settings {
+    .wl_settings(ExWlSettings {
         layer_settings: LayerShellSettings {
-            anchor,
-            layer,
-            exclusive_zone,
-            size,
-            start_mode,
+            start_mode: StartMode::Background,
             ..Default::default()
         },
+        shell_broadcast,
         ..Default::default()
     })
     .theme(|_: &App, _| theme::current())

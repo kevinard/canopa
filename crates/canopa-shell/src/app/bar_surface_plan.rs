@@ -1,7 +1,9 @@
 use super::eligible_outputs::EligibleOutputState;
 use super::surfaces::BarSurfaceIdentity;
 use crate::config::BarConfig;
-use iced_layershell::reexport::{Anchor, Layer, NewLayerShellSettings, OutputOption};
+use iced_exwlshell::reexport::{
+    Anchor, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PlannedBarSurface {
@@ -23,8 +25,8 @@ pub(super) struct BarSurfacePhysicalPlan {
     anchor: Anchor,
     layer: Layer,
     exclusive_zone: i32,
-    size: (u32, u32),
-    margin: (i32, i32, i32, i32),
+    size: LayerSize,
+    margin: Margin,
 }
 
 impl BarSurfacePhysicalPlan {
@@ -35,8 +37,8 @@ impl BarSurfacePhysicalPlan {
             anchor: bar.edge.anchor(),
             layer: bar.layer.layer_shell(),
             exclusive_zone: crate::surface::bar_geometry::BarGeometry::reservation(bar),
-            size,
-            margin: (0, 0, 0, 0),
+            size: super::layer_shell_message::layer_size(size),
+            margin: Margin::default(),
         }
     }
 
@@ -49,7 +51,7 @@ impl BarSurfacePhysicalPlan {
             anchor: self.anchor,
             layer: self.layer,
             exclusive_zone: Some(self.exclusive_zone),
-            size: Some(self.size),
+            size: self.size,
             margin: Some(self.margin),
             output_option: OutputOption::OutputName(output_name.to_string()),
             namespace: Some(namespace),
@@ -168,17 +170,17 @@ mod tests {
 
         assert_eq!(
             settings.anchor,
-            iced_layershell::reexport::Anchor::Top
-                | iced_layershell::reexport::Anchor::Left
-                | iced_layershell::reexport::Anchor::Right
+            iced_exwlshell::reexport::Anchor::Top
+                | iced_exwlshell::reexport::Anchor::Left
+                | iced_exwlshell::reexport::Anchor::Right
         );
-        assert_eq!(settings.layer, iced_layershell::reexport::Layer::Background);
+        assert_eq!(settings.layer, iced_exwlshell::reexport::Layer::Background);
         assert_eq!(settings.exclusive_zone, Some(32));
-        assert_eq!(settings.size, Some((0, 32)));
-        assert_eq!(settings.margin, Some((0, 0, 0, 0)));
+        assert_eq!(settings.size, LayerSize::fill_width(32));
+        assert_eq!(settings.margin, Some(Margin::default()));
         assert_eq!(
             settings.output_option,
-            iced_layershell::reexport::OutputOption::OutputName("eDP-1".into())
+            iced_exwlshell::reexport::OutputOption::OutputName("eDP-1".into())
         );
         assert_eq!(settings.namespace, Some("canopa-shell".into()));
     }
@@ -215,7 +217,7 @@ mod tests {
             .physical
             .layer_shell_settings("eDP-1", "canopa-shell".into());
 
-        assert_eq!(settings.margin, Some((0, 0, 0, 0)));
+        assert_eq!(settings.margin, Some(Margin::default()));
     }
 
     #[test]
@@ -250,6 +252,6 @@ mod tests {
             .physical
             .layer_shell_settings("eDP-1", "canopa-shell".into());
 
-        assert_eq!(settings.margin, Some((0, 0, 0, 0)));
+        assert_eq!(settings.margin, Some(Margin::default()));
     }
 }

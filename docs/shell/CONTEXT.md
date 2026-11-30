@@ -51,11 +51,11 @@ A currently active Wayland **Output** that is not excluded by configuration.
 _Avoid_: Niri output, connected output
 
 **Wayland Output Adapter**:
-The application-owned adapter over Wayland/layer-shell output events that supplies **Output** add, remove, and name facts used to derive **Eligible Outputs** for **Bar Surface** planning.
+The application-owned adapter over the layer-shell runtime's output added, updated, and removed events (its shell broadcast) that supplies the **Output** names used to derive **Eligible Outputs** for **Bar Surface** planning.
 _Avoid_: Niri output source, workspace output discovery
 
 **Wayland Output Snapshot**:
-The current set of named Wayland **Outputs** emitted by the **Wayland Output Adapter** whenever output availability or output naming changes.
+The current set of named Wayland **Outputs** the **Wayland Output Adapter** derives whenever output availability or output naming changes.
 _Avoid_: output added event, output removed event
 
 **Excluded Output**:
@@ -624,7 +624,7 @@ _Avoid_: Unavailable module, runtime failure
 - Global **Excluded Outputs** take precedence over **Output Targets**.
 - Duplicate global **Excluded Output** names are **Configuration Errors**.
 - The **Wayland Output Adapter** is the source of **Output** discovery for **Eligible Outputs** and **Bar Surface Plan** reconciliation.
-- The **Wayland Output Adapter** emits **Wayland Output Snapshots**, not incremental output add/remove events.
+- The **Wayland Output Adapter** turns incremental output events into **Wayland Output Snapshots**; **Bar Surface** planning never sees a single added or removed event. An **Output** whose name is not known yet is left out until an update names it.
 - **Niri Integration** does not provide **Output** discovery for **Bar Surface** planning; it may enrich compositor-backed **Modules** after **Bar Surfaces** exist.
 - Canopa Shell does not use layer-shell all-screens startup for normal **Bar Surfaces**; each live **Bar Surface** is opened explicitly for one concrete **Output**.
 - A positive **Output Target** list matches any listed exact **Output** name.

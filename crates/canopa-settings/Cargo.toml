@@ -8,7 +8,7 @@ license.workspace = true
 
 [features]
 default = ["desktop"]
-desktop = ["dep:iced", "dep:iced_layershell", "dep:canopa-ui"]
+desktop = ["dep:iced", "dep:iced_exwlshell", "dep:canopa-ui"]
 
 [dependencies]
 canopa-i18n.workspace = true
@@ -26,7 +26,7 @@ canopa-ui = { workspace = true, optional = true, features = ["accessibility"] }
 clap.workspace = true
 futures-util.workspace = true
 iced = { workspace = true, optional = true, features = ["tokio", "tiny-skia", "svg"] }
-iced_layershell = { workspace = true, optional = true }
+iced_exwlshell = { workspace = true, optional = true }
 kdl = { workspace = true, features = ["v1"] }
 libc.workspace = true
 rustix.workspace = true

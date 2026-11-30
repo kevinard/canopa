@@ -182,7 +182,7 @@ focus, identity and validation; nothing in the crate knows a domain.
 | `icons::handle`, `icons::trimmed_handle` (feature `icons`) | Iced image handles for rasters prepared by `canopa-assets` |
 | `accessibility::*` (feature `accessibility`) | AT-SPI trees; see [Accessibility](#accessibility) |
 
-The Shell's surfaces and Notify's banners are layer surfaces (`iced_layershell`).
+The Shell's surfaces and Notify's banners are layer surfaces (`iced_exwlshell`).
 Files, Settings and the portal dialogs are ordinary Iced (winit) windows. The
 session interfaces use Iced widget trees and its standard wgpu compositor with
 tiny-skia fallback in `canopa-session-ui`, hosted by their existing Wayland loops. The wallpaper

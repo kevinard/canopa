@@ -3,8 +3,8 @@ use super::surfaces::RegistryEffect;
 
 impl super::App {
     pub(super) fn sync_dismissal_surfaces(&mut self) -> iced::Task<super::Message> {
-        use iced_layershell::reexport::{
-            Anchor, KeyboardInteractivity, Layer, NewLayerShellSettings, OutputOption,
+        use iced_exwlshell::reexport::{
+            Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
         };
         let changes = self.foreground.reconcile_dismissal_surfaces();
         let mut tasks = self.apply_app_effects(
@@ -22,7 +22,7 @@ impl super::App {
                 id: window,
                 settings: NewLayerShellSettings {
                     anchor: Anchor::Top | Anchor::Bottom | Anchor::Left | Anchor::Right,
-                    size: Some((0, 0)),
+                    size: LayerSize::FILL,
                     exclusive_zone: Some(-1),
                     layer: Layer::Top,
                     keyboard_interactivity: KeyboardInteractivity::None,
@@ -127,15 +127,14 @@ impl super::App {
                 super::foreground::ForegroundEffect::RetirePanelWindow { window, duration } => {
                     tasks.push(iced::Task::done(super::Message::SetInputRegion {
                         id: window,
-                        callback: iced_layershell::actions::ActionCallback::new(|region| {
-                            region.subtract(0, 0, i32::MAX, i32::MAX)
-                        }),
+                        // Each request starts from an empty region: no input.
+                        callback: iced_exwlshell::actions::RegionActionCB::new(|_| {}),
                     }));
                     tasks.push(iced::Task::done(
                         super::Message::KeyboardInteractivityChange {
                             id: window,
                             keyboard_interactivity:
-                                iced_layershell::reexport::KeyboardInteractivity::None,
+                                iced_exwlshell::reexport::KeyboardInteractivity::None,
                         },
                     ));
                     // A hidden or removed output need not produce another frame.
