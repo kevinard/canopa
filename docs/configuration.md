@@ -189,11 +189,18 @@ and examples. The icon theme is not part of this block: Canopa follows
 ## shell
 
 Canopa Shell's block. It accepts `bar` (repeatable), `modules`, `menus`,
-`panel-providers`, `osd`, `windows`, `templates` and `command-policy`. Omitting the
-block uses the complete embedded layout
+`panel-providers`, `osd`, `windows`, `templates` and `command-policy`. The block
+builds on the embedded layout
 ([`crates/canopa-shell/config/default.kdl`](../crates/canopa-shell/config/default.kdl),
-installed as `/usr/share/canopa-shell/default.kdl`). An empty `shell {}` gives one
-bar with no modules. Copy what you need from the embedded layout into your block.
+installed as `/usr/share/canopa-shell/default.kdl`):
+
+- Without a `bar`, the default bars stay. Declaring any `bar` replaces them all.
+- Every default module and menu stays unless the block declares one with the same
+  name, which replaces it whole.
+- Other sections use their defaults when omitted.
+
+So `shell { menus { menu "Applications" { … } } }` changes only the Applications
+menu, and an empty `shell {}` is the default layout.
 [The Shell guide](shell.md) describes each feature.
 
 ### bar

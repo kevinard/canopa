@@ -69,8 +69,8 @@ fn bar_module_placements(bar: &BarConfig) -> [(crate::modules::Zone, &[String]);
 pub struct Config {
     pub appearance: canopa_theme::Appearance,
     pub element_ui: ElementUi,
-    /// All named bar sections. At least one is always present (falls back to defaults when
-    /// no `bar` sections appear in the config file).
+    /// All named bar sections. At least one is always present: a `shell` block that
+    /// declares none keeps the embedded default bars.
     pub bars: Vec<BarConfig>,
     pub modules: Vec<ModuleConfig>,
     pub menus: Vec<MenuConfig>,
@@ -160,6 +160,17 @@ pub struct ElementUi {
 }
 
 impl Config {
+    /// Fill in what a user `shell` block leaves out from the embedded defaults:
+    /// their bars when it declares none, and every module and menu it does not
+    /// declare. A declaration with a default's name replaces that default.
+    fn inherit(&mut self, defaults: Config, declares_bars: bool) {
+        if !declares_bars {
+            self.bars = defaults.bars;
+        }
+        inherit_named(&mut self.modules, defaults.modules, |module| &module.name);
+        inherit_named(&mut self.menus, defaults.menus, |menu| &menu.name);
+    }
+
     /// Return all bar configs whose Output Target matches the given Output name.
     #[cfg(test)]
     pub fn bars_for_output(&self, output_name: &str) -> Vec<&BarConfig> {
@@ -168,6 +179,15 @@ impl Config {
             .filter(|b| b.matches_output(output_name))
             .collect()
     }
+}
+
+/// Append the `defaults` whose names `own` does not declare.
+fn inherit_named<T>(own: &mut Vec<T>, defaults: Vec<T>, name: impl Fn(&T) -> &str) {
+    let missing: Vec<T> = defaults
+        .into_iter()
+        .filter(|default| !own.iter().any(|item| name(item) == name(default)))
+        .collect();
+    own.extend(missing);
 }
 
 /// Prepare and validate a complete candidate without changing the running shell.
@@ -208,6 +228,10 @@ pub fn load(
     };
     let source = ConfigSource::new(source_name, document.text());
     let mut config = parse::parse_document(document.selected(), source.clone())?;
+    if !document.info().defaults {
+        let declares_bars = document.selected().get("bar").is_some();
+        config.inherit(defaults::config()?, declares_bars);
+    }
     config.appearance = document.appearance();
     validate_with_source(&config, source)?;
     Ok((config, document.info().clone()))

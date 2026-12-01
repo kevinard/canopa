@@ -146,6 +146,64 @@ mod config_tests {
         assert_eq!(config.bars[0].collapsed_width, 48);
     }
 
+    fn load_text(text: &str) -> Config {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("config.kdl");
+        std::fs::write(&path, text).unwrap();
+        load(&canopa_config::Request::common(&path), false)
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn shell_block_inherits_what_it_leaves_out() {
+        let defaults = load(&canopa_config::Request::Defaults, false).unwrap().0;
+        let config = load_text(
+            "schema-version 1\nshell { menus { menu \"Applications\" { item \"Mine\" { open-panel; }; }; }; }\n",
+        );
+        // Names and layouts only: labels follow a locale other tests may switch.
+        let layouts = |config: &Config| {
+            config
+                .bars
+                .iter()
+                .map(|bar| (bar.name.clone(), bar.modules.clone()))
+                .collect::<Vec<_>>()
+        };
+        let modules = |config: &Config| {
+            config
+                .modules
+                .iter()
+                .map(|module| module.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(layouts(&config), layouts(&defaults));
+        assert_eq!(modules(&config), modules(&defaults));
+        let applications = config
+            .menus
+            .iter()
+            .filter(|menu| menu.name == "Applications");
+        assert_eq!(
+            applications
+                .map(|menu| menu.items.len())
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        assert!(config.menus.iter().any(|menu| menu.name == "Power"));
+
+        // Declared bars replace the default ones; modules still merge by name.
+        let config = load_text(
+            "schema-version 1\nshell { bar \"top\" { edge \"top\"; modules { start \"launcher\"; }; }; }\n",
+        );
+        assert_eq!(config.bars.len(), 1);
+        assert_eq!(config.bars[0].name, "top");
+        assert!(
+            config
+                .modules
+                .iter()
+                .any(|module| module.name == "launcher")
+        );
+    }
+
     #[test]
     fn edge_left_gives_correct_anchor() {
         let edge = Edge::Left;

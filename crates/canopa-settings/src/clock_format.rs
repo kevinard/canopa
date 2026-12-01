@@ -10,7 +10,8 @@
 use anyhow::{Context, Result};
 use kdl::{KdlDocument, KdlNode};
 
-/// The Shell's shipped configuration, used when `config.kdl` has no `shell`.
+/// The Shell's shipped configuration, used when `config.kdl` has no `shell`
+/// and as the template for a clock the `shell` block does not declare.
 /// Its clocks may or may not set `time-format`; both are handled.
 const SHELL_DEFAULTS: &str = include_str!("../../canopa-shell/config/default.kdl");
 
@@ -87,6 +88,22 @@ pub struct ClockFormat {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClockFormats {
     pub clocks: Vec<ClockFormat>,
+}
+
+/// The Shell's default `module "clock"` declaration.
+fn default_clock() -> Result<KdlNode> {
+    let defaults: KdlDocument = SHELL_DEFAULTS.parse()?;
+    defaults
+        .get("modules")
+        .and_then(KdlNode::children)
+        .and_then(|modules| {
+            modules
+                .nodes()
+                .iter()
+                .find(|node| string(node) == Some("clock"))
+        })
+        .cloned()
+        .context("the Shell defaults declare no clock")
 }
 
 impl ClockFormats {
@@ -277,13 +294,11 @@ pub fn with_choice(text: &str, choice: ClockChoice) -> Result<String> {
         }
     }
     if !any_clock && let Change::Set(next) = switched(None, choice) {
-        let mut module = KdlNode::new("module");
-        module.push("clock");
-        let mut children = KdlDocument::new();
-        let mut format = KdlNode::new("time-format");
-        format.push(next);
-        children.nodes_mut().push(format);
-        module.set_children(children);
+        // The Shell inherits undeclared modules, so start from its default
+        // clock: a bare declaration would replace that one's style and actions.
+        let mut module = default_clock()?;
+        let children = module.children_mut().get_or_insert_with(KdlDocument::new);
+        set_string(children, "time-format", next);
         modules.nodes_mut().push(module);
         shell_changed = true;
     }
@@ -455,11 +470,11 @@ mod tests {
         let read = ClockFormats::read(&with_choice("", Fixed(HourCycle::H24)).unwrap()).unwrap();
         assert_eq!(read.choice(), Some(Fixed(HourCycle::H24)));
 
-        // A shell block without clock modules gains one.
+        // A shell block without clock modules gains the default one.
         let text =
             "schema-version 1\nshell {\n    bar \"main\" { modules { end \"clock\"; } }\n}\n";
         let twelve = with_choice(text, Fixed(HourCycle::H12)).unwrap();
-        assert!(twelve.contains("module"), "{twelve}");
+        assert!(twelve.contains("padding 16 0"), "{twelve}");
         assert_eq!(
             ClockFormats::read(&twelve).unwrap().choice(),
             Some(Fixed(HourCycle::H12))

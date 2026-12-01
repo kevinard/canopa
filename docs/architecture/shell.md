@@ -90,7 +90,9 @@ The Shell reads the `shell` namespace of `$XDG_CONFIG_HOME/canopa/config.kdl`
 (through `canopa-config`; the legacy `$XDG_CONFIG_HOME/niribar/config.kdl` is used
 only when the shared file is absent). `--canopa-config PATH`, `--config PATH`
 (legacy flat format) and `--defaults` select a source explicitly. The embedded
-defaults are `config/default.kdl`.
+defaults are `config/default.kdl`. A user `shell` block inherits from them
+(`Config::inherit`): the default bars when it declares none, and every module and
+menu it does not declare by name ([Shell ADR 0032](../shell/adr/0032-shell-block-inherits-the-default-layout.md)).
 
 Reload (`src/app/configuration.rs`, [Shell ADR 0021](../shell/adr/0021-live-configuration-reload.md)):
 

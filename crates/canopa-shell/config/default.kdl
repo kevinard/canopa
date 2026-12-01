@@ -12,7 +12,9 @@
 // The service starts with the graphical session and restarts on failure.
 //
 // canopa-shell default configuration
-// Put these declarations inside the shell block of ~/.config/canopa/config.kdl.
+// The shell block of ~/.config/canopa/config.kdl builds on these declarations:
+// a bar there replaces the bars below, and a module or menu replaces the one
+// with the same name. Everything it leaves out stays.
 // See docs/configuration.md for the shared envelope and legacy-file migration.
 
 // ─── Menus ───────────────────────────────────────────────────────────────────

@@ -201,7 +201,8 @@ pub(crate) struct Editor {
     lock_changed: bool,
     changed_visibility: BTreeSet<String>,
     shell_defaults: bool,
-    virtual_main: bool,
+    /// The bars come from the Shell's defaults and are written on the first edit.
+    inherited_bars: bool,
     removed_bars: BTreeSet<String>,
 }
 
@@ -214,17 +215,22 @@ impl Editor {
             Component::Shell,
             SHELL_DEFAULTS,
         )?;
-        let mut bars = shell
-            .selected()
-            .nodes()
-            .iter()
-            .filter(|node| node.name().value() == "bar")
-            .cloned()
-            .map(Bar::load)
-            .collect::<Result<Vec<_>>>()?;
-        let virtual_main = bars.is_empty();
-        if virtual_main {
-            bars.push(Bar::load("bar \"main\"\n".parse()?)?);
+        // A `shell` block without bars keeps the Shell's default ones (and
+        // every module or menu it does not declare); edits write them out.
+        let defaults: KdlDocument = SHELL_DEFAULTS.parse()?;
+        let bars_in = |document: &KdlDocument| {
+            document
+                .nodes()
+                .iter()
+                .filter(|node| node.name().value() == "bar")
+                .cloned()
+                .map(Bar::load)
+                .collect::<Result<Vec<_>>>()
+        };
+        let mut bars = bars_in(shell.selected())?;
+        let inherited_bars = bars.is_empty();
+        if inherited_bars {
+            bars = bars_in(&defaults)?;
         }
         ensure!(
             bars.iter()
@@ -238,9 +244,11 @@ impl Editor {
             .iter()
             .map(|name| name.to_string())
             .collect::<BTreeSet<_>>();
-        if let Some(declarations) = shell.selected().get("modules").and_then(KdlNode::children) {
-            for declaration in declarations.nodes() {
-                modules.insert(name(declaration)?.to_owned());
+        for document in [shell.selected(), &defaults] {
+            if let Some(declarations) = document.get("modules").and_then(KdlNode::children) {
+                for declaration in declarations.nodes() {
+                    modules.insert(name(declaration)?.to_owned());
+                }
             }
         }
         let lock = Document::parse(
@@ -264,7 +272,7 @@ impl Editor {
             lock_changed: false,
             changed_visibility: BTreeSet::new(),
             shell_defaults: shell.info().defaults,
-            virtual_main,
+            inherited_bars,
             removed_bars: BTreeSet::new(),
         })
     }
@@ -430,7 +438,7 @@ impl Editor {
             for bar in self
                 .bars
                 .iter()
-                .filter(|bar| bar.changed || self.virtual_main)
+                .filter(|bar| bar.changed || self.inherited_bars)
             {
                 let updated = bar.configured()?;
                 if let Some(node) = named_node(shell, "bar", &bar.name) {
@@ -612,6 +620,24 @@ mod tests {
                 .get("panel")
                 .is_some()
         );
+    }
+
+    #[test]
+    fn shell_block_without_bars_edits_the_default_bars() {
+        let (_directory, mut editor) = edit(
+            "schema-version 1\nshell { menus { menu \"Applications\" { source \"launcher\"; }; }; }\n",
+        );
+        assert_eq!(editor.bars.len(), 1);
+        assert!(editor.bars[0].zones[0].contains(&"launcher".into()));
+        assert!(editor.modules.contains("launcher"));
+        editor.bars[0].place("clock", Some(0));
+        let candidate = editor.candidate().unwrap();
+        let shell = candidate.parse::<KdlDocument>().unwrap();
+        let shell = shell.get("shell").unwrap().children().unwrap();
+        assert!(shell.get("menus").is_some());
+        assert!(shell.get("modules").is_none());
+        let bar = shell.get("bar").unwrap().children().unwrap();
+        assert!(bar.get("panel").is_some());
     }
 
     #[test]

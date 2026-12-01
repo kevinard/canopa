@@ -64,10 +64,10 @@ screen and hiding automatically. The switch lasts until the configuration is rel
 or the Shell restarts. In Settings, **Widgets** > **Bar** > **Hide automatically** saves
 the choice. An auto-hiding bar needs layer `top` (the default) or `overlay`.
 
-A `shell` block replaces the whole embedded layout, so copy the modules, menus and
-panel you want to keep from
+A `shell` block builds on the embedded layout in
 [`default.kdl`](../crates/canopa-shell/config/default.kdl) (installed as
-`/usr/share/canopa-shell/default.kdl`).
+`/usr/share/canopa-shell/default.kdl`). Declaring a `bar` replaces the default bars;
+a module or menu replaces the default with the same name, and the others stay.
 
 ### Modules
 
