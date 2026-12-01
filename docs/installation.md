@@ -248,6 +248,13 @@ installed). Pacman keeps modified `/etc/pam.d/canopa-lock`,
 review. Per-user files are never replaced. Keep the previous package pair for a
 `pacman -U` rollback.
 
+`bash scripts/update-packages.sh` does these steps from a checkout. It builds the
+working tree as it is (it does not pull) into a new directory under
+`~/canopa-arch/` (or `$CANOPA_PACKAGE_DIR`), then installs the Canopa packages that
+are already installed in one `pacman -U`. Run inside a Canopa session, it stops
+after the build and prints the `--install DIR` command to run from a text console
+once you have logged out.
+
 ## Release archive
 
 `bash scripts/package-release.sh target/release dist` (after a release build of the
