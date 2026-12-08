@@ -154,7 +154,7 @@ impl Store {
         let file = &self.opened_directories[&id];
         reads.writers.insert(path.to_owned());
         file.set_permissions(fs::Permissions::from_mode(mode | 0o700))?;
-        crate::operations::durability::sync_now(&file)
+        crate::operations::durability::sync_now(file)
     }
 
     pub(in crate::operations) fn restore_directory_access(&mut self) -> io::Result<()> {

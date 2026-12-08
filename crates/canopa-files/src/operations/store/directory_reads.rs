@@ -189,7 +189,7 @@ fn restore(file: &fs::File, access: &Access) -> io::Result<()> {
     let metadata = file.metadata()?;
     if metadata.nlink() != 0 && metadata.mode() & 0o7777 == access.mode | 0o500 {
         file.set_permissions(fs::Permissions::from_mode(access.mode))?;
-        crate::operations::durability::sync_now(&file)?;
+        crate::operations::durability::sync_now(file)?;
     }
     Ok(())
 }
