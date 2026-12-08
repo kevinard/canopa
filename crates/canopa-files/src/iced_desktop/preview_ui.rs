@@ -76,6 +76,7 @@ enum TargetContext {
     Browser { tab: u64, navigation: u64 },
     Trash(crate::trash::PayloadVersion),
     Recovery(crate::operations::RecoveryVersion),
+    CloudRevision,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -439,6 +440,61 @@ impl Desktop {
         opened.map(move |opened| Message::Preview(Event::Opened(id, opened)))
     }
 
+    /// Open (or reuse) a floating Preview window pinned to a materialized cloud revision file.
+    pub(super) fn preview_path(&mut self, source: window::Id, path: PathBuf) -> Task<Message> {
+        let target = Target {
+            context: TargetContext::CloudRevision,
+            name_hint: path.file_name().map(std::ffi::OsStr::to_os_string),
+            path,
+        };
+        if let Some((&id, preview)) = self.previews.iter_mut().find(|(_, p)| p.source == source) {
+            preview.target = Some(target);
+            preview.result = None;
+            preview.bitmap = None;
+            preview.text = None;
+            preview.pending_text = None;
+            preview.page = 1;
+            preview.zoom = None;
+            preview.focused = None;
+            return preview.request(id);
+        }
+        let size = Size::new(880.0, 620.0);
+        let settings = window::Settings {
+            size,
+            min_size: Some(Size::new(320.0, 240.0)),
+            exit_on_close_request: false,
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: "org.canopa.Files".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (id, opened) = window::open_transient(source, settings);
+        let mut preview = PreviewWindow {
+            source,
+            target: Some(target),
+            revision: 0,
+            cancellation: Cancellation::default(),
+            worker: None,
+            result: None,
+            bitmap: None,
+            text: None,
+            pending_text: None,
+            loading: false,
+            page: 1,
+            zoom: None,
+            focused: None,
+            viewport: size,
+            media: None,
+        };
+        let load = preview.request(id);
+        self.previews.insert(id, preview);
+        Task::batch([
+            opened.map(move |opened| Message::Preview(Event::Opened(id, opened))),
+            load,
+        ])
+    }
+
     fn preview_target(&self, source: window::Id) -> Option<Target> {
         self.active(source)
             .filter(|tab| !tab.loading)
@@ -488,6 +544,12 @@ impl Desktop {
         let changes: Vec<_> = self
             .previews
             .iter()
+            .filter(|(_, preview)| {
+                !matches!(
+                    preview.target.as_ref().map(|t| &t.context),
+                    Some(TargetContext::CloudRevision)
+                )
+            })
             .map(|(id, preview)| (*id, self.preview_target(preview.source)))
             .collect();
         let mut tasks = Vec::new();

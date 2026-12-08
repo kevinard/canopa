@@ -16,6 +16,15 @@ pub enum EntryKind {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum CloudState {
+    #[default]
+    None,
+    Local,
+    Cloud,
+    Conflict,
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
@@ -30,6 +39,10 @@ pub struct Entry {
     /// its mode bits. Entries saved before this was recorded allow both.
     #[serde(default)]
     pub access: Access,
+    /// Optional cloud sync state read from extended attributes (`user.canopa.sync_state`
+    /// / `user.xdg.offline`) during directory scans.
+    #[serde(default)]
+    pub cloud: CloudState,
 }
 
 /// Whether the current user may read and change an item, as its permission
@@ -105,6 +118,11 @@ impl Entry {
         } else {
             Access::of(&metadata)
         };
+        let cloud = if kind == EntryKind::File {
+            read_cloud_state(&path)
+        } else {
+            CloudState::None
+        };
         Ok(Self {
             path,
             kind,
@@ -112,6 +130,7 @@ impl Entry {
             modified: metadata.modified().ok(),
             directory,
             access,
+            cloud,
         })
     }
 
@@ -131,6 +150,29 @@ impl Entry {
             .file_name()
             .is_some_and(|name| name.as_encoded_bytes().first() == Some(&b'.'))
     }
+}
+
+/// Read cloud sync state from extended attributes without opening the file.
+///
+/// Supports `canopa-sync-fuse` (`user.canopa.sync_state`) and generic FUSE/cloud
+/// mounts (`user.xdg.offline`). Returns `CloudState::None` for ordinary local files.
+fn read_cloud_state(path: &Path) -> CloudState {
+    let mut buf = [0u8; 32];
+    if let Ok(len) = rustix::fs::lgetxattr(path, "user.canopa.sync_state", &mut buf) {
+        let value = std::str::from_utf8(&buf[..len]).unwrap_or("").trim();
+        return match value {
+            "conflict" => CloudState::Conflict,
+            "cloud" | "partial" => CloudState::Cloud,
+            "local" | "vault" | "note" => CloudState::Local,
+            _ => CloudState::None,
+        };
+    }
+    if let Ok(len) = rustix::fs::lgetxattr(path, "user.xdg.offline", &mut buf)
+        && std::str::from_utf8(&buf[..len]).unwrap_or("").trim() == "1"
+    {
+        return CloudState::Cloud;
+    }
+    CloudState::None
 }
 
 /// Prepared on a worker; installing it never performs filesystem I/O.

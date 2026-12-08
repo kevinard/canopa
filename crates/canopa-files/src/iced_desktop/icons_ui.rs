@@ -132,10 +132,15 @@ pub(super) struct PreparedTypes {
     descriptions: Vec<(Arc<str>, String)>,
 }
 
-/// The emblems an entry shows on its icon: a link, then whether this person
-/// may not read it, or may read but not change it.
+/// The emblems an entry shows on its icon: cloud conflict/dehydrated state,
+/// a link, then whether this person may not read it, or may read but not change it.
 pub(super) fn emblems(entry: &crate::browse::Entry) -> Vec<Icon> {
     let mut emblems = Vec::new();
+    match entry.cloud {
+        crate::browse::CloudState::Conflict => emblems.push(Icon::CloudConflict),
+        crate::browse::CloudState::Cloud => emblems.push(Icon::Cloud),
+        crate::browse::CloudState::Local | crate::browse::CloudState::None => {}
+    }
     if entry.kind == crate::browse::EntryKind::Symlink {
         emblems.push(Icon::Link);
     }
@@ -926,6 +931,7 @@ fn prepare(request: Request, resolver: &IconResolver, cancelled: &dyn Fn() -> bo
                 | Icon::ActiveList
                 | Icon::ActiveGrid => request.on_accent,
                 Icon::DangerTrash | Icon::Warning => request.danger,
+                Icon::CloudConflict => request.warning,
                 _ => request.foreground,
             };
             let raster = svg(icon.svg().as_bytes(), ink)?;
@@ -1213,6 +1219,14 @@ mod tests {
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o000)).unwrap();
         assert_eq!(emblems(&entry(plain.clone())), [Icon::Lock]);
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let mut e = entry(plain.clone());
+        e.cloud = crate::browse::CloudState::Local;
+        assert!(emblems(&e).is_empty());
+        e.cloud = crate::browse::CloudState::Cloud;
+        assert_eq!(emblems(&e), [Icon::Cloud]);
+        e.cloud = crate::browse::CloudState::Conflict;
+        assert_eq!(emblems(&e), [Icon::CloudConflict]);
     }
 
     #[test]

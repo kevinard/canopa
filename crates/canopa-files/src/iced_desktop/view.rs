@@ -762,6 +762,9 @@ pub(super) fn browser(desktop: &Desktop, id: window::Id) -> Element<'_, Message>
             ),
         )
     };
+    if let Some(cloud_status) = super::cloud_ui::status_summary(desktop, tab.path()) {
+        footer = footer.push(cloud_status);
+    }
     if wide_status && !summary.is_empty() {
         footer = footer.push(operation_button());
     }
@@ -1989,6 +1992,11 @@ fn places(desktop: &Desktop, id: window::Id) -> Element<'_, Message> {
     ]
     .spacing(2)
     .padding([10, 10]);
+    if let Some(cloud_spaces) = super::cloud_ui::sidebar_places(desktop, id) {
+        places = places
+            .push(container(rule::horizontal(1).style(chrome::divider)).padding([9, 8]))
+            .push(cloud_spaces);
+    }
     let model = super::network_ui::sidebar(&desktop.devices.catalog, &desktop.network.bookmarks);
     if !model.devices.is_empty()
         || matches!(

@@ -1608,3 +1608,36 @@ files-picker-folder-name-rule = Enter one folder name, without a slash, up to 25
 files-picker-requested-by = Requested by { $requester }
 files-picker-existing = You’ll be asked to confirm before replacing this file.
 files-picker-local-folder = Enter a local folder or a mounted location.
+
+files-cloud-section = Cloud
+files-cloud-space = Space
+files-cloud-vault-space = { $name } (E2EE)
+files-cloud-cached = Cached
+files-cloud-state-local = Local
+files-cloud-state-cloud = Cloud
+files-cloud-state-conflict = Conflict
+files-cloud-keep-offline = Keep offline
+files-cloud-free-up-space = Free up space
+files-cloud-sync-now = Sync now
+files-cloud-compare = Compare
+files-cloud-compare-conflict = Compare conflict
+files-cloud-keep-both = Keep both
+files-cloud-keep-both-versions = Keep both versions
+files-cloud-resolve = Resolve
+files-cloud-keep = Keep
+files-cloud-open = Open
+files-cloud-primary = primary
+files-cloud-history = History
+files-cloud-versions = { $count ->
+    [one] { $count } version
+   *[other] { $count } versions
+}
+files-cloud-preview = Preview
+files-cloud-restore = Restore
+files-cloud-synced = Synced
+files-cloud-vault-synced = Vault E2EE · Synced
+files-cloud-conflicts-count = { $count ->
+    [one] { $count } conflict
+   *[other] { $count } conflicts
+}
+files-cloud-cached-total = { $size } cached
