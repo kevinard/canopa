@@ -834,7 +834,7 @@ impl Desktop {
             && !entry.is_directory()
             && let Some(space) = self.cloud.space_for_path(&entry.path)
         {
-            if entry.cloud == crate::browse::CloudState::Conflict
+            if entry.sync_badge == crate::browse::SyncBadge::Conflict
                 && let Some(details) = self.cloud.details_for(&entry.path)
                 && let Some(first) = details.conflicts.first()
             {
@@ -851,17 +851,20 @@ impl Desktop {
                     Item::CloudKeepBoth(entry.path.clone(), first.revision_id.clone()),
                 ));
             }
-            match entry.cloud {
-                crate::browse::CloudState::Cloud => items.push((
+            match entry.sync_badge {
+                crate::browse::SyncBadge::CloudOnly => items.push((
                     fl!("files-cloud-keep-offline"),
                     Item::CloudHydrate(entry.path.clone()),
                 )),
-                crate::browse::CloudState::Local | crate::browse::CloudState::Conflict => items
-                    .push((
-                        fl!("files-cloud-free-up-space"),
-                        Item::CloudDehydrate(entry.path.clone()),
-                    )),
-                crate::browse::CloudState::None => {}
+                crate::browse::SyncBadge::Synced
+                | crate::browse::SyncBadge::Conflict
+                | crate::browse::SyncBadge::Shared => items.push((
+                    fl!("files-cloud-free-up-space"),
+                    Item::CloudDehydrate(entry.path.clone()),
+                )),
+                crate::browse::SyncBadge::Syncing
+                | crate::browse::SyncBadge::Error
+                | crate::browse::SyncBadge::None => {}
             }
             items.push((
                 fl!("files-cloud-sync-now"),
@@ -1543,7 +1546,7 @@ fn item_icon(item: &Item) -> Option<Icon> {
         Item::Device(_, false) => Icon::Drive,
         Item::OtherApplication => Icon::More,
         Item::CloudHydrate(_) | Item::CloudDehydrate(_) | Item::CloudSync(_) => Icon::Cloud,
-        Item::CloudCompare(..) | Item::CloudKeepBoth(..) => Icon::CloudConflict,
+        Item::CloudCompare(..) | Item::CloudKeepBoth(..) => Icon::SyncWarning,
         Item::Action(_) | Item::Application(_) | Item::View(_) => return None,
     })
 }
