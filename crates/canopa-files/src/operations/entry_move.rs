@@ -2,7 +2,7 @@
 //! A durable phase distinguishes unverified claims, publication and return.
 use super::*;
 use original::Original;
-use rustix::fs::{Mode, OFlags, RenameFlags, open, openat};
+use rustix::fs::{Mode, OFlags, open, openat};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -695,17 +695,15 @@ fn move_at(
     destination: &fs::File,
     target: impl rustix::path::Arg,
 ) -> io::Result<()> {
-    rustix::fs::renameat_with(source, name, destination, target, RenameFlags::NOREPLACE)
-        .map_err(Into::into)
+    durability::rename_noreplace(source, name, destination, target).map_err(Into::into)
 }
 fn sync_parent_file(parent: &fs::File) -> io::Result<()> {
-    fs::File::from(openat(
+    durability::sync_now(&fs::File::from(openat(
         parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }
 fn changed() -> io::Error {
     io::Error::new(

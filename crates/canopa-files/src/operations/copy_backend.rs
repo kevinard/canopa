@@ -156,7 +156,7 @@ impl WriteBehind {
         self.pending += count;
         if self.pending >= super::durability::MAX_BYTES {
             self.pending = 0;
-            rustix::fs::fdatasync(&self.file)?;
+            super::durability::sync_data(&self.file)?;
         }
         Ok(())
     }

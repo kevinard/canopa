@@ -513,6 +513,9 @@ impl MimeDatabase {
         if let Some(special) = special {
             return Arc::from(special);
         }
+        if let Some(xattr_mime) = read_mime_xattr(path) {
+            return Arc::from(self.unalias(&xattr_mime));
+        }
         let name = path.file_name().map(|name| name.to_string_lossy());
         if let Some(name) = &name
             && !self.needs_data(name)
@@ -737,6 +740,13 @@ fn valid_mime(value: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_graphic() && !matches!(byte, b':' | b'[' | b']'))
         })
+}
+
+fn read_mime_xattr(path: &Path) -> Option<String> {
+    let mut buf = [0u8; 256];
+    let len = rustix::fs::getxattr(path, "user.mime_type", &mut buf).ok()?;
+    let value = std::str::from_utf8(&buf[..len]).ok()?.trim();
+    valid_mime(value).then(|| value.to_owned())
 }
 
 fn read_text(path: &Path, maximum: usize) -> Option<String> {

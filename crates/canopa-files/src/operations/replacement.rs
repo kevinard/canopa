@@ -2,7 +2,7 @@
 //! previous version is claimed and returned through those held directories.
 use super::*;
 use original::Original;
-use rustix::fs::{Mode, OFlags, RenameFlags, open, openat};
+use rustix::fs::{Mode, OFlags, open, openat};
 mod copy;
 mod recovery;
 pub(super) use copy::{PreparedCopy, commit as commit_copy};
@@ -559,15 +559,14 @@ fn move_at(
     target: &fs::File,
     to: impl rustix::path::Arg,
 ) -> io::Result<()> {
-    rustix::fs::renameat_with(source, name, target, to, RenameFlags::NOREPLACE).map_err(Into::into)
+    durability::rename_noreplace(source, name, target, to).map_err(Into::into)
 }
 fn sync(directory: &fs::File, parent: &fs::File) -> io::Result<()> {
-    directory.sync_all()?;
-    fs::File::from(openat(
+    durability::sync_now(directory)?;
+    durability::sync_now(&fs::File::from(openat(
         parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }

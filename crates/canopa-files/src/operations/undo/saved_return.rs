@@ -1,6 +1,6 @@
 //! A selected saved destination has one consumed return name.
 use super::*;
-use rustix::fs::{Mode, OFlags, RenameFlags, open, openat, renameat_with};
+use rustix::fs::{Mode, OFlags, open, openat};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -118,13 +118,12 @@ fn named(parent: &fs::File, name: &std::ffi::OsStr) -> io::Result<Option<fs::Fil
     }
 }
 fn sync(parent: &fs::File) -> io::Result<()> {
-    fs::File::from(openat(
+    durability::sync_now(&fs::File::from(openat(
         parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }
 struct Opened {
     parent: fs::File,
@@ -266,12 +265,11 @@ fn execute(state: &mut Store, task: &mut Return, opened: &Opened) -> io::Result<
     // This live capability may call rename exactly once. Recovery of Returning
     // can recognize the selected entry at its target, never replay this name.
     opened.require(task)?;
-    if let Err(error) = renameat_with(
+    if let Err(error) = durability::rename_noreplace(
         &opened.root,
         c"previous",
         &opened.target_parent,
         task.target().file_name().ok_or_else(attention)?,
-        RenameFlags::NOREPLACE,
     ) {
         // EACCES/EPERM report that this native call performed no rename. Only
         // the still-held original selection can attest that refusal. Unknown

@@ -2,7 +2,7 @@
 //! Opened parents survive path replacement; unexpected claimed entries are
 //! returned without replacement, or retained in the durable journal for review.
 use super::*;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
+use rustix::fs::{AtFlags, Mode, OFlags};
 use std::ffi::{OsStr, OsString};
 
 struct Parent {
@@ -147,7 +147,7 @@ impl Prepared {
             stage: Some(self.stage.clone()),
         })?;
         // Persist the stage directory before moving any entry into it.
-        if let Err(error) = self.destination.file.sync_all() {
+        if let Err(error) = super::durability::sync_now(&self.destination.file) {
             return Err(protect(state, error));
         }
         #[cfg(test)]
@@ -168,11 +168,9 @@ impl Prepared {
         }
         // Persist every successful claim, including an unexpected replacement,
         // before attempting a return which newer work might block.
-        if let Err(error) = self
-            .stage_file
-            .sync_all()
-            .and_then(|()| self.source.file.sync_all())
-            .and_then(|()| self.destination.file.sync_all())
+        if let Err(error) = super::durability::sync_now(&self.stage_file)
+            .and_then(|()| super::durability::sync_now(&self.source.file))
+            .and_then(|()| super::durability::sync_now(&self.destination.file))
         {
             return Err(protect(state, error));
         }
@@ -207,12 +205,9 @@ impl Prepared {
             }
             return self.refuse(state, changed());
         }
-        if let Err(error) = self
-            .source
-            .file
-            .sync_all()
-            .and_then(|()| self.stage_file.sync_all())
-            .and_then(|()| self.destination.file.sync_all())
+        if let Err(error) = super::durability::sync_now(&self.source.file)
+            .and_then(|()| super::durability::sync_now(&self.stage_file))
+            .and_then(|()| super::durability::sync_now(&self.destination.file))
         {
             return Err(protect(state, error));
         }
@@ -258,9 +253,9 @@ impl Prepared {
         if at(&self.source.file, self.original.file_name().unwrap())? != identity {
             return Err(protect(state, changed()));
         }
-        self.source.file.sync_all()?;
-        self.stage_file.sync_all()?;
-        self.destination.file.sync_all()?;
+        super::durability::sync_now(&self.source.file)?;
+        super::durability::sync_now(&self.stage_file)?;
+        super::durability::sync_now(&self.destination.file)?;
         state.clear_intent()?;
         Err(error)
     }
@@ -292,7 +287,7 @@ impl Prepared {
         }
         if self.stage_at_parent().ok() == Some(self.stage.identity) {
             rustix::fs::unlinkat(&self.destination.file, &self.stage_name, AtFlags::REMOVEDIR)?;
-            self.destination.file.sync_all()?;
+            super::durability::sync_now(&self.destination.file)?;
         }
         Ok(())
     }
@@ -320,8 +315,7 @@ fn move_at(
     destination: &fs::File,
     target: &OsStr,
 ) -> io::Result<()> {
-    rustix::fs::renameat_with(source, name, destination, target, RenameFlags::NOREPLACE)
-        .map_err(Into::into)
+    super::durability::rename_noreplace(source, name, destination, target).map_err(Into::into)
 }
 
 fn changed() -> io::Error {

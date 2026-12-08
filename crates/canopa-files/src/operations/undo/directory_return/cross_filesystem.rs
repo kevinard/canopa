@@ -187,8 +187,8 @@ fn prepare_destination(
         ));
     }
     check_cancel(cancellation)?;
-    fs::File::open(stage.payload())?.sync_all()?;
-    fs::File::open(&stage.directory)?.sync_all()?;
+    durability::sync_dir_now(&stage.payload())?;
+    durability::sync_dir_now(&stage.directory)?;
     temporary.disable_cleanup(true);
     state.prepare_directory_destination(id, ordinal, &marker, &children, &stage, relocation)?;
     recover_destination(state, id, ordinal, &marker, &stage, relocation)

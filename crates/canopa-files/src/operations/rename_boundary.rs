@@ -887,3 +887,67 @@ fn rename_claim_crash_helper() {
         .unwrap();
     panic!("the interruption hook did not run");
 }
+
+#[test]
+fn failed_staged_mutation_reconciles_after_request_exits_running_phase() {
+    use requests::RequestPhase;
+    let root = tempfile::Builder::new()
+        .prefix("canopa-failed-mutation-reconcile-")
+        .tempdir()
+        .unwrap();
+    let history = root.path().join("history");
+    let folder = root.path().join("new-folder");
+    let engine = OperationEngine::open(&history).unwrap();
+    let queued = engine.queue_request(&"create-folder-failed").unwrap();
+    let running = engine
+        .checkpoint_request(&queued, RequestPhase::Running, &"create-folder-failed")
+        .unwrap();
+
+    // Inject a destination collision at the rename boundary so CreateFolder fails
+    // while leaving a Pending::Forward staged intent in the journal.
+    let colliding = folder.clone();
+    let _reset = install(move |_stage, destination| {
+        assert_eq!(destination, colliding);
+        fs::create_dir(&colliding).unwrap();
+    });
+    let err = engine
+        .execution(&running)
+        .mutate(
+            OperationRequest::CreateFolder {
+                path: folder.clone(),
+            },
+            &Cancellation::default(),
+        )
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+
+    // Transition the request to Failed (matching OperationJobs::settle on mutation error).
+    let failed = engine
+        .checkpoint_request(&running, RequestPhase::Failed, &"create-folder-failed")
+        .unwrap();
+    assert_eq!(failed.phase(), RequestPhase::Failed);
+
+    // Recovery reconciliation must succeed (never fail with "The original staged-work
+    // request is not running.") and allow subsequent file mutations to proceed.
+    let observed = engine.capture_reconciliation().unwrap();
+    engine
+        .reconcile_with_check(&observed, &Cancellation::default(), |_| Ok(()))
+        .unwrap();
+    assert!(
+        engine
+            .interrupted_operations(&Cancellation::default())
+            .unwrap()
+            .is_empty()
+    );
+
+    let follow_up = root.path().join("after-recovery");
+    engine
+        .execute(
+            OperationRequest::CreateFolder {
+                path: follow_up.clone(),
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert!(follow_up.is_dir());
+}

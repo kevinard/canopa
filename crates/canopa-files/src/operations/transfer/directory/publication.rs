@@ -79,14 +79,13 @@ pub(in crate::operations) fn recover(
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
         )?);
-        readable.sync_all()?;
+        durability::sync_now(&readable)?;
         ownership.require_parent(&directory(path.parent().unwrap())?)?;
-        rustix::fs::renameat_with(
+        durability::rename_noreplace(
             work.as_ref().unwrap(),
             c"folder",
             &parent,
             path.file_name().unwrap(),
-            RenameFlags::NOREPLACE,
         )?;
     }
     let output = optional(&parent, path.file_name().unwrap())?.ok_or_else(unproved)?;
@@ -103,18 +102,17 @@ pub(in crate::operations) fn recover(
     if metadata.mode() & 0o7777 != *mode && metadata.mode() & 0o7777 == mode | 0o700 {
         readable.set_permissions(fs::Permissions::from_mode(*mode))?;
     }
-    readable.sync_all()?;
+    durability::sync_now(&readable)?;
     if let Some(work) = &work {
-        work.sync_all()?;
+        durability::sync_now(work)?;
     }
     ownership.require_parent(&directory(path.parent().unwrap())?)?;
-    fs::File::from(rustix::fs::openat(
+    durability::sync_now(&fs::File::from(rustix::fs::openat(
         &parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()?;
+    )?))?;
     append_forward(state, id, ordinal, change, Some(stage))
 }
 fn optional(parent: &fs::File, name: &std::ffi::OsStr) -> io::Result<Option<fs::File>> {

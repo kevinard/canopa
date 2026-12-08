@@ -821,7 +821,7 @@ impl OperationEngine {
                         .tempfile_in(location.directory.join("info"))
                         .inspect_err(|_| unavailable = true)?;
                     file.write_all(&data)?;
-                    file.as_file().sync_all()?;
+                    durability::sync_now(file.as_file())?;
                     let current = location
                         .directory
                         .join("files")
@@ -1077,7 +1077,7 @@ fn forget_sizes(directory: &Path, names: &std::collections::BTreeSet<OsString>) 
         .prefix(".directorysizes-")
         .tempfile_in(directory)?;
     replacement.write_all(&kept)?;
-    replacement.as_file().sync_all()?;
+    durability::sync_now(replacement.as_file())?;
     replacement.persist(&path).map_err(|error| error.error)?;
     sync_parent(&path)
 }
@@ -1098,7 +1098,7 @@ impl Info {
         {
             Ok(mut file) => {
                 file.write_all(&self.data)?;
-                file.sync_all()?;
+                durability::sync_now(&file)?;
                 sync_parent(&self.path)?;
                 Ok(true)
             }

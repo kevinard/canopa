@@ -2,7 +2,7 @@
 //! from those same objects, including the payload before its final publication.
 use super::*;
 use crate::operations::original::Original;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags};
+use rustix::fs::{AtFlags, Mode, OFlags};
 use std::{
     ffi::OsString,
     os::{fd::AsRawFd, unix::ffi::OsStringExt},
@@ -278,12 +278,11 @@ impl Created {
         if at(&self.stage, c"folder")? != self.identity {
             return Err(changed());
         }
-        rustix::fs::renameat_with(
+        durability::rename_noreplace(
             &self.stage,
             c"folder",
             &self.parent,
             self.destination.file_name().unwrap(),
-            RenameFlags::NOREPLACE,
         )?;
         after_publication();
         if at(&self.parent, self.destination.file_name().unwrap())? != self.identity {

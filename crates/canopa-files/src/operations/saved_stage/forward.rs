@@ -1,6 +1,6 @@
 //! A copied saved-container recipe and its limited original source claims.
 use super::*;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, open, openat};
+use rustix::fs::{AtFlags, Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
 use std::os::fd::AsRawFd;
 
@@ -206,13 +206,12 @@ fn parent(path: &Path, original: &original::Original) -> io::Result<fs::File> {
     Ok(file)
 }
 fn sync(dir: &fs::File) -> io::Result<()> {
-    fs::File::from(openat(
+    durability::sync_now(&fs::File::from(openat(
         dir,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }
 fn only(dir: &fs::File, allowed: &[&str]) -> io::Result<()> {
     if !dir.metadata()?.is_dir() {
@@ -236,7 +235,7 @@ fn rename(
     b: &fs::File,
     target: impl rustix::path::Arg,
 ) -> io::Result<()> {
-    rustix::fs::renameat_with(a, name, b, target, RenameFlags::NOREPLACE)?;
+    durability::rename_noreplace(a, name, b, target)?;
     sync(a)?;
     sync(b)
 }

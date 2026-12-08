@@ -2,7 +2,7 @@
 //! Persisted facts constrain cleanup; they do not reconstruct an execution owner.
 use super::*;
 use original::Original;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, open, openat};
+use rustix::fs::{AtFlags, Mode, OFlags, open, openat};
 use std::{ffi::OsString, os::fd::AsRawFd};
 pub(super) mod disposal;
 mod publication;
@@ -338,14 +338,13 @@ impl Opened {
         &self.parent
     }
     pub(super) fn sync(&self) -> io::Result<()> {
-        self.directory.sync_all()?;
-        fs::File::from(openat(
+        super::durability::sync_now(&self.directory)?;
+        super::durability::sync_now(&fs::File::from(openat(
             &self.parent,
             c".",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?)
-        .sync_all()
+        )?))
     }
     pub(super) fn clean_empty(&self) -> io::Result<()> {
         let named = match named(&self.parent, &self.name) {
@@ -458,12 +457,11 @@ impl Prepared {
         if named_identity(&self.opened.parent, name)? != self.identity {
             return Err(changed());
         }
-        rustix::fs::renameat_with(
+        super::durability::rename_noreplace(
             &self.opened.parent,
             name,
             &self.opened.directory,
             c"folder",
-            RenameFlags::NOREPLACE,
         )?;
         self.opened.sync()
     }
@@ -548,14 +546,13 @@ impl Prepared {
                     .join(&self.opened.name)
                     .join("folder"),
             );
-            rustix::fs::renameat_with(
+            super::durability::rename_noreplace(
                 &self.opened.directory,
                 c"folder",
                 &self.opened.parent,
                 destination
                     .file_name()
                     .ok_or_else(|| invalid("A copied item needs its name."))?,
-                RenameFlags::NOREPLACE,
             )?;
             if named_identity(&self.opened.parent, destination.file_name().unwrap())?
                 != self.identity
@@ -753,7 +750,7 @@ pub(super) fn clean(record: &Stage, ownership: &Ownership) -> io::Result<()> {
     }
     match named(&directory, c"previous") {
         Ok(_) => {
-            directory.sync_all()?;
+            super::durability::sync_now(&directory)?;
             return Ok(());
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}

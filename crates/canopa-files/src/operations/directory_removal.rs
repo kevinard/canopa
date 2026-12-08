@@ -1,6 +1,6 @@
 //! Claim an empty source directory before removing it. Ready is never deletion authority.
 use super::*;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, open, openat};
+use rustix::fs::{AtFlags, Mode, OFlags, open, openat};
 use transfer::directory::{DirectoryOriginal, Opened as Folder};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -607,16 +607,15 @@ fn move_at(
     from: impl rustix::path::Arg,
     to: impl rustix::path::Arg,
 ) -> io::Result<()> {
-    rustix::fs::renameat_with(parent, from, parent, to, RenameFlags::NOREPLACE).map_err(Into::into)
+    durability::rename_noreplace(parent, from, parent, to).map_err(Into::into)
 }
 fn sync_parent(parent: &fs::File) -> io::Result<()> {
-    fs::File::from(openat(
+    durability::sync_now(&fs::File::from(openat(
         parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }
 fn protect(error: io::Error) -> io::Error {
     transfer::destination_failure(error)

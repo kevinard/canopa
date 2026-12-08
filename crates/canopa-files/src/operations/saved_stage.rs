@@ -662,7 +662,7 @@ pub(super) fn recover(state: &mut Store, migration: &Migration) -> io::Result<()
             }
             require_only(&migration.stage, &["previous"])?;
             require_copy(&migration, &prepared_previous, &cancellation)?;
-            fs::File::open(&migration.stage.directory)?.sync_all()?;
+            durability::sync_dir_now(&migration.stage.directory)?;
             rename_no_replace(&migration.stage.directory, migration.destination())?;
             sync_parent(migration.destination())?;
         }
@@ -733,7 +733,7 @@ fn cleanup_source(
         }
         fs::remove_file(&quarantine)?;
     }
-    fs::File::open(&migration.source.directory)?.sync_all()?;
+    durability::sync_dir_now(&migration.source.directory)?;
     fs::remove_dir(&migration.source.directory)?;
     sync_parent(&migration.source.directory)?;
     state.clear_intent()

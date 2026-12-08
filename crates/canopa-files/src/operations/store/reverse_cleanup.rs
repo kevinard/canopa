@@ -507,11 +507,10 @@ fn clean(stage: &Stage) -> io::Result<()> {
             result => result?,
         }
     }
-    fs::File::from(openat(
+    crate::operations::durability::sync_now(&fs::File::from(openat(
         &parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }
