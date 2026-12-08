@@ -163,8 +163,8 @@ fn prepare_owned(
     }
     require_parent(state, id, ordinal, path, Some(*parent_identity))?;
     check_cancel(cancellation)?;
-    fs::File::open(stage.payload())?.sync_all()?;
-    fs::File::open(&stage.directory)?.sync_all()?;
+    durability::sync_dir_now(&stage.payload())?;
+    durability::sync_dir_now(&stage.directory)?;
     temporary.disable_cleanup(true);
     state.prepare_moved_directory_destination(id, ordinal, &marker, &stage, relocation.as_ref())?;
     directory_return::cross_filesystem::recover_destination(

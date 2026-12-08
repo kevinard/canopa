@@ -20,7 +20,7 @@
 //! is left. Unknown entries keep the stage for Recovery review.
 use super::*;
 use original::Original;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, openat};
+use rustix::fs::{AtFlags, Mode, OFlags, openat};
 use std::ffi::OsString;
 
 /// At most this many files, and this many content bytes, share one batch.
@@ -679,12 +679,11 @@ pub(super) fn run(
                 .destination
                 .file_name()
                 .ok_or_else(|| invalid("A copied item needs its name."))?;
-            rustix::fs::renameat_with(
+            durability::rename_noreplace(
                 opened.directory(),
                 name.as_str(),
                 opened.parent(),
                 target,
-                RenameFlags::NOREPLACE,
             )?;
             if staging::named_identity(opened.parent(), target)? != payload.identity {
                 return Err(changed());

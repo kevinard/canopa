@@ -166,14 +166,13 @@ pub(super) fn restore(
     if !root.source_absent(removal)? {
         return Err(attention());
     }
-    renameat_with(
+    durability::rename_noreplace(
         &opened.root.directory,
         c"previous",
         &root.parent,
         removal.change.forward_path().file_name().unwrap(),
-        RenameFlags::NOREPLACE,
     )?;
-    opened.root.directory.sync_all()?;
+    durability::sync_now(&opened.root.directory)?;
     root.sync()?;
     #[cfg(test)]
     abort_boundary::saved_copy_boundary::cut("previous-renamed", &removal.change, &removal.stage);

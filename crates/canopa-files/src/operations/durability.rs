@@ -23,6 +23,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+use rustix::{
+    fd::AsFd,
+    fs::{AtFlags, RenameFlags},
+    io::Errno,
+    path::Arg as PathArg,
+};
+
 /// Flush at least this often, bounding the power-loss window and keeping
 /// reported progress close to what the device has actually accepted.
 const MAX_AGE: Duration = Duration::from_secs(1);
@@ -124,10 +131,39 @@ pub(super) fn enter() -> Option<impl Drop> {
     Some(Leave)
 }
 
+/// Whether a sync syscall error means the filesystem does not implement
+/// `fsync`/`fsyncdir`/`fdatasync`/`syncfs` (common on minimal FUSE and network
+/// mounts), rather than a writeback or storage failure.
+pub(super) fn is_unsupported_sync_error(error: &io::Error) -> bool {
+    matches!(
+        Errno::from_io_error(error),
+        Some(Errno::NOSYS | Errno::OPNOTSUPP | Errno::INVAL)
+    )
+}
+
+fn ignore_unsupported_sync(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) if is_unsupported_sync_error(&error) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Immediately sync a file or directory descriptor, tolerating filesystems that
+/// do not implement `fsync`/`fsyncdir` while keeping writeback failures fatal.
+pub(super) fn sync_now(file: &fs::File) -> io::Result<()> {
+    ignore_unsupported_sync(file.sync_all())
+}
+
+/// Immediately flush file data (`fdatasync`), tolerating unsupported mounts.
+pub(super) fn sync_data(file: &fs::File) -> io::Result<()> {
+    ignore_unsupported_sync(rustix::fs::fdatasync(file).map_err(io::Error::from))
+}
+
 /// `sync_all`, or remember the file's filesystem for the batch barrier.
 pub(super) fn sync(file: &fs::File) -> io::Result<()> {
     if !deferring() {
-        return file.sync_all();
+        return sync_now(file);
     }
     remember(file)
 }
@@ -138,6 +174,93 @@ pub(super) fn sync_parent(path: &Path) -> io::Result<()> {
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing parent"))?;
     sync(&fs::File::open(parent)?)
+}
+
+/// Immediately sync a directory at `path` without deferring.
+pub(super) fn sync_dir_now(path: &Path) -> io::Result<()> {
+    sync_now(&fs::File::open(path)?)
+}
+
+fn is_unsupported_noreplace_errno(errno: Errno) -> bool {
+    matches!(errno, Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP)
+}
+
+fn is_unsupported_link_errno(errno: Errno) -> bool {
+    matches!(
+        errno,
+        Errno::PERM | Errno::ISDIR | Errno::NOSYS | Errno::OPNOTSUPP | Errno::INVAL | Errno::ACCESS
+    )
+}
+
+/// Rename without replacing an existing destination entry.
+///
+/// Uses kernel-enforced `renameat2(..., RENAME_NOREPLACE)` first so local and
+/// compliant FUSE3 filesystems keep atomic no-clobber guarantees. On mounts
+/// that reject `RENAME_NOREPLACE` (`EINVAL`/`ENOSYS`/`EOPNOTSUPP`, e.g. older
+/// FUSE2/sshfs/gvfsd-fuse/cifs), verifies the target does not exist, prefers
+/// atomic `linkat` + `unlinkat` for non-directories, and falls back to checked
+/// `renameat` when hardlinks are also unsupported.
+pub(super) fn rename_noreplace<OldPath: PathArg, NewPath: PathArg>(
+    old_dir: impl AsFd,
+    old_name: OldPath,
+    new_dir: impl AsFd,
+    new_name: NewPath,
+) -> rustix::io::Result<()> {
+    let old_dir = old_dir.as_fd();
+    let new_dir = new_dir.as_fd();
+    old_name.into_with_c_str(|old_c| {
+        new_name.into_with_c_str(|new_c| {
+            rename_noreplace_with(
+                || {
+                    rustix::fs::renameat_with(
+                        old_dir,
+                        old_c,
+                        new_dir,
+                        new_c,
+                        RenameFlags::NOREPLACE,
+                    )
+                },
+                || match rustix::fs::statat(new_dir, new_c, AtFlags::SYMLINK_NOFOLLOW) {
+                    Ok(_) => Ok(true),
+                    Err(Errno::NOENT) => Ok(false),
+                    Err(error) => Err(error),
+                },
+                || {
+                    rustix::fs::linkat(old_dir, old_c, new_dir, new_c, AtFlags::empty())?;
+                    rustix::fs::unlinkat(old_dir, old_c, AtFlags::empty())
+                },
+                || rustix::fs::renameat(old_dir, old_c, new_dir, new_c),
+            )
+        })
+    })
+}
+
+fn rename_noreplace_with(
+    primary: impl FnOnce() -> rustix::io::Result<()>,
+    target_exists: impl Fn() -> rustix::io::Result<bool>,
+    link_and_unlink: impl FnOnce() -> rustix::io::Result<()>,
+    plain_rename: impl FnOnce() -> rustix::io::Result<()>,
+) -> rustix::io::Result<()> {
+    match primary() {
+        Ok(()) => Ok(()),
+        Err(error) if is_unsupported_noreplace_errno(error) => {
+            if target_exists()? {
+                return Err(Errno::EXIST);
+            }
+            match link_and_unlink() {
+                Ok(()) => Ok(()),
+                Err(Errno::EXIST) => Err(Errno::EXIST),
+                Err(link_err) if is_unsupported_link_errno(link_err) => {
+                    if target_exists()? {
+                        return Err(Errno::EXIST);
+                    }
+                    plain_rename()
+                }
+                Err(link_err) => Err(link_err),
+            }
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn remember(file: &fs::File) -> io::Result<()> {
@@ -199,7 +322,9 @@ pub(super) fn flush() -> io::Result<()> {
     COUNTS.set((COUNTS.get().0, COUNTS.get().1 + 1));
     let synced = filesystems
         .iter()
-        .try_for_each(|(_, file)| rustix::fs::syncfs(file).map_err(io::Error::from))
+        .try_for_each(|(_, file)| {
+            ignore_unsupported_sync(rustix::fs::syncfs(file).map_err(io::Error::from))
+        })
         .and_then(|()| {
             journal
                 .iter()
@@ -342,5 +467,99 @@ mod tests {
         engine.undo(&Cancellation::default()).unwrap();
         assert!(fs::read_dir(&output).unwrap().next().is_none());
         assert_eq!(fs::read_dir(&source).unwrap().count(), 21);
+    }
+
+    #[test]
+    fn unsupported_sync_errors_are_ignored_while_real_io_errors_stay_fatal() {
+        for errno in [Errno::NOSYS, Errno::OPNOTSUPP, Errno::INVAL] {
+            let err = io::Error::from(errno);
+            assert!(is_unsupported_sync_error(&err), "{errno:?}");
+            assert!(ignore_unsupported_sync(Err(err)).is_ok(), "{errno:?}");
+        }
+        for errno in [
+            Errno::IO,
+            Errno::NOSPC,
+            Errno::DQUOT,
+            Errno::ROFS,
+            Errno::ACCESS,
+        ] {
+            let err = io::Error::from(errno);
+            assert!(!is_unsupported_sync_error(&err), "{errno:?}");
+            assert_eq!(
+                Errno::from_io_error(&ignore_unsupported_sync(Err(err)).unwrap_err()),
+                Some(errno)
+            );
+        }
+    }
+
+    #[test]
+    fn rename_noreplace_uses_native_flag_and_safely_falls_back_when_unsupported() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("src"), b"payload").unwrap();
+        fs::write(root.path().join("taken"), b"existing").unwrap();
+        let dir = fs::File::open(root.path()).unwrap();
+
+        // Native RENAME_NOREPLACE refuses existing target and succeeds for free target.
+        assert_eq!(
+            rename_noreplace(&dir, "src", &dir, "taken").unwrap_err(),
+            Errno::EXIST
+        );
+        rename_noreplace(&dir, "src", &dir, "dst").unwrap();
+        assert!(!root.path().join("src").exists());
+        assert_eq!(fs::read(root.path().join("dst")).unwrap(), b"payload");
+        assert_eq!(fs::read(root.path().join("taken")).unwrap(), b"existing");
+
+        // Unsupported primary flag refuses clobbering when destination exists.
+        for errno in [Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP] {
+            let err = rename_noreplace_with(
+                || Err(errno),
+                || Ok(true),
+                || panic!("must not link when target exists"),
+                || panic!("must not rename when target exists"),
+            )
+            .unwrap_err();
+            assert_eq!(err, Errno::EXIST);
+        }
+
+        // Unsupported primary flag uses link+unlink when supported.
+        let mut linked = false;
+        rename_noreplace_with(
+            || Err(Errno::NOSYS),
+            || Ok(false),
+            || {
+                linked = true;
+                Ok(())
+            },
+            || panic!("must not fall back to plain rename when link succeeds"),
+        )
+        .unwrap();
+        assert!(linked);
+
+        // Unsupported primary + unsupported hardlink (e.g. directory or FUSE without link)
+        // falls back to checked plain rename.
+        let mut renamed = false;
+        rename_noreplace_with(
+            || Err(Errno::OPNOTSUPP),
+            || Ok(false),
+            || Err(Errno::PERM),
+            || {
+                renamed = true;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(renamed);
+
+        // Real errors propagate immediately without running fallback.
+        assert_eq!(
+            rename_noreplace_with(
+                || Err(Errno::XDEV),
+                || panic!("must not stat on EXDEV"),
+                || panic!("must not link on EXDEV"),
+                || panic!("must not rename on EXDEV"),
+            )
+            .unwrap_err(),
+            Errno::XDEV
+        );
     }
 }

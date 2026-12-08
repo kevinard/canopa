@@ -105,6 +105,17 @@ pub struct Generator {
     search_path: Vec<PathBuf>,
 }
 
+fn is_dehydrated(metadata: &std::fs::Metadata, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    if metadata.len() > 0 && metadata.blocks() == 0 {
+        return true;
+    }
+    let mut buf = [0u8; 8];
+    rustix::fs::getxattr(path, "user.xdg.offline", &mut buf)
+        .ok()
+        .is_some_and(|len| buf[..len].trim_ascii() == b"1")
+}
+
 fn current_facts(path: &Path) -> MountFacts {
     Mounts::read().facts(path)
 }
@@ -142,7 +153,10 @@ impl Generator {
         if policy == ThumbnailPolicy::Never || cancellation.is_cancelled() {
             return Outcome::Unavailable;
         }
-        if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) {
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return Outcome::Unavailable;
+        };
+        if !metadata.is_file() {
             return Outcome::Unavailable;
         }
         let Some(source) = Source::of(path) else {
@@ -168,6 +182,12 @@ impl Generator {
                 Lookup::Failed => return Outcome::Unavailable,
                 Lookup::Missing => {}
             }
+        }
+        // Never open dehydrated/cloud-only placeholder files (`st_blocks == 0 && st_size > 0`
+        // or `user.xdg.offline == "1"`) to generate local thumbnails; wait for a cached
+        // thumbnail or explicit hydration without recording a permanent failure.
+        if is_dehydrated(&metadata, path) {
+            return Outcome::Unavailable;
         }
         let mime = self
             .database
@@ -769,6 +789,52 @@ mod tests {
             generator.thumbnail(&stored, Flavor::Normal, ThumbnailPolicy::Always, &cancel),
             Outcome::Unavailable
         ));
+    }
+
+    #[test]
+    fn dehydrated_files_use_cached_thumbnails_without_local_generation() {
+        let fixture = Fixture::new();
+        let generator = fixture.generator(None, None, Duration::from_secs(5));
+        let cancel = Cancellation::default();
+
+        // A sparse file with logical length > 0 and 0 allocated blocks represents a
+        // dehydrated/cloud-only placeholder on FUSE/network filesystems.
+        let cloud_photo = fixture.root.path().join("cloud.png");
+        let file = std::fs::File::create(&cloud_photo).unwrap();
+        file.set_len(2 * 1024 * 1024).unwrap();
+        drop(file);
+
+        // Cache miss on a dehydrated file returns Unavailable without recording a failure.
+        assert!(matches!(
+            generator.thumbnail(
+                &cloud_photo,
+                Flavor::Normal,
+                ThumbnailPolicy::Local,
+                &cancel
+            ),
+            Outcome::Unavailable
+        ));
+        let source = Source::of(&cloud_photo).unwrap();
+        assert_eq!(
+            fixture.cache().lookup(Flavor::Normal, &source, APPLICATION),
+            Lookup::Missing
+        );
+
+        // Pre-populating the Freedesktop `large` (256px) cache serves `Normal` lookups
+        // immediately without reading the dehydrated file.
+        let green = encode(8, 8, &[0, 200, 0, 255].repeat(64), &source, None, "sync").unwrap();
+        fixture
+            .cache()
+            .store(Flavor::Large, &source, &green)
+            .unwrap();
+        let ready_bitmap = ready(generator.thumbnail(
+            &cloud_photo,
+            Flavor::Normal,
+            ThumbnailPolicy::Local,
+            &cancel,
+        ));
+        assert_eq!((ready_bitmap.width, ready_bitmap.height), (8, 8));
+        assert_eq!(&ready_bitmap.rgba[..4], &[0, 200, 0, 255]);
     }
 
     #[test]

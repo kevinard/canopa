@@ -204,6 +204,23 @@ impl OperationEngine {
         plan: &TransferContinuation,
         outcome: TransferOutcome,
     ) -> io::Result<TransferExecutionOutcome> {
+        let has_pending_intent = self.reads.snapshot(false).is_ok_and(|store| {
+            store
+                .pending_in(store::IntentLane::Primary)
+                .ok()
+                .flatten()
+                .is_some()
+                || store
+                    .pending_in(store::IntentLane::RecoveryCopy)
+                    .ok()
+                    .flatten()
+                    .is_some()
+        });
+        if has_pending_intent {
+            return Err(io::Error::other(outcome.attention.unwrap_or_else(|| {
+                "Unfinished staged work remains for Recovery.".to_owned()
+            })));
+        }
         let terminal = outcome.failures.is_empty()
             && outcome.remaining.is_empty()
             && outcome.continuation.is_none()

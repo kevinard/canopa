@@ -1573,17 +1573,11 @@ fn install_replacing(
 fn rename_no_replace(source: &Path, destination: &Path) -> io::Result<()> {
     #[cfg(test)]
     rename_boundary::before_rename(source, destination);
-    rustix::fs::renameat_with(
-        rustix::fs::CWD,
-        source,
-        rustix::fs::CWD,
-        destination,
-        rustix::fs::RenameFlags::NOREPLACE,
-    )
-    .map_err(Into::into)
+    durability::rename_noreplace(rustix::fs::CWD, source, rustix::fs::CWD, destination)
+        .map_err(Into::into)
 }
 fn sync_parent(path: &Path) -> io::Result<()> {
-    fs::File::open(path.parent().ok_or_else(|| invalid("missing parent"))?)?.sync_all()
+    durability::sync_dir_now(path.parent().ok_or_else(|| invalid("missing parent"))?)
 }
 fn sync_change(change: &Change) -> io::Result<()> {
     if let Change::DirectoryMerge {

@@ -95,7 +95,7 @@ impl Store {
                 )?;
                 if present {
                     fs::remove_file(record.retained.path())?;
-                    fs::File::open(&stage.directory)?.sync_all()?;
+                    crate::operations::durability::sync_dir_now(&stage.directory)?;
                 }
                 fs::remove_dir(&stage.directory)?;
                 sync_parent(&stage.directory)?;

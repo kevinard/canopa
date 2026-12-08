@@ -347,15 +347,14 @@ pub(super) fn recover(
                 origin(disposal)?.require(&file)?;
                 source.current(&old)?;
                 holding.current(&stage)?;
-                rustix::fs::renameat_with(
+                durability::rename_noreplace(
                     &source.directory,
                     c"previous",
                     &holding.directory,
                     c"folder",
-                    RenameFlags::NOREPLACE,
                 )?;
-                source.directory.sync_all()?;
-                holding.directory.sync_all()?;
+                durability::sync_now(&source.directory)?;
+                durability::sync_now(&holding.directory)?;
                 #[cfg(test)]
                 transfer::stage_boundary::disposal_point("return-after-claim", disposal);
             }
@@ -408,21 +407,19 @@ pub(super) fn recover(
         if !version.matches_opened(&file, false)? || !version.matches_opened(&named, false)? {
             return Err(attention());
         }
-        rustix::fs::renameat_with(
+        durability::rename_noreplace(
             &root.directory,
             c"folder",
             &root.parent,
             disposal.destination.file_name().ok_or_else(attention)?,
-            RenameFlags::NOREPLACE,
         )?;
-        root.directory.sync_all()?;
-        fs::File::from(openat(
+        durability::sync_now(&root.directory)?;
+        durability::sync_now(&fs::File::from(openat(
             &root.parent,
             c".",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?)
-        .sync_all()?;
+        )?))?;
         #[cfg(test)]
         transfer::stage_boundary::disposal_point("return-after-rename", disposal);
         #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Cross-filesystem source removal keeps the original opened leaf and claims it
 //! through its held parent. A Ready claim never authorizes payload deletion.
 use super::*;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, open, openat};
+use rustix::fs::{AtFlags, Mode, OFlags, open, openat};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -364,8 +364,7 @@ fn move_at(
     target: &fs::File,
     destination: impl rustix::path::Arg,
 ) -> io::Result<()> {
-    rustix::fs::renameat_with(source, name, target, destination, RenameFlags::NOREPLACE)
-        .map_err(Into::into)
+    durability::rename_noreplace(source, name, target, destination).map_err(Into::into)
 }
 fn changed() -> io::Error {
     io::Error::new(
@@ -458,7 +457,7 @@ pub(super) fn recover(
             subject.require(&payload)?;
             let directory = directory.as_ref().unwrap();
             move_at(directory, c"folder", &parent, original.file_name().unwrap())?;
-            directory.sync_all()?;
+            durability::sync_now(directory)?;
             sync_directory(&parent)?;
         } else {
             subject.require(&named(&parent, original.file_name().unwrap())?)?;
@@ -475,7 +474,7 @@ pub(super) fn recover(
             // The process died before a verified removal intent. Return only
             // the recorded original, without replacing a current occupant.
             move_at(directory, c"folder", &parent, original.file_name().unwrap())?;
-            directory.sync_all()?;
+            durability::sync_now(directory)?;
             sync_directory(&parent)?;
             return clear_returned(state, id, original, stage);
         }
@@ -491,7 +490,7 @@ pub(super) fn recover(
         }
         ownership.require_payload(&named(directory, c"folder")?)?;
         rustix::fs::unlinkat(directory, c"folder", AtFlags::empty())?;
-        directory.sync_all()?;
+        durability::sync_now(directory)?;
     } else if claim.phase == Phase::Ready {
         let returned = match named(&parent, original.file_name().unwrap()) {
             Ok(file) => match ownership.require_payload(&file) {
@@ -531,11 +530,10 @@ fn clear_returned(state: &mut Store, id: u64, original: &Path, stage: &Stage) ->
     state.clear_intent()
 }
 fn sync_directory(directory: &fs::File) -> io::Result<()> {
-    fs::File::from(openat(
+    durability::sync_now(&fs::File::from(openat(
         directory,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()
+    )?))
 }

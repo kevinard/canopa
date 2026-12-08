@@ -114,15 +114,14 @@ pub(in crate::operations) fn recover(
     )?);
     ownership.require_parent(&current_parent)?;
     if let Some(directory) = &directory {
-        directory.sync_all()?;
+        durability::sync_now(directory)?;
     }
-    fs::File::from(openat(
+    durability::sync_now(&fs::File::from(openat(
         &parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()?;
+    )?))?;
     let mut finished = change.clone();
     let Change::Copied { publication, .. } = &mut finished else {
         unreachable!();

@@ -1,6 +1,6 @@
 //! One original Copy Undo task owns each source and payload namespace once.
 use super::*;
-use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, open, openat, renameat_with, unlinkat};
+use rustix::fs::{AtFlags, Mode, OFlags, open, openat, unlinkat};
 mod previous;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,14 +188,13 @@ impl Root {
         }
     }
     fn sync(&self) -> io::Result<()> {
-        self.directory.sync_all()?;
-        fs::File::from(openat(
+        durability::sync_now(&self.directory)?;
+        durability::sync_now(&fs::File::from(openat(
             &self.parent,
             c".",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?)
-        .sync_all()
+        )?))
     }
     fn empty(&self, removal: &Removal) -> io::Result<()> {
         self.require(removal)?;
@@ -204,13 +203,12 @@ impl Root {
             removal.stage.directory.file_name().unwrap(),
             AtFlags::REMOVEDIR,
         )?;
-        fs::File::from(openat(
+        durability::sync_now(&fs::File::from(openat(
             &self.parent,
             c".",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?)
-        .sync_all()
+        )?))
     }
 }
 pub(in crate::operations) struct Prepared {
@@ -483,12 +481,11 @@ fn take(
     abort_boundary::copy_boundary::cut("taking", removal);
     source.require_current()?;
     root.require(removal)?;
-    renameat_with(
+    durability::rename_noreplace(
         &root.parent,
         removal.change.forward_path().file_name().unwrap(),
         &root.directory,
         c"folder",
-        RenameFlags::NOREPLACE,
     )?;
     root.sync()?;
     #[cfg(test)]

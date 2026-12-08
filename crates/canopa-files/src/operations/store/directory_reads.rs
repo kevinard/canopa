@@ -189,7 +189,7 @@ fn restore(file: &fs::File, access: &Access) -> io::Result<()> {
     let metadata = file.metadata()?;
     if metadata.nlink() != 0 && metadata.mode() & 0o7777 == access.mode | 0o500 {
         file.set_permissions(fs::Permissions::from_mode(access.mode))?;
-        file.sync_all()?;
+        crate::operations::durability::sync_now(file)?;
     }
     Ok(())
 }
@@ -272,7 +272,7 @@ impl Store {
                 opened.push((parent, file));
                 let (parent, file) = opened.last().unwrap();
                 file.set_permissions(fs::Permissions::from_mode(parent.mode | 0o500))?;
-                file.sync_all()?;
+                crate::operations::durability::sync_now(file)?;
                 #[cfg(test)]
                 transfer::stage_boundary::nested_read_opened(&parent.path);
             }
@@ -360,7 +360,7 @@ impl Store {
             })?;
             if mode & 0o500 != 0o500 {
                 file.set_permissions(fs::Permissions::from_mode(mode | 0o500))?;
-                file.sync_all()?;
+                crate::operations::durability::sync_now(&file)?;
             }
             let lease = Arc::new(Lease {
                 access,

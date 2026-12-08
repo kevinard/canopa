@@ -347,13 +347,12 @@ impl Root {
             stage.directory.file_name().ok_or_else(attention)?,
             AtFlags::REMOVEDIR,
         )?;
-        fs::File::from(openat(
+        durability::sync_now(&fs::File::from(openat(
             &self.parent,
             c".",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?)
-        .sync_all()
+        )?))
     }
 }
 /// Constructed only while creating a holding folder or performing a verified phase.
@@ -686,15 +685,14 @@ pub(in crate::operations) fn recover(
                     .require_payload(&payload)?;
                 source.current(&disposal.original)?;
                 holding.current(&disposal.holding)?;
-                rustix::fs::renameat_with(
+                durability::rename_noreplace(
                     &source.directory,
                     c"folder",
                     &holding.directory,
                     c"folder",
-                    RenameFlags::NOREPLACE,
                 )?;
-                source.directory.sync_all()?;
-                holding.directory.sync_all()?;
+                durability::sync_now(&source.directory)?;
+                durability::sync_now(&holding.directory)?;
                 #[cfg(test)]
                 transfer::stage_boundary::disposal_point("after-claim", disposal);
             }
@@ -759,7 +757,7 @@ pub(in crate::operations) fn recover(
             AtFlags::empty()
         };
         rustix::fs::unlinkat(&holding.directory, c"folder", flags)?;
-        holding.directory.sync_all()?;
+        durability::sync_now(&holding.directory)?;
         #[cfg(test)]
         transfer::stage_boundary::disposal_point("after-unlink", disposal);
         #[cfg(test)]

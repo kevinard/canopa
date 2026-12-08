@@ -154,7 +154,7 @@ impl Store {
         let file = &self.opened_directories[&id];
         reads.writers.insert(path.to_owned());
         file.set_permissions(fs::Permissions::from_mode(mode | 0o700))?;
-        file.sync_all()
+        crate::operations::durability::sync_now(file)
     }
 
     pub(in crate::operations) fn restore_directory_access(&mut self) -> io::Result<()> {
@@ -199,7 +199,7 @@ impl Store {
                         && directory_reads::recorded(&self.connection, &access)?))
             {
                 file.set_permissions(fs::Permissions::from_mode(target))?;
-                file.sync_all()?;
+                crate::operations::durability::sync_now(&file)?;
             }
             reads.writers.remove(&access.path);
             // A different observed mode is an external edit; keep that edit.
@@ -247,7 +247,7 @@ impl Store {
                     && directory_reads::recorded(&self.connection, &access)?)
             {
                 file.set_permissions(fs::Permissions::from_mode(access.mode | 0o700))?;
-                file.sync_all()?;
+                crate::operations::durability::sync_now(&file)?;
             } else if mode & 0o700 != 0o700 {
                 return Err(io::Error::new(
                     io::ErrorKind::WouldBlock,

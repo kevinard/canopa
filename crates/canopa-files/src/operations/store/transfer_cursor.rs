@@ -457,6 +457,37 @@ impl Store {
     }
 }
 pub(super) fn retire(connection: &Connection, request: u64) -> io::Result<()> {
+    let operation: Option<u64> = connection
+        .query_row_cached(
+            "SELECT operation FROM request_executions WHERE request=?1",
+            [request],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_error)?;
+    if let Some(operation) = operation {
+        for table in ["pending", "recovery_pending"] {
+            let body: Option<String> = connection
+                .query_row(
+                    &format!("SELECT body FROM {table} WHERE singleton=1"),
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(db_error)?;
+            if body
+                .as_ref()
+                .map(|body| decode::<Pending>(body))
+                .transpose()?
+                .is_some_and(|pending| pending.id() == operation)
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "Reconcile the unfinished filesystem work before replacing its accepted transfer record. Its original task remains protected.",
+                ));
+            }
+        }
+    }
     connection
         .execute_cached(
             "DELETE FROM request_transfer_cursors WHERE request=?1",
@@ -550,6 +581,19 @@ pub(super) fn stage_task(
     let Some((request, revision, body, phase)) = row else {
         return Ok(None);
     };
+    // Non-transfer mutations (CreateFolder, Rename, etc.) reserve a row in
+    // `request_mutation_ends` and never own a transfer cursor or StageTask,
+    // so a Failed mutation phase must not block Recovery reconciliation.
+    let is_mutation: bool = connection
+        .query_row_cached(
+            "SELECT EXISTS(SELECT 1 FROM request_mutation_ends WHERE request=?1)",
+            [request],
+            |r| r.get(0),
+        )
+        .map_err(db_error)?;
+    if is_mutation {
+        return Ok(None);
+    }
     if phase != 1 {
         return Err(invalid("The original staged-work request is not running."));
     }

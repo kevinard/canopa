@@ -906,7 +906,7 @@ fn run_interactive_inner(
         if let Some(stage) = &cleanup
             && stage.identity.matches(&stage.directory)
         {
-            fs::File::open(&stage.directory)?.sync_all()?;
+            durability::sync_dir_now(&stage.directory)?;
         }
         let displaced = displaced.as_ref().map(snapshot_displaced).transpose()?;
         state.reversed_with_recovery(
@@ -1231,7 +1231,7 @@ fn snapshot_displaced(record: &recovery::Record) -> io::Result<recovery::Record>
         record.retained.identity = version.identity;
         record.retained.physical_identity = None;
         record.retained.version = Some(version);
-        directory.sync_all()?;
+        durability::sync_now(&directory)?;
         return Ok(record);
     }
     if !record
@@ -1255,7 +1255,7 @@ fn snapshot_displaced(record: &recovery::Record) -> io::Result<recovery::Record>
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
-    fs::File::open(&record.retained.stage.directory)?.sync_all()?;
+    durability::sync_dir_now(&record.retained.stage.directory)?;
     Ok(record)
 }
 
@@ -1740,7 +1740,7 @@ fn rollback_displaced(state: &mut Store, record: &recovery::Record) -> io::Resul
         Ok(_) => match rename_no_replace(&record.retained.path(), original) {
             Ok(()) => {
                 sync_parent(original)?;
-                fs::File::open(&record.retained.stage.directory)?.sync_all()?;
+                durability::sync_dir_now(&record.retained.stage.directory)?;
                 #[cfg(test)]
                 abort_boundary::disposal_boundary::after_raw_return();
                 false

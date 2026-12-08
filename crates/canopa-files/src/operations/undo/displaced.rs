@@ -1,6 +1,6 @@
 //! Captured before the conflict question; recovery never adopts current roots.
 use super::*;
-use rustix::fs::{Mode, OFlags, RenameFlags, open, openat, renameat_with};
+use rustix::fs::{Mode, OFlags, open, openat};
 
 pub(in crate::operations) struct Observed {
     path: PathBuf,
@@ -281,12 +281,11 @@ pub(in crate::operations) fn install(
     {
         return Err(attention());
     }
-    renameat_with(
+    durability::rename_noreplace(
         &target_parent,
         destination.file_name().ok_or_else(attention)?,
         &root,
         c"previous",
-        RenameFlags::NOREPLACE,
     )?;
     let moved = fs::File::from(openat(
         &root,
@@ -303,14 +302,13 @@ pub(in crate::operations) fn install(
     {
         return Err(attention());
     }
-    root.sync_all()?;
-    fs::File::from(openat(
+    durability::sync_now(&root)?;
+    durability::sync_now(&fs::File::from(openat(
         &target_parent,
         c".",
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
-    )?)
-    .sync_all()?;
+    )?))?;
     #[cfg(test)]
     abort_boundary::direct_displacement_boundary::cut("displaced");
     install()

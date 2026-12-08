@@ -362,7 +362,7 @@ impl ReadSource {
         let body = payload_bytes(payload)?;
         let revision = next_revision(previous)?;
         self.request_writer(|transaction| {
-            if matches!(guard, CompletionGuard::None) && previous.phase == RequestPhase::Running {
+            if previous.phase == RequestPhase::Running && phase != RequestPhase::Running {
                 let active: Option<u64> = transaction.query_row("SELECT e.operation FROM request_executions e JOIN request_transfer_cursors c ON c.request=e.request WHERE e.request=?1 AND e.revision=?2 AND e.payload_sha256=?3",params![previous.id,previous.revision,&Sha256::digest(&previous.body)[..]],|r|r.get(0)).optional().map_err(db_error)?;
                 if let Some(operation) = active {
                     for table in ["pending","recovery_pending"] {
