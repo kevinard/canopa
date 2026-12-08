@@ -12,6 +12,7 @@ mod bulk_rename_ui;
 mod catalog_notices;
 mod chrome;
 mod clipboard_ui;
+mod cloud_ui;
 mod configuration_ui;
 mod delete_dialog;
 #[cfg(test)]
@@ -175,6 +176,7 @@ pub fn run(
             desktop.file_clipboard = clipboard_ui::State::start();
             desktop.folder_watch = folder_watch_ui::State::start();
             desktop.network = network_ui::State::start();
+            desktop.cloud = cloud_ui::State::start();
             tasks.push(desktop.load_gtk_bookmarks());
             desktop.jobs = jobs_ui::Jobs::attach(actions_frontend.clone());
             tasks.push(desktop.attach_file_operations(operations_frontend.clone()));
@@ -251,6 +253,7 @@ struct Desktop {
     drag: drag_ui::State,
     devices: devices_ui::State,
     network: network_ui::State,
+    cloud: cloud_ui::State,
     focused_window: Option<window::Id>,
     trash_window: Option<trash_ui::TrashWindow>,
     trash_restore: Option<trash_restore::Dialog>,
@@ -417,6 +420,7 @@ struct ScrollUpdate {
 #[derive(Clone, Debug)]
 enum Message {
     Properties(properties_ui::Event),
+    Cloud(cloud_ui::Event),
     FolderCounts(folder_counts::Counted),
     Resize(resize::Event),
     /// A secondary button press at this position in a browser window.
@@ -582,6 +586,7 @@ impl Desktop {
             drag: drag_ui::State::default(),
             devices: devices_ui::State::default(),
             network: network_ui::State::default(),
+            cloud: cloud_ui::State::default(),
             focused_window: None,
             trash_window: None,
             trash_restore: None,
@@ -878,6 +883,7 @@ impl Desktop {
                 Task::none()
             }
             Message::Properties(event) => self.properties_event(event),
+            Message::Cloud(event) => self.cloud_event(event),
             Message::FolderCounts(counted) => {
                 self.folder_counts.completed(counted);
                 Task::none()
@@ -1382,6 +1388,7 @@ impl Desktop {
             | Message::OpenWith(_)
             | Message::FileClipboard(_)
             | Message::Properties(_)
+            | Message::Cloud(_)
             | Message::FolderCounts(_)
             | Message::Resize(_)
             | Message::Pointer(..)
@@ -2704,6 +2711,7 @@ impl Desktop {
                 }),
             self.file_operations.subscription(),
             self.folder_watch.subscription(),
+            self.cloud.subscription(),
             self.remote_poll_subscription(),
             self.trash_window
                 .as_ref()

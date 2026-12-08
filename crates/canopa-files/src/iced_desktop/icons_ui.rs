@@ -132,10 +132,28 @@ pub(super) struct PreparedTypes {
     descriptions: Vec<(Arc<str>, String)>,
 }
 
-/// The emblems an entry shows on its icon: a link, then whether this person
-/// may not read it, or may read but not change it.
+/// Map a provider-agnostic [`SyncBadge`](crate::browse::SyncBadge) to its corner emblem icon.
+///
+/// `Synced` and `None` intentionally return `None` so up-to-date local files stay visually quiet.
+pub(super) fn sync_badge_emblem(badge: crate::browse::SyncBadge) -> Option<Icon> {
+    use crate::browse::SyncBadge;
+    match badge {
+        SyncBadge::Conflict => Some(Icon::SyncWarning),
+        SyncBadge::Error => Some(Icon::Warning),
+        SyncBadge::Syncing => Some(Icon::Syncing),
+        SyncBadge::CloudOnly => Some(Icon::Cloud),
+        SyncBadge::Shared => Some(Icon::Public),
+        SyncBadge::Synced | SyncBadge::None => None,
+    }
+}
+
+/// The emblems an entry shows on its icon (capped at 2 corners: bottom-right, then bottom-left):
+/// sync badge, link, then whether this person may not read it or may read but not change it.
 pub(super) fn emblems(entry: &crate::browse::Entry) -> Vec<Icon> {
     let mut emblems = Vec::new();
+    if let Some(icon) = sync_badge_emblem(entry.sync_badge) {
+        emblems.push(icon);
+    }
     if entry.kind == crate::browse::EntryKind::Symlink {
         emblems.push(Icon::Link);
     }
@@ -144,6 +162,7 @@ pub(super) fn emblems(entry: &crate::browse::Entry) -> Vec<Icon> {
     } else if !entry.access.writable {
         emblems.push(Icon::ReadOnly);
     }
+    emblems.truncate(2);
     emblems
 }
 
@@ -926,6 +945,7 @@ fn prepare(request: Request, resolver: &IconResolver, cancelled: &dyn Fn() -> bo
                 | Icon::ActiveList
                 | Icon::ActiveGrid => request.on_accent,
                 Icon::DangerTrash | Icon::Warning => request.danger,
+                Icon::SyncWarning => request.warning,
                 _ => request.foreground,
             };
             let raster = svg(icon.svg().as_bytes(), ink)?;
@@ -1213,6 +1233,24 @@ mod tests {
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o000)).unwrap();
         assert_eq!(emblems(&entry(plain.clone())), [Icon::Lock]);
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let mut e = entry(plain.clone());
+        e.sync_badge = crate::browse::SyncBadge::Synced;
+        assert!(emblems(&e).is_empty());
+        e.sync_badge = crate::browse::SyncBadge::CloudOnly;
+        assert_eq!(emblems(&e), [Icon::Cloud]);
+        e.sync_badge = crate::browse::SyncBadge::Syncing;
+        assert_eq!(emblems(&e), [Icon::Syncing]);
+        e.sync_badge = crate::browse::SyncBadge::Conflict;
+        assert_eq!(emblems(&e), [Icon::SyncWarning]);
+        e.sync_badge = crate::browse::SyncBadge::Error;
+        assert_eq!(emblems(&e), [Icon::Warning]);
+        e.sync_badge = crate::browse::SyncBadge::Shared;
+        assert_eq!(emblems(&e), [Icon::Public]);
+        // At most two corner emblems render so bottom-left never overlaps.
+        e.kind = crate::browse::EntryKind::Symlink;
+        e.access.writable = false;
+        assert_eq!(emblems(&e), [Icon::Public, Icon::Link]);
     }
 
     #[test]

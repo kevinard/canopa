@@ -386,6 +386,18 @@ impl Desktop {
             }));
             window.properties = Some(next);
         }
+        let cloud_paths: Vec<PathBuf> = self
+            .windows
+            .values()
+            .filter_map(|w| w.properties.as_ref())
+            .filter(|p| p.paths.len() == 1)
+            .map(|p| p.paths[0].clone())
+            .collect();
+        for path in cloud_paths {
+            if !self.cloud.inspected.contains_key(&path) {
+                tasks.push(self.cloud_inspect_path(&path));
+            }
+        }
         Task::batch(tasks)
     }
 
@@ -949,6 +961,12 @@ fn sections<'a>(
                     None => chrome::section_card(appearance, details).into(),
                 };
                 facts = facts.push(card);
+                if single
+                    && let Some(cloud_card) =
+                        super::cloud_ui::inspector_section(desktop, owner, path, compact)
+                {
+                    facts = facts.push(cloud_card);
+                }
             }
         }
     }

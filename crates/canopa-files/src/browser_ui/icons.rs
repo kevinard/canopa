@@ -68,14 +68,17 @@ pub enum Icon {
     Hidden,
     Compress,
     Extract,
-    /// Emblems drawn on file icons: a link, no access, and read-only.
+    /// Emblems drawn on file icons: link, no access, read-only, and sync badges.
     Link,
     Lock,
     ReadOnly,
+    Cloud,
+    Syncing,
+    SyncWarning,
 }
 
 impl Icon {
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 73] = [
         Self::Back,
         Self::Forward,
         Self::ActiveForward,
@@ -146,6 +149,9 @@ impl Icon {
         Self::Link,
         Self::Lock,
         Self::ReadOnly,
+        Self::Cloud,
+        Self::Syncing,
+        Self::SyncWarning,
     ];
 
     /// The icon drawn for `self` in the current writing direction: arrows and
@@ -196,6 +202,11 @@ impl Icon {
             }
             Self::Lock => "M7.5 11V8a4.5 4.5 0 0 1 9 0v3M5.5 11h13v9.5h-13Z",
             Self::ReadOnly => "M5 19h3.5L18 9.5 14.5 6 5 15.5Zm-1.5-15.5 17 17",
+            Self::Cloud => {
+                "M6.5 19h10.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 6.8 9.2 3.8 3.8 0 0 0 6.5 19Z"
+            }
+            Self::Syncing => "M20 12a8 8 0 0 0-14-5.3M4 4v4h4M4 12a8 8 0 0 0 14 5.3M20 20v-4h-4",
+            Self::SyncWarning => "M12 4v10m0 4h.01",
             Self::Disk => {
                 "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3v12c0 1.7-3.6 3-8 3s-8-1.3-8-3Zm0 0c0 1.7 3.6 3 8 3s8-1.3 8-3m-16 6c0 1.7 3.6 3 8 3s8-1.3 8-3"
             }

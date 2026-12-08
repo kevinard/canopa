@@ -96,6 +96,12 @@ enum Item {
     NewDocument,
     /// A new document from this template, or an empty one.
     Template(Option<Arc<crate::templates::Template>>),
+    /// Cloud sync actions via `org.canopa.Sync1`.
+    CloudHydrate(PathBuf),
+    CloudDehydrate(PathBuf),
+    CloudSync(String),
+    CloudCompare(PathBuf, PathBuf),
+    CloudKeepBoth(PathBuf, String),
 }
 pub(super) struct Menu {
     source: Arc<Source>,
@@ -230,7 +236,17 @@ impl Desktop {
                     return Task::none();
                 };
                 let items = if source.paths.is_empty() {
-                    self.folder_items()
+                    let mut items = self.folder_items();
+                    if let Some(space) = self.cloud.space_for_path(&source.directory) {
+                        items.insert(
+                            items.len().saturating_sub(1),
+                            (
+                                fl!("files-cloud-sync-now"),
+                                Item::CloudSync(space.space_id.clone()),
+                            ),
+                        );
+                    }
+                    items
                 } else {
                     self.selection_items(&source)
                 };
@@ -659,6 +675,28 @@ impl Desktop {
                     Item::OtherApplication => {
                         self.show_open_with_chooser(source.window, source.paths.to_vec())
                     }
+                    Item::CloudHydrate(path) => {
+                        self.cloud_event(super::cloud_ui::Event::Hydrate(path))
+                    }
+                    Item::CloudDehydrate(path) => {
+                        self.cloud_event(super::cloud_ui::Event::Dehydrate(path))
+                    }
+                    Item::CloudSync(space_id) => {
+                        self.cloud_event(super::cloud_ui::Event::SyncSpace(space_id))
+                    }
+                    Item::CloudCompare(primary, conflict) => {
+                        self.cloud_event(super::cloud_ui::Event::CompareConflict {
+                            window: source.window,
+                            primary_path: primary,
+                            conflict_path: conflict,
+                        })
+                    }
+                    Item::CloudKeepBoth(path, conflict_revision_id) => {
+                        self.cloud_event(super::cloud_ui::Event::KeepBoth {
+                            path,
+                            conflict_revision_id,
+                        })
+                    }
                 };
             }
         }
@@ -790,6 +828,47 @@ impl Desktop {
             items.push((
                 fl!("files-menu-delete-permanently"),
                 Item::Command(Command::DeletePermanently),
+            ));
+        }
+        if let [entry] = source.entries.as_slice()
+            && !entry.is_directory()
+            && let Some(space) = self.cloud.space_for_path(&entry.path)
+        {
+            if entry.sync_badge == crate::browse::SyncBadge::Conflict
+                && let Some(details) = self.cloud.details_for(&entry.path)
+                && let Some(first) = details.conflicts.first()
+            {
+                if let Some(cname) = &first.conflict_filename
+                    && let Some(parent) = entry.path.parent()
+                {
+                    items.push((
+                        fl!("files-cloud-compare-conflict"),
+                        Item::CloudCompare(entry.path.clone(), parent.join(cname)),
+                    ));
+                }
+                items.push((
+                    fl!("files-cloud-keep-both-versions"),
+                    Item::CloudKeepBoth(entry.path.clone(), first.revision_id.clone()),
+                ));
+            }
+            match entry.sync_badge {
+                crate::browse::SyncBadge::CloudOnly => items.push((
+                    fl!("files-cloud-keep-offline"),
+                    Item::CloudHydrate(entry.path.clone()),
+                )),
+                crate::browse::SyncBadge::Synced
+                | crate::browse::SyncBadge::Conflict
+                | crate::browse::SyncBadge::Shared => items.push((
+                    fl!("files-cloud-free-up-space"),
+                    Item::CloudDehydrate(entry.path.clone()),
+                )),
+                crate::browse::SyncBadge::Syncing
+                | crate::browse::SyncBadge::Error
+                | crate::browse::SyncBadge::None => {}
+            }
+            items.push((
+                fl!("files-cloud-sync-now"),
+                Item::CloudSync(space.space_id.clone()),
             ));
         }
         items.push((
@@ -1417,6 +1496,11 @@ fn item_group(item: &Item) -> u8 {
         Item::Locations | Item::FolderOptions => 6,
         Item::Place(_) | Item::Device(..) => 14,
         Item::View(_) => 15,
+        Item::CloudHydrate(_)
+        | Item::CloudDehydrate(_)
+        | Item::CloudSync(_)
+        | Item::CloudCompare(..)
+        | Item::CloudKeepBoth(..) => 19,
     }
 }
 
@@ -1461,6 +1545,8 @@ fn item_icon(item: &Item) -> Option<Icon> {
         Item::Device(_, true) => Icon::Eject,
         Item::Device(_, false) => Icon::Drive,
         Item::OtherApplication => Icon::More,
+        Item::CloudHydrate(_) | Item::CloudDehydrate(_) | Item::CloudSync(_) => Icon::Cloud,
+        Item::CloudCompare(..) | Item::CloudKeepBoth(..) => Icon::SyncWarning,
         Item::Action(_) | Item::Application(_) | Item::View(_) => return None,
     })
 }

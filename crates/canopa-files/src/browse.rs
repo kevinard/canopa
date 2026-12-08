@@ -16,6 +16,26 @@ pub enum EntryKind {
     Other,
 }
 
+/// Provider-agnostic sync/overlay badge for a file or folder (Canopa Cloud,
+/// Nextcloud, Dropbox, generic FUSE/cloud mounts, etc.).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SyncBadge {
+    #[default]
+    None,
+    /// Present and up to date locally.
+    Synced,
+    /// Sync upload or download currently in progress.
+    Syncing,
+    /// Dehydrated / cloud-only placeholder (content fetched on demand).
+    CloudOnly,
+    /// Unresolved sync conflict requiring user attention.
+    Conflict,
+    /// Sync error on this path.
+    Error,
+    /// Shared with other users.
+    Shared,
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
@@ -30,6 +50,11 @@ pub struct Entry {
     /// its mode bits. Entries saved before this was recorded allow both.
     #[serde(default)]
     pub access: Access,
+    /// Optional provider-agnostic sync badge read from extended attributes
+    /// (`user.xdg.sync_state`, `user.canopa.sync_state`, `user.xdg.offline`)
+    /// during directory scans.
+    #[serde(default)]
+    pub sync_badge: SyncBadge,
 }
 
 /// Whether the current user may read and change an item, as its permission
@@ -105,6 +130,11 @@ impl Entry {
         } else {
             Access::of(&metadata)
         };
+        let sync_badge = if kind == EntryKind::File {
+            read_sync_badge(&path)
+        } else {
+            SyncBadge::None
+        };
         Ok(Self {
             path,
             kind,
@@ -112,6 +142,7 @@ impl Entry {
             modified: metadata.modified().ok(),
             directory,
             access,
+            sync_badge,
         })
     }
 
@@ -131,6 +162,35 @@ impl Entry {
             .file_name()
             .is_some_and(|name| name.as_encoded_bytes().first() == Some(&b'.'))
     }
+}
+
+/// Read a provider-agnostic sync badge from extended attributes without opening the file.
+///
+/// Supports generic `user.xdg.sync_state`, `canopa-sync-fuse` (`user.canopa.sync_state`),
+/// and generic FUSE/cloud offline markers (`user.xdg.offline = "1"`). Returns
+/// `SyncBadge::None` for ordinary local files.
+fn read_sync_badge(path: &Path) -> SyncBadge {
+    let mut buf = [0u8; 32];
+    for attr in ["user.xdg.sync_state", "user.canopa.sync_state"] {
+        if let Ok(len) = rustix::fs::lgetxattr(path, attr, &mut buf) {
+            let value = std::str::from_utf8(&buf[..len]).unwrap_or("").trim();
+            return match value {
+                "conflict" => SyncBadge::Conflict,
+                "error" => SyncBadge::Error,
+                "syncing" => SyncBadge::Syncing,
+                "cloud" | "partial" | "cloud_only" => SyncBadge::CloudOnly,
+                "shared" => SyncBadge::Shared,
+                "synced" | "ok" | "local" | "vault" | "note" => SyncBadge::Synced,
+                _ => SyncBadge::None,
+            };
+        }
+    }
+    if let Ok(len) = rustix::fs::lgetxattr(path, "user.xdg.offline", &mut buf)
+        && std::str::from_utf8(&buf[..len]).unwrap_or("").trim() == "1"
+    {
+        return SyncBadge::CloudOnly;
+    }
+    SyncBadge::None
 }
 
 /// Prepared on a worker; installing it never performs filesystem I/O.
