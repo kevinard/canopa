@@ -394,6 +394,9 @@ not create. These rules apply to every operation:
    phase never repeats its call; an uncertain outcome is kept for Recovery. A
    failure that is proven not to have moved anything (held-descriptor proof after
    `EACCES`/`EPERM`) may be retried.
+   The return of a moved item needs no phase of its own: its intent records that the
+   item was absent from its original name, so finding it there proves the return
+   ([ADR 0169](../adr/0169-recognise-a-finished-move-return.md)).
 6. **Cleanup is empty-only.** Files never removes anything recursively on its own
    initiative. It removes only original empty roots through their original parent.
    Completed output belongs to the user and is never reopened or rewritten. A

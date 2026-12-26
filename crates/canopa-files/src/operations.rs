@@ -581,6 +581,10 @@ enum Pending {
         relocation: Option<undo::Relocation>,
         #[serde(default)]
         displaced: Option<Box<recovery::Record>>,
+        /// The returning item was not at its original name when this intent was
+        /// recorded, so finding it there after a crash proves the return ran.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        return_provable: bool,
     },
     /// Several new-file copies under one intent (ADR0180).
     CopyBatch {
@@ -1270,6 +1274,7 @@ fn recover_pending(state: &mut Store, cancellation: &Cancellation) -> io::Result
             stage,
             relocation,
             displaced,
+            return_provable,
         } => {
             undo::recover_reverse(
                 state,
@@ -1279,6 +1284,7 @@ fn recover_pending(state: &mut Store, cancellation: &Cancellation) -> io::Result
                 stage.as_ref(),
                 relocation.as_ref(),
                 displaced.as_deref(),
+                return_provable,
                 cancellation,
             )?;
         }
