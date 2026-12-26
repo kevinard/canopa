@@ -155,7 +155,7 @@ struct App {
     ui: Option<LockUi>,
     confirmed: bool,
     exit: bool,
-    error: Option<String>,
+    error: Option<anyhow::Error>,
     ready: Option<OwnedFd>,
     updates: channel::Sender<Update>,
     authentication: Option<auth::Worker>,
@@ -484,7 +484,7 @@ fn run(app: &mut App, event_loop: &mut EventLoop<'static, App>) -> Result<()> {
         app.conn.flush()?;
     }
     if let Some(error) = app.error.take() {
-        anyhow::bail!("{error}");
+        return Err(error);
     }
     Ok(())
 }
@@ -504,6 +504,9 @@ impl App {
         {
             return;
         }
+        // An assistive action names its target: unlike a key, it must not be
+        // spent on waking a resting lock screen.
+        self.wake();
         match request.operation {
             Operation::Submit => self.key(KeyEvent {
                 time: 0,
@@ -1328,7 +1331,7 @@ impl App {
                                 tracker.set_locked(false);
                             }
                         }
-                        Err(error) => self.error = Some(error.to_string()),
+                        Err(error) => self.error = Some(error.into()),
                     }
                     self.exit = true;
                 }
@@ -1619,8 +1622,7 @@ impl SessionLockHandler for App {
                 tracker.set_locked(false);
             }
         } else {
-            self.error =
-                Some("compositor refused session lock (another locker may be active)".into());
+            self.error = Some(crate::logind::Refused.into());
         }
         self.exit = true;
     }

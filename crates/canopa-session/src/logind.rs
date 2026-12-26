@@ -317,6 +317,35 @@ async fn locked_hint(target: &Target) -> Option<bool> {
     .ok()
     .and_then(Result::ok)
 }
+/// The compositor refused a lock: a live locker already holds the session.
+#[derive(Debug)]
+pub struct Refused;
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("compositor refused session lock (another locker may be active)")
+    }
+}
+impl std::error::Error for Refused {}
+/// `canopa-lock`'s exit status for [`Refused`].
+pub const REFUSED_EXIT: i32 = 3;
+
+/// How a locker started by the listener ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Exit {
+    /// Authenticated, or the compositor itself ended the lock.
+    Unlocked,
+    Refused,
+    Failed,
+}
+impl From<std::process::ExitStatus> for Exit {
+    fn from(status: std::process::ExitStatus) -> Self {
+        match status.code() {
+            Some(0) => Self::Unlocked,
+            Some(REFUSED_EXIT) => Self::Refused,
+            _ => Self::Failed,
+        }
+    }
+}
 struct Locker {
     request: canopa_config::Request,
     session: String,
@@ -379,10 +408,13 @@ impl Locker {
             }
         }
     }
-    async fn finished(&mut self, target: &Target, success: bool) {
-        let lost = self.lost(success);
-        if success {
+    async fn finished(&mut self, target: &Target, exit: Exit) {
+        let success = exit == Exit::Unlocked;
+        let lost = self.lost(exit);
+        if !lost {
             self.recovering = false;
+        }
+        if success {
             let _ = target.set_locked(false).await;
         }
         // Unsuccessful locker exit never manufactures an unlocked hint.
@@ -397,11 +429,11 @@ impl Locker {
             self.launch();
         }
     }
-    /// Whether this exit leaves the compositor locked without a locker. The
-    /// locker exits successfully only after an authenticated unlock or when the
-    /// compositor itself ended the lock.
-    fn lost(&self, success: bool) -> bool {
-        !success && (self.locked == Some(true) || self.recovering)
+    /// Whether this exit leaves the compositor locked without a locker. A
+    /// refused recovery does not: a locker started directly took over, and
+    /// retrying would lock the session again once that one unlocks it.
+    fn lost(&self, exit: Exit) -> bool {
+        exit == Exit::Failed && (self.locked == Some(true) || self.recovering)
     }
     fn schedule_recovery(&mut self, now: std::time::Instant) {
         while self
@@ -451,7 +483,7 @@ impl Locker {
             .as_mut()
             .and_then(|c| c.try_wait().ok().flatten())
         {
-            self.finished(target, status.success()).await;
+            self.finished(target, status.into()).await;
         }
     }
     async fn request(&mut self, target: &Target, request: Option<crate::control::Request>) {
@@ -598,7 +630,7 @@ impl Locker {
                         None => std::future::pending().await,
                     }
                 } => {
-                    self.finished(&target, status.is_ok_and(|s| s.success())).await;
+                    self.finished(&target, status.map_or(Exit::Failed, Exit::from)).await;
                 },
                 _ = async {
                     match self.recover_at {
@@ -663,21 +695,22 @@ mod tests {
         let mut locker = locker();
         // Refused or failed before the compositor confirmed the lock: the
         // session never locked, so restarting would only repeat the failure.
-        assert!(!locker.lost(false));
+        assert!(!locker.lost(Exit::Failed));
         locker.locked = Some(true);
-        assert!(!locker.lost(true), "authenticated unlock");
-        assert!(locker.lost(false), "crash while locked");
+        assert!(!locker.lost(Exit::Unlocked), "authenticated unlock");
+        assert!(locker.lost(Exit::Failed), "crash while locked");
         // A replacement that dies before confirming is still guarding a lock.
         locker.locked = None;
         locker.recovering = true;
-        assert!(locker.lost(false));
+        assert!(locker.lost(Exit::Failed));
+        assert!(!locker.lost(Exit::Refused), "another locker took over");
     }
 
     #[test]
     fn recovery_never_relocks_a_session_another_locker_unlocked() {
         let mut locker = locker();
         locker.locked = Some(true);
-        assert!(locker.lost(false));
+        assert!(locker.lost(Exit::Failed));
         // As `finished` does for the crashed child.
         locker.locked = None;
         locker.schedule_recovery(std::time::Instant::now());
@@ -685,7 +718,7 @@ mod tests {
         assert!(!locker.recovery_due(Some(false)));
         assert!(!locker.recovering && locker.recover_at.is_none());
         // Its own later failure is then no longer a lost lock.
-        assert!(!locker.lost(false));
+        assert!(!locker.lost(Exit::Failed));
 
         // Still locked, or logind silent: the orphaned lock needs a locker.
         let mut locker = super::tests::locker();
