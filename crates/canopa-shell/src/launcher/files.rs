@@ -244,6 +244,8 @@ pub(crate) fn actions(path: &std::path::Path, is_dir: bool) -> Vec<NamedAction> 
         label: fl!("shell-launcher-open"),
         action: Action::Open {
             path: path.to_path_buf(),
+            line: None,
+            column: None,
         },
     }];
     if let Some(text) = path.to_str() {
@@ -306,7 +308,7 @@ mod tests {
         );
         let found = search_files(&index, "quote", &cancel).results;
         assert!(
-            matches!(&found[0].actions[0].action, Action::Open { path } if path == &temp.path().join("folder/a quote'\n.txt"))
+            matches!(&found[0].actions[0].action, Action::Open { path, .. } if path == &temp.path().join("folder/a quote'\n.txt"))
         );
         std::fs::rename(temp.path().join("Été.txt"), temp.path().join("renamed.txt")).unwrap();
         let index = build_index(&config, &cancel);
@@ -330,7 +332,14 @@ mod tests {
         let index = build_index(&config, &Cancellation::default());
         let batch = search_files(&index, "odd", &Cancellation::default());
         assert_eq!(batch.results[0].actions.len(), 4);
-        assert_eq!(batch.results[0].actions[0].action, Action::Open { path });
+        assert_eq!(
+            batch.results[0].actions[0].action,
+            Action::Open {
+                path,
+                line: None,
+                column: None
+            }
+        );
         let cancel = Cancellation::default();
         cancel.cancel();
         assert!(build_index(&config, &cancel).paths.is_empty());

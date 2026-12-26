@@ -551,8 +551,9 @@ and GTK applications see the same results.
 
 **Desktop metadata without shared lifetimes.** The Shell, the portal, Notify and
 Files read desktop entries through `canopa-apps` instead of depending on each
-other. The crate offers metadata and checks only; each consumer keeps its own
-launch, selection and caching policy.
+other. The crate offers metadata, checks and the command that opens a file at a
+line in a known editor (`open_at_command`); each consumer keeps its own launch,
+selection and caching policy.
 
 **Minimal fork operations for window behavior.** Transient parents, the input
 boundary, input-bound focus and drag transport are each one focused,

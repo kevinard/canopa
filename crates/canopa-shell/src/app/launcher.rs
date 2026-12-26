@@ -2069,26 +2069,10 @@ impl super::App {
                             Action::OpenWith { path, application } => {
                                 open_with_application(&path, &application, token).await
                             }
-                            Action::Open { path } => {
-                                let available = tokio::task::spawn_blocking({
-                                    let path = path.clone();
-                                    move || path.exists()
-                                })
-                                .await
-                                .unwrap_or(false);
-                                if !available {
-                                    Err(std::io::Error::other(
-                                        "File or folder is no longer available",
-                                    ))
-                                } else {
-                                    crate::command::launch_application(&[
-                                        "gio".into(),
-                                        "open".into(),
-                                        file_uri(&path),
-                                    ])
-                                    .await
-                                    .map(|_| ())
-                                }
+                            Action::Open { path, line, column } => {
+                                let position =
+                                    line.map(|line| canopa_apps::Position { line, column });
+                                open_file(path, position).await
                             }
                             Action::Launch { argv } => {
                                 crate::command::launch_application(&argv).await.map(|_| ())
@@ -2220,6 +2204,41 @@ async fn reveal_file(path: &std::path::Path, token: Option<String>) -> std::io::
     .await
     .map_err(|_| std::io::Error::other("File manager did not respond"))?
 }
+
+/// Opens `path` with its default application, at `position` when that is an
+/// editor known to take one.
+async fn open_file(
+    path: std::path::PathBuf,
+    position: Option<canopa_apps::Position>,
+) -> std::io::Result<()> {
+    let argv = tokio::task::spawn_blocking(move || {
+        path.exists().then(|| {
+            position
+                .and_then(|position| open_at_argv(&path, position))
+                .unwrap_or_else(|| vec!["gio".into(), "open".into(), file_uri(&path)])
+        })
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| std::io::Error::other("File or folder is no longer available"))?;
+    crate::command::launch_application(&argv).await.map(|_| ())
+}
+
+/// The scoped command of the default editor, or `None` to open the file normally.
+fn open_at_argv(path: &std::path::Path, position: canopa_apps::Position) -> Option<Vec<String>> {
+    use crate::command::app_scope;
+    use canopa_apps::mime_apps::{MimeApps, type_chain};
+    use canopa_file::mime::{DEFAULT_SNIFF_BYTES, MimeDatabase};
+    let database = MimeDatabase::system();
+    let mime = database.detect_path(path, DEFAULT_SNIFF_BYTES);
+    let applications = MimeApps::load();
+    let editor = applications.default_for(&type_chain(&database, &mime))?;
+    let command =
+        canopa_apps::open_at_command(editor, path, position, &canopa_apps::process_search_path())?;
+    Some(app_scope::wrap(&app_scope::helper(), &editor.id, &command))
+}
+
 async fn open_with_application(
     path: &std::path::Path,
     id: &str,

@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub mod mime_apps;
+mod open_at;
+pub use open_at::{Position, open_at_command};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopApplication {
@@ -384,11 +386,14 @@ pub fn check_launch(
     app: &DesktopApplication,
     search_path: &[PathBuf],
 ) -> Result<(), LaunchProblem> {
-    let body = canopa_file::read_bounded(&app.desktop_file, MAX_ENTRY_BYTES)
+    let body = read_entry(app).ok_or(LaunchProblem::EntryUnavailable)?;
+    check_launch_entry(&body, search_path)
+}
+
+fn read_entry(app: &DesktopApplication) -> Option<String> {
+    canopa_file::read_bounded(&app.desktop_file, MAX_ENTRY_BYTES)
         .ok()
         .and_then(|bytes| String::from_utf8(bytes).ok())
-        .ok_or(LaunchProblem::EntryUnavailable)?;
-    check_launch_entry(&body, search_path)
 }
 
 /// [`check_launch`] for an entry body that is already in memory.
@@ -407,10 +412,7 @@ pub fn check_launch_action(
     action: &str,
     search_path: &[PathBuf],
 ) -> Result<(), LaunchProblem> {
-    let body = canopa_file::read_bounded(&app.desktop_file, MAX_ENTRY_BYTES)
-        .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok())
-        .ok_or(LaunchProblem::EntryUnavailable)?;
+    let body = read_entry(app).ok_or(LaunchProblem::EntryUnavailable)?;
     check_launch_action_entry(&body, action, search_path)
 }
 
@@ -509,24 +511,41 @@ pub fn process_search_path() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// The program of an `Exec` value whose string escapes are already removed:
-/// its first argument, honouring the specification's double-quote rules.
+/// The program of an `Exec` value whose string escapes are already removed.
 fn exec_program(exec: &str) -> Option<String> {
-    let exec = exec.trim_start();
-    let mut program = String::new();
-    if let Some(quoted) = exec.strip_prefix('"') {
-        let mut chars = quoted.chars();
-        loop {
-            match chars.next()? {
-                '"' => break,
-                '\\' => program.push(chars.next()?),
-                ch => program.push(ch),
-            }
-        }
-    } else {
-        program.extend(exec.chars().take_while(|ch| !ch.is_whitespace()));
+    exec_argument(exec)
+        .map(|(program, _)| program)
+        .filter(|program| !program.is_empty())
+}
+
+/// Every argument of such an `Exec` value, field codes included.
+fn exec_arguments(mut exec: &str) -> Option<Vec<String>> {
+    let mut arguments = Vec::new();
+    while !exec.trim_start().is_empty() {
+        let (argument, rest) = exec_argument(exec)?;
+        arguments.push(argument);
+        exec = rest;
     }
-    (!program.is_empty()).then_some(program)
+    Some(arguments)
+}
+
+/// The first argument and what follows it, honouring the specification's
+/// double-quote rules. `None` for an unfinished quote.
+fn exec_argument(exec: &str) -> Option<(String, &str)> {
+    let exec = exec.trim_start();
+    let Some(quoted) = exec.strip_prefix('"') else {
+        let end = exec.find(char::is_whitespace).unwrap_or(exec.len());
+        return Some((exec[..end].to_owned(), &exec[end..]));
+    };
+    let mut argument = String::new();
+    let mut chars = quoted.chars();
+    loop {
+        match chars.next()? {
+            '"' => return Some((argument, chars.as_str())),
+            '\\' => argument.push(chars.next()?),
+            ch => argument.push(ch),
+        }
+    }
 }
 
 fn application_from_entry(
@@ -1214,6 +1233,11 @@ mod tests {
         );
         assert_eq!(exec_program(r#""open"#), None);
         assert_eq!(exec_program("   "), None);
+        assert_eq!(
+            exec_arguments(r#"run "two words" --flag  %F"#).unwrap(),
+            ["run", "two words", "--flag", "%F"]
+        );
+        assert_eq!(exec_arguments(r#"run "open"#), None);
     }
 
     #[test]
