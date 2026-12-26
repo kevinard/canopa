@@ -310,7 +310,13 @@ mod tests {
         );
         std::fs::rename(temp.path().join("Été.txt"), temp.path().join("renamed.txt")).unwrap();
         let index = build_index(&config, &cancel);
-        assert!(search_files(&index, "été", &cancel).results.is_empty());
+        // The fixture's random directory name can itself match a short query.
+        assert!(
+            search_files(&index, "été", &cancel)
+                .results
+                .iter()
+                .all(|result| result.label != "Été.txt")
+        );
         assert_eq!(search_files(&index, "renamed", &cancel).results.len(), 1);
     }
 
