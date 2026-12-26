@@ -107,6 +107,10 @@ fn play(
     let mut playing = false;
     let mut ended = false;
     let mut requested_position = None;
+    // A seek sent while the pipeline still settles from the previous one can be
+    // lost. Only one is in flight; the latest target waits for it to finish.
+    let mut seek_in_flight = false;
+    let mut next_seek = None;
     let mut last_query = Instant::now() - Duration::from_secs(1);
     let mut frame_key = None;
     let mut serial = 0;
@@ -115,9 +119,11 @@ fn play(
             return Ok(());
         }
         let mut dirty = false;
+        let mut commanded = false;
         for command in commands.try_iter().take(32) {
             state.notice = None;
             dirty = true;
+            commanded = true;
             let seek = match command {
                 Command::Playing(value) => {
                     playing = value;
@@ -169,45 +175,28 @@ fn play(
                 let position = position
                     .min(state.duration.unwrap_or(Duration::MAX))
                     .min(Duration::from_nanos(u64::MAX - 1));
-                if state.seekable
-                    && pipeline
-                        .seek_simple(
-                            gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
-                            gst::ClockTime::from_nseconds(position.as_nanos() as u64),
-                        )
-                        .is_ok()
-                {
-                    state.seeking = true;
-                    frame_key = None;
+                if state.seekable {
                     ended = false;
+                    next_seek = Some(position);
                     requested_position = Some((position, Instant::now()));
                 } else {
                     state.notice = Some(fl!("files-media-no-seek"));
                 }
             }
             if playing && ended {
-                pipeline
-                    .seek_simple(
-                        gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
-                        gst::ClockTime::ZERO,
-                    )
-                    .map_err(|e| e.to_string())?;
                 ended = false;
-                state.seeking = true;
+                next_seek = Some(Duration::ZERO);
                 requested_position = Some((Duration::ZERO, Instant::now()));
-                frame_key = None;
             }
-            pipeline
-                .set_state(if playing {
-                    gst::State::Playing
-                } else {
-                    gst::State::Paused
-                })
-                .map_err(|e| e.to_string())?;
         }
+        state.seeking = seek_in_flight || next_seek.is_some();
         // Keep both commands and cancellation responsive under a busy decoder.
         for message in bus
-            .timed_pop(gst::ClockTime::from_mseconds(20))
+            .timed_pop(gst::ClockTime::from_mseconds(if commanded {
+                0
+            } else {
+                20
+            }))
             .into_iter()
             .chain(bus.iter())
             .take(64)
@@ -225,11 +214,40 @@ fn play(
                 }
                 gst::MessageView::AsyncDone(_) => {
                     prepared = true;
+                    seek_in_flight = false;
                     dirty |= state.seeking;
-                    state.seeking = false;
+                    state.seeking = next_seek.is_some();
                 }
                 _ => {}
             }
+        }
+        if !seek_in_flight && let Some(position) = next_seek.take() {
+            if pipeline
+                .seek_simple(
+                    gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE,
+                    gst::ClockTime::from_nseconds(position.as_nanos() as u64),
+                )
+                .is_ok()
+            {
+                seek_in_flight = true;
+                frame_key = None;
+                ended = false;
+            } else {
+                state.seeking = false;
+                requested_position = None;
+                state.notice = Some(fl!("files-media-no-seek"));
+                dirty = true;
+            }
+        }
+        // After the seek: a finished pipeline would report its end again.
+        if commanded {
+            pipeline
+                .set_state(if playing {
+                    gst::State::Playing
+                } else {
+                    gst::State::Paused
+                })
+                .map_err(|e| e.to_string())?;
         }
         let phase = if ended {
             Phase::Ended
@@ -276,12 +294,14 @@ fn play(
             // An AsyncDone from an earlier transition must not discard a newer
             // seek intent. Compose relative commands until actual decoder time
             // reaches the accepted target; playing time can already be beyond it.
-            if requested_position.is_some_and(|(target, accepted)| {
-                position.abs_diff(target) <= Duration::from_millis(50)
-                    || (playing
-                        && position >= target
-                        && position - target <= accepted.elapsed() + Duration::from_millis(50))
-            }) {
+            if !state.seeking
+                && requested_position.is_some_and(|(target, accepted)| {
+                    position.abs_diff(target) <= Duration::from_millis(50)
+                        || (playing
+                            && position >= target
+                            && position - target <= accepted.elapsed() + Duration::from_millis(50))
+                })
+            {
                 requested_position = None;
             }
             if state.duration != duration
