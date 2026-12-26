@@ -102,7 +102,8 @@ Standalone Nerd Font glyphs use `Symbols Nerd Font Mono` when it is installed.
 The taskbar shows the desktop files listed in `pinned`, then the other open
 applications in screen order (by workspace, then column), grouped by desktop file.
 A dot on the bar's edge marks a running application, a short pill several windows,
-and a long pill in the accent color the focused one.
+and a long pill in the accent color the focused one. A short divider sets the pinned
+applications apart; `divider #false` on the taskbar module removes it.
 
 - **Click** focuses the application's most recent window, or launches it. Click
   again to cycle through its windows from left to right.
