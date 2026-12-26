@@ -881,6 +881,7 @@ mod tests {
 
     #[tokio::test]
     async fn grouped_view_collapses_apps_and_settings_offers_do_not_disturb() {
+        let _english = crate::test_language::english();
         let directory = tempfile::tempdir().unwrap();
         let daemon = canopa_notify::Daemon::open(canopa_notify::DaemonOptions::headless(
             directory.path().join("history.db"),

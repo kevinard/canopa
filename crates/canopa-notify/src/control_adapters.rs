@@ -982,30 +982,8 @@ fn app_permission_from_panel_value(value: &str) -> Option<AppPermissionControl> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_language::{english, french};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    /// French until dropped; the binary's own lock, as its tests share a process.
-    struct French(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
-
-    impl French {
-        fn select() -> Self {
-            static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-            let guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
-            canopa_i18n::select(canopa_i18n::Selection {
-                languages: canopa_i18n::negotiate(&["fr".parse().unwrap()]),
-                time: "fr".parse().unwrap(),
-                numbers: "fr".parse().unwrap(),
-                pseudo: false,
-            });
-            Self(guard)
-        }
-    }
-
-    impl Drop for French {
-        fn drop(&mut self) {
-            canopa_i18n::select(canopa_i18n::Selection::default());
-        }
-    }
 
     fn local(text: &str) -> chrono::NaiveDateTime {
         chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").unwrap()
@@ -1014,6 +992,7 @@ mod tests {
     #[test]
     fn received_times_are_relative_then_local_times_then_dates() {
         let now = local("2026-11-11 15:00");
+        let english = english();
         assert_eq!(received_text(local("2026-11-11 15:00"), now), "now");
         assert_eq!(
             received_text(local("2026-11-11 14:55"), now),
@@ -1027,8 +1006,9 @@ mod tests {
             received_text(local("2026-11-02 14:30"), now),
             "Nov 2, 2026, 2:30\u{202f}PM"
         );
+        drop(english);
         let french = {
-            let _french = French::select();
+            let _french = french();
             [
                 received_text(local("2026-11-11 14:55"), now),
                 received_text(local("2026-11-11 09:05"), now),
@@ -1058,12 +1038,14 @@ mod tests {
             until: Some(until),
             next_change: None,
         };
+        let english = english();
         assert_eq!(
             pages::dnd_state_text(&status, now),
             "On (schedule) until 9:00\u{202f}PM"
         );
+        drop(english);
         let french = {
-            let _french = French::select();
+            let _french = french();
             pages::dnd_state_text(&status, now)
         };
         assert_eq!(french, "Activé (planification) jusqu’à 21:00");
@@ -1153,6 +1135,7 @@ mod tests {
 
     #[test]
     fn app_permission_control_uses_permission_values_and_labels() {
+        let _english = english();
         let control = app_permission_control(AppPermissionControl::Silence);
 
         assert_eq!(control.key, "canopa-notify:app-permission");

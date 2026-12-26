@@ -131,6 +131,12 @@ async fn stale_updates_do_not_change_selection_or_reopen_a_closed_panel() {
 #[tokio::test]
 async fn a_failed_provider_explains_itself_and_retry_restarts_it() {
     let (mut app, window) = open(document(&mut CanopaSession::default()).await);
+    // Retry spawns the provider: name a program every machine has.
+    app.config.panel_providers = vec![crate::config::PanelProviderConfig {
+        name: "notifications".into(),
+        protocol: Default::default(),
+        command: crate::config::ConfiguredCommand::argv_for_test("true", vec![]),
+    }];
     let _ = app.update(Message::ExternalPanel(
         ExternalPanelEvent::ProviderSessionFailed {
             session_id: "session-1".into(),

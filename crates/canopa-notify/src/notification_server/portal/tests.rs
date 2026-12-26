@@ -385,6 +385,7 @@ async fn portal_banners_hide_after_their_timeout_but_keep_center_actions_live() 
 
 #[test]
 fn display_hints_and_button_purposes_map_to_presentation() {
+    let _english = crate::test_language::english();
     let identity = || Identity {
         app_id: "org.canopa.Chat".into(),
         id: "message".into(),
