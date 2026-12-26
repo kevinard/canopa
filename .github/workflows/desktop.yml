@@ -65,7 +65,9 @@ jobs:
       - name: Build the ordinary-window drag transport probe
         run: bash scripts/cargo.sh build --locked -p canopa-files --example drag_transport
       - name: Validate Settings with the selected native compositor parser
-        run: CANOPA_NIRI_BIN="$ACCEPTANCE_NIRI" bash scripts/cargo.sh test --locked -p canopa-settings --test integration backend:: -- --ignored
+        # A block scalar: the ": " after `backend:` would end a plain one.
+        run: |
+          CANOPA_NIRI_BIN="$ACCEPTANCE_NIRI" bash scripts/cargo.sh test --locked -p canopa-settings --test integration backend:: -- --ignored
       - name: Run the maintained desktop acceptance matrix
         run: python3 scripts/run-desktop-acceptance.py --shell target/debug/canopa-shell --notify target/debug/canopa-notify --niri "$ACCEPTANCE_NIRI" --niri-sha256 "$ACCEPTANCE_NIRI_SHA256" --stasis "$ACCEPTANCE_STASIS" --output desktop-artifacts
       - uses: actions/upload-artifact@v4

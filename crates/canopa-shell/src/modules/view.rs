@@ -1411,6 +1411,27 @@ fn panel_tile_with_details<'a>(
     )
 }
 
+/// The name in front of a Quick settings level slider ("Volume", "Brightness"),
+/// in a column as wide as the longest of them, so every track starts and ends
+/// at the same place.
+pub(crate) fn level_label<'a>(label: String) -> Element<'a, Message> {
+    let size = crate::theme::label_size();
+    let width = [fl!("shell-osd-volume"), fl!("shell-osd-brightness")]
+        .iter()
+        .map(|name| crate::theme::text_width(name, size))
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        + 2.0;
+    container(
+        crate::theme::text(label)
+            .size(size)
+            .style(canopa_ui::muted)
+            .wrapping(iced::widget::text::Wrapping::None),
+    )
+    .width(width)
+    .into()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::config::{ColorValue, Style, ThemeToken, Weight};
@@ -1678,25 +1699,4 @@ mod tests {
 
         let _ = std::fs::remove_file(path);
     }
-}
-
-/// The name in front of a Quick settings level slider ("Volume", "Brightness"),
-/// in a column as wide as the longest of them, so every track starts and ends
-/// at the same place.
-pub(crate) fn level_label<'a>(label: String) -> Element<'a, Message> {
-    let size = crate::theme::label_size();
-    let width = [fl!("shell-osd-volume"), fl!("shell-osd-brightness")]
-        .iter()
-        .map(|name| crate::theme::text_width(name, size))
-        .fold(0.0_f32, f32::max)
-        .ceil()
-        + 2.0;
-    container(
-        crate::theme::text(label)
-            .size(size)
-            .style(canopa_ui::muted)
-            .wrapping(iced::widget::text::Wrapping::None),
-    )
-    .width(width)
-    .into()
 }

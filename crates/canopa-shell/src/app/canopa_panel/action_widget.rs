@@ -349,7 +349,7 @@ pub(super) fn symbol_button<'a>(
         .align_y(iced::Alignment::Center)
         .into()
     } else {
-        icon.into()
+        icon
     };
     let content = button(container(inner).center_y(32).padding(if toggle.is_some() {
         [0, 12]

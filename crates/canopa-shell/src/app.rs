@@ -686,6 +686,56 @@ impl App {
     }
 }
 
+/// Ask the compositor to blur behind a translucent surface's visible shape,
+/// or to stop with `None`.
+pub(crate) fn glass_region(
+    window: Option<iced::window::Id>,
+    shape: Option<canopa_ui::glass::Shape>,
+) -> Task<Message> {
+    use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId};
+    use iced_exwlshell::reexport::{BlurOption, BlurRegion};
+    let Some(window) = window else {
+        return Task::none();
+    };
+    if crate::theme::appearance().high_contrast() {
+        return Task::none();
+    }
+    let blur = shape.map_or(BlurOption::None, |shape| {
+        BlurOption::Region(
+            canopa_ui::glass::rectangles(shape)
+                .into_iter()
+                .map(|(x, y, width, height)| BlurRegion {
+                    x,
+                    y,
+                    width,
+                    height,
+                })
+                .collect(),
+        )
+    });
+    Task::done(Message::LayerShell(ExWlShellCustomActionWithId(
+        Some(window),
+        ExWlShellCustomAction::BlurOptionChange(blur),
+    )))
+}
+
+/// Give glass messages from `view` the id of the window they belong to.
+pub(crate) fn stamp_glass(
+    window: iced::window::Id,
+    view: iced::Element<'_, Message>,
+) -> iced::Element<'_, Message> {
+    view.map(move |message| match message {
+        Message::Glass {
+            window: None,
+            shape,
+        } => Message::Glass {
+            window: Some(window),
+            shape,
+        },
+        message => message,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2038,54 +2088,4 @@ mod tests {
             "right bar not spawned for DP-1"
         );
     }
-}
-
-/// Ask the compositor to blur behind a translucent surface's visible shape,
-/// or to stop with `None`.
-pub(crate) fn glass_region(
-    window: Option<iced::window::Id>,
-    shape: Option<canopa_ui::glass::Shape>,
-) -> Task<Message> {
-    use iced_exwlshell::actions::{ExWlShellCustomAction, ExWlShellCustomActionWithId};
-    use iced_exwlshell::reexport::{BlurOption, BlurRegion};
-    let Some(window) = window else {
-        return Task::none();
-    };
-    if crate::theme::appearance().high_contrast() {
-        return Task::none();
-    }
-    let blur = shape.map_or(BlurOption::None, |shape| {
-        BlurOption::Region(
-            canopa_ui::glass::rectangles(shape)
-                .into_iter()
-                .map(|(x, y, width, height)| BlurRegion {
-                    x,
-                    y,
-                    width,
-                    height,
-                })
-                .collect(),
-        )
-    });
-    Task::done(Message::LayerShell(ExWlShellCustomActionWithId(
-        Some(window),
-        ExWlShellCustomAction::BlurOptionChange(blur),
-    )))
-}
-
-/// Give glass messages from `view` the id of the window they belong to.
-pub(crate) fn stamp_glass(
-    window: iced::window::Id,
-    view: iced::Element<'_, Message>,
-) -> iced::Element<'_, Message> {
-    view.map(move |message| match message {
-        Message::Glass {
-            window: None,
-            shape,
-        } => Message::Glass {
-            window: Some(window),
-            shape,
-        },
-        message => message,
-    })
 }

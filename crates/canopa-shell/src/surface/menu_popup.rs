@@ -271,6 +271,12 @@ pub fn popup_size(tree: &MenuTree) -> (u32, u32) {
     (width.ceil() as u32, height.ceil() as u32)
 }
 
+/// Whether a menu belongs to the Shell itself (the taskbar's or a workspace's)
+/// rather than to a tray item's DBusMenu: its service is not a bus name.
+pub(crate) fn is_shell_menu(service: &str) -> bool {
+    service.starts_with("canopa-shell/")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,10 +492,4 @@ mod tests {
         };
         assert!(!item.enabled);
     }
-}
-
-/// Whether a menu belongs to the Shell itself (the taskbar's or a workspace's)
-/// rather than to a tray item's DBusMenu: its service is not a bus name.
-pub(crate) fn is_shell_menu(service: &str) -> bool {
-    service.starts_with("canopa-shell/")
 }
