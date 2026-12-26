@@ -513,7 +513,8 @@ Applications that set a wallpaper through the Wallpaper portal hand it to the Sh
 | `canopa-shell --toggle-menu NAME` | Open a named menu, or close it if open. The shipped menus are `Applications`, `Power`, `Log out?`, `Reboot?` and `Power off?`. |
 | `canopa-shell --open-menu NAME` | Open a named menu; repeating it reopens instead of closing. |
 | `canopa-shell --open-template NAME` | Open a workspace template. |
-| `canopa-shell --toggle-panel` | Toggle the bar's panel. |
+| `canopa-shell --toggle-panel` | Toggle the bar's panel, Quick settings by default (Super+A). |
+| `canopa-shell --toggle-provider NAME` | Open a panel provider's panel, or close it if open. Built-in providers include `notifications` (Super+N), `wifi`, `bluetooth`, `audio`, `media` and `power`. |
 | `canopa-shell --toggle-bar` | Switch bars between staying on screen and hiding automatically, until the configuration is reloaded (Super+B). |
 | `canopa-shell volume …`, `microphone …`, `brightness …`, `keyboard-backlight …`, `media …` | Device keys (above). |
 | `canopa-shell --dmenu [-p PROMPT] [-d DELIM] [--json] [--no-custom]` | Choose from lines on stdin; print the choice. |
@@ -528,7 +529,7 @@ their launcher's other flags.
 
 Menu names are exact and case-sensitive; quote names with spaces, and use
 `--toggle-menu=NAME` for a name starting with `-`. Menus open on the bar of Niri's
-focused output. Menu and template commands exit 0 when the running Shell accepts the
+focused output. Menu, provider and template commands exit 0 when the running Shell accepts the
 request, 1 for an unknown name, no bar or no running Shell, and 2 for a usage error.
 For example, in `~/.config/canopa/niri-custom.kdl`:
 

@@ -27,6 +27,10 @@ pub enum IpcEvent {
         name: String,
         responder: IpcResponder,
     },
+    ToggleProvider {
+        name: String,
+        responder: IpcResponder,
+    },
     OpenTemplate {
         name: String,
         responder: IpcResponder,
@@ -55,6 +59,7 @@ impl IpcEvent {
             IpcEvent::Reload { .. } => "Ipc::Reload",
             IpcEvent::OpenMenu { .. } => "Ipc::OpenMenu",
             IpcEvent::ToggleMenu { .. } => "Ipc::ToggleMenu",
+            IpcEvent::ToggleProvider { .. } => "Ipc::ToggleProvider",
             IpcEvent::OpenTemplate { .. } => "Ipc::OpenTemplate",
             IpcEvent::DmenuSelection { .. } => "Ipc::DmenuSelection",
             IpcEvent::DeviceKey { .. } => "Ipc::DeviceKey",

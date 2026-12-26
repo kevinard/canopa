@@ -32,8 +32,9 @@ One `canopa-shell` process runs per session, started by
 on failure). The same executable is also:
 
 - an IPC client: `reload`, `--open-menu`, `--toggle-menu`, `--open-template`,
-  `--dmenu`, `--toggle-panel`, `--toggle-bar` and the device-key commands (`volume`, `microphone`,
-  `brightness`, `keyboard-backlight`, `media`) connect to the running instance;
+  `--dmenu`, `--toggle-panel`, `--toggle-provider`, `--toggle-bar` and the
+  device-key commands (`volume`, `microphone`, `brightness`, `keyboard-backlight`,
+  `media`) connect to the running instance;
 - `canopa-shell lock`, which execs `canopa-lock` (or `loginctl lock-session`), or
   with `--swaylock` Swaylock with the Shell's lock image;
 - `--check-config [--show-source]`, a validator that prints one JSON line;
