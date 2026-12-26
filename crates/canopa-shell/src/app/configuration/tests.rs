@@ -432,6 +432,10 @@ fn reload_preserves_acknowledged_idle_inhibition_and_release_on_removal() {
         }));
     }
     let _ = app.update(Message::Modules(ModuleRuntimeEvent::ToggleIdleInhibitor));
+    let hold = std::sync::Arc::new(());
+    let _ = app.update(Message::Modules(ModuleRuntimeEvent::IdleSessionHold(Some(
+        hold.clone(),
+    ))));
     for window in &windows {
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::IdleInhibitorApplied {
             window: *window,
@@ -449,6 +453,7 @@ fn reload_preserves_acknowledged_idle_inhibition_and_release_on_removal() {
     let mut config = app.config.clone();
     config.bars[0].modules.start.clear();
     install(&mut app, config.clone());
+    assert_eq!(std::sync::Arc::strong_count(&hold), 1, "session hold ends");
     for window in &windows {
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::IdleInhibitorApplied {
             window: *window,

@@ -450,6 +450,8 @@ pub enum ModuleRuntimeEvent {
         requested: bool,
         available: bool,
     },
+    /// The session inhibition behind Keep awake, or `None` when it was refused.
+    IdleSessionHold(Option<super::idle_inhibitor::SessionHold>),
     Module(ModuleId, ModuleEvent),
     Detail {
         target: ModuleId,
@@ -474,6 +476,7 @@ impl ModuleRuntimeEvent {
             Self::Stasis(_) => "Modules::Stasis",
             Self::ToggleIdleInhibitor => "Modules::ToggleIdleInhibitor",
             Self::IdleInhibitorApplied { .. } => "Modules::IdleInhibitorApplied",
+            Self::IdleSessionHold(_) => "Modules::IdleSessionHold",
             ModuleRuntimeEvent::Module(_, event) => module_event_diagnostic_label(event),
             ModuleRuntimeEvent::Detail { .. } => "Modules::Detail",
             ModuleRuntimeEvent::ModuleClick(_, _) => "Modules::ModuleClick",

@@ -407,8 +407,9 @@ screen stays.
 Suspend from any other source (lid, menu, `systemctl suspend`) is covered by the lock
 listener's delay inhibitor. logind limits how long a delay inhibitor can hold sleep.
 
-The Shell's Keep awake tile (`idle-inhibitor` module) uses a Wayland idle inhibitor by
-default (`backend "wayland"`). A module with `backend "stasis"` shows Stasis's state
+The Shell's Keep awake tile (`idle-inhibitor` module) inhibits idle through
+`org.freedesktop.ScreenSaver` and Wayland by default (`backend "wayland"`), so it also
+works while no display is connected. A module with `backend "stasis"` shows Stasis's state
 and toggles its manual inhibit instead:
 
 ```kdl

@@ -85,7 +85,7 @@ a module or menu replaces the default with the same name, and the others stay.
 | `notifications` | Bell with the count of notifications that still need attention. Click opens the Notification Center; right-click toggles Do Not Disturb. `?` means Notify is unreachable. |
 | `clock` | Time, and date in expanded views. Click opens a calendar that starts weeks on the region's first weekday, with the coming week's events from local calendars above the month (see [Calendar agenda](#calendar-agenda)). |
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
-| `idle-inhibitor` | **Keep awake**: prevents idle actions while on. Starts off at every login. |
+| `idle-inhibitor` | **Keep awake**: prevents idle actions while on, even with no display connected. Starts off at every login. |
 | `script` | The output of a command, rerun every `interval` seconds. |
 | `button` | A label or icon with your own actions. |
 
