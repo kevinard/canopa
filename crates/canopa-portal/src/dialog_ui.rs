@@ -1,7 +1,8 @@
 //! Common window chrome, controls, and typography for native portal dialogs.
+use crate::accessibility_ui::{Node, semantic};
 use canopa_ui::Action;
 use iced::{
-    Element, Length, Theme,
+    Element, Length, Theme, keyboard,
     widget::{button, column, container, rule, scrollable, space, text, text_input},
 };
 
@@ -148,6 +149,41 @@ pub(crate) fn footer<'a, Message: 'a>(
         .into()
 }
 
+/// The accepting button of a dialog that Ctrl+Enter confirms.
+pub(crate) fn confirm<'a, Message: Clone + Send + 'static>(
+    key: &str,
+    label: String,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    semantic(
+        Node::button(label.clone())
+            .key(key)
+            .shortcut("Ctrl+Enter")
+            .disabled(message.is_none())
+            .on_click(message.clone()),
+        action(text(label), message, Action::Primary, false),
+    )
+}
+
+/// A footer that names the confirm key while there is something to confirm.
+pub(crate) fn confirm_footer<'a, Message: 'a>(
+    ready: bool,
+    actions: impl IntoIterator<Item = Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let hint = if ready {
+        fl!("portal-screencast-confirm-keys")
+    } else {
+        String::new()
+    };
+    canopa_ui::direction::row(
+        std::iter::once(detail(hint).size(13).width(Length::Fill).into()).chain(actions),
+    )
+    .align_y(iced::Center)
+    .spacing(8)
+    .width(Length::Fill)
+    .into()
+}
+
 /// Full-width footer stays in reach when request text or options need to scroll.
 pub(crate) fn layout<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
@@ -219,6 +255,13 @@ pub(crate) fn symbol(
         raster.height,
         raster.pixels,
     ))
+}
+
+/// Whether a key press confirms a consent dialog: Ctrl+Enter, never a plain
+/// Enter that was meant for the application that had the keyboard before.
+pub(crate) fn confirms(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
+    *key == keyboard::Key::Named(keyboard::key::Named::Enter)
+        && modifiers == keyboard::Modifiers::CTRL
 }
 
 /// The desktop entry preserves the caller's real name; unknown IDs stay visible.
