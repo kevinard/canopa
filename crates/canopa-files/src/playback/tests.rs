@@ -14,9 +14,9 @@ fn prepared(path: &Path, bytes: &[u8]) -> MediaSource {
     }
 }
 
-/// Decoding starts late on a machine that runs the whole workspace's tests.
-const SETTLED: Duration = Duration::from_secs(30);
+const SETTLED: Duration = Duration::from_secs(8);
 
+#[track_caller]
 fn wait(session: &Session, predicate: impl Fn(&Snapshot) -> bool) -> Snapshot {
     let until = Instant::now() + SETTLED;
     loop {
@@ -26,10 +26,13 @@ fn wait(session: &Session, predicate: impl Fn(&Snapshot) -> bool) -> Snapshot {
         }
         assert!(
             !matches!(state.phase, Phase::Failed(_)) && Instant::now() < until,
-            "unexpected media state: phase={:?} position={:?} seeking={} notice={:?}",
+            "unexpected media state: phase={:?} position={:?} seekable={} seeking={} \
+             frame={:?} notice={:?}",
             state.phase,
             state.position,
+            state.seekable,
             state.seeking,
+            state.frame.as_ref().map(|f| (f.serial, f.timestamp)),
             state.notice
         );
         std::thread::sleep(Duration::from_millis(10));
