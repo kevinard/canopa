@@ -14,8 +14,11 @@ fn prepared(path: &Path, bytes: &[u8]) -> MediaSource {
     }
 }
 
+const SETTLED: Duration = Duration::from_secs(8);
+
+#[track_caller]
 fn wait(session: &Session, predicate: impl Fn(&Snapshot) -> bool) -> Snapshot {
-    let until = Instant::now() + Duration::from_secs(8);
+    let until = Instant::now() + SETTLED;
     loop {
         let state = session.snapshot();
         if predicate(&state) {
@@ -23,10 +26,13 @@ fn wait(session: &Session, predicate: impl Fn(&Snapshot) -> bool) -> Snapshot {
         }
         assert!(
             !matches!(state.phase, Phase::Failed(_)) && Instant::now() < until,
-            "unexpected media state: phase={:?} position={:?} seeking={} notice={:?}",
+            "unexpected media state: phase={:?} position={:?} seekable={} seeking={} \
+             frame={:?} notice={:?}",
             state.phase,
             state.position,
+            state.seekable,
             state.seeking,
+            state.frame.as_ref().map(|f| (f.serial, f.timestamp)),
             state.notice
         );
         std::thread::sleep(Duration::from_millis(10));
@@ -34,7 +40,7 @@ fn wait(session: &Session, predicate: impl Fn(&Snapshot) -> bool) -> Snapshot {
 }
 
 fn retired(playback: &Playback) {
-    let until = Instant::now() + Duration::from_secs(8);
+    let until = Instant::now() + SETTLED;
     while playback.holds_application() {
         assert!(Instant::now() < until, "decoder teardown did not finish");
         std::thread::sleep(Duration::from_millis(10));
