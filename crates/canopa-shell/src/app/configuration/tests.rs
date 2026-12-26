@@ -405,6 +405,19 @@ async fn watcher_observes_in_place_saves_atomic_replacement_and_symlink_targets(
     changed(&mut events).await;
     std::fs::write(&path, "recreated").unwrap();
     changed(&mut events).await;
+    // Swapping a directory link leaves both files untouched.
+    for profile in ["one", "two"] {
+        std::fs::create_dir(directory.path().join(profile)).unwrap();
+        std::fs::write(directory.path().join(profile).join("config.kdl"), profile).unwrap();
+    }
+    let profile = directory.path().join("profile");
+    std::os::unix::fs::symlink("one", &profile).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink("profile/config.kdl", &path).unwrap();
+    changed(&mut events).await;
+    std::os::unix::fs::symlink("two", &replacement).unwrap();
+    std::fs::rename(&replacement, &profile).unwrap();
+    changed(&mut events).await;
     assert!(
         tokio::time::timeout(Duration::from_millis(600), events.next())
             .await

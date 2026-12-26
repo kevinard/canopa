@@ -235,6 +235,45 @@ impl Watcher {
         self.drained
     }
 }
+/// The directory entries that decide which file `path` opens: each component,
+/// and those of every symbolic link followed on the way. Watching them all
+/// observes a replaced directory or link anywhere along the path, where one
+/// `Target::File(path)` covers only the final entry and its fully resolved target.
+pub fn entries(path: &Path) -> BTreeSet<PathBuf> {
+    // The kernel gives up on a lookup after the same number of links.
+    const MAX_LINKS: usize = 40;
+    let steps = |path: &Path| -> Vec<OsString> {
+        path.components()
+            .rev()
+            .map(|component| component.as_os_str().to_os_string())
+            .collect()
+    };
+    let mut entries = BTreeSet::new();
+    let mut directory = PathBuf::from("/");
+    let mut pending = steps(path);
+    let mut links = 0;
+    while let Some(step) = pending.pop() {
+        match step.as_bytes() {
+            b"/" => directory = PathBuf::from("/"),
+            b"." => {}
+            b".." => {
+                directory.pop();
+            }
+            _ => {
+                let entry = directory.join(&step);
+                match std::fs::read_link(&entry) {
+                    Ok(target) if links < MAX_LINKS => {
+                        links += 1;
+                        pending.extend(steps(&target));
+                    }
+                    _ => directory.clone_from(&entry),
+                }
+                entries.insert(entry);
+            }
+        }
+    }
+    entries
+}
 fn add(desired: &mut BTreeMap<PathBuf, Option<BTreeSet<OsString>>>, path: &Path, directory: bool) {
     if directory && path.is_dir() {
         desired.insert(path.to_path_buf(), None);
@@ -287,6 +326,37 @@ mod tests {
         assert!(watcher.changed().unwrap());
         std::fs::write(&path, b"again").unwrap();
         assert!(watcher.changed().unwrap());
+    }
+
+    #[test]
+    fn entries_observe_a_replaced_directory_link_and_an_intermediate_link() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        for profile in ["one", "two"] {
+            std::fs::create_dir(root.join(profile)).unwrap();
+            std::fs::write(root.join(profile).join("config"), profile).unwrap();
+        }
+        symlink("one", root.join("profile")).unwrap();
+        symlink("profile", root.join("current")).unwrap();
+        let path = root.join("current/config");
+        let targets = || entries(&path).into_iter().map(Target::File).collect();
+        let mut watcher = Watcher::new(targets()).unwrap();
+        assert!(!watcher.changed().unwrap());
+
+        // Neither the first link nor the file it finally opened is touched.
+        symlink("two", root.join("next")).unwrap();
+        std::fs::rename(root.join("next"), root.join("profile")).unwrap();
+        assert!(watcher.changed().unwrap());
+
+        watcher.set_targets(targets()).unwrap();
+        std::fs::write(root.join("one/config"), "retired").unwrap();
+        assert!(!watcher.changed().unwrap());
+        std::fs::write(root.join("two/config"), "edited").unwrap();
+        assert!(watcher.changed().unwrap());
+
+        symlink("loop", root.join("loop")).unwrap();
+        assert!(entries(&root.join("loop/config")).contains(&root.join("loop")));
     }
 
     #[test]

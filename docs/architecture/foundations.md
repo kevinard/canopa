@@ -106,7 +106,7 @@ good configuration when the candidate is invalid.
 
 | Owner | When it rereads |
 | --- | --- |
-| Shell | Polls the source and theme metadata every 250 ms and loads after two equal observations; `canopa-shell reload` forces it. Discovery repeats each time. |
+| Shell | Watches the source and theme paths with inotify and loads after two equal metadata observations 250 ms apart; `canopa-shell reload` forces it. Discovery repeats each time. |
 | Notify | On `canopa-notify ctl reload [PATH]` or `ctl reload-canopa PATH`; there is no file watching. Settings calls `ctl reload` after saving. |
 | Files | Polls every 250 ms with the same two-observation rule. |
 | Settings portal | On SIGHUP (`systemctl --user reload xdg-desktop-portal-canopa.service`); emits `SettingChanged` only for values that changed. |

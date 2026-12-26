@@ -96,9 +96,15 @@ menu it does not declare by name ([Shell ADR 0032](../shell/adr/0032-shell-block
 
 Reload (`src/app/configuration.rs`, [Shell ADR 0021](../shell/adr/0021-live-configuration-reload.md)):
 
-- A runtime polls the selected source's metadata every 250 ms off the UI thread
-  and accepts a change after two equal observations. `canopa-shell reload` (or
-  `--reload`) requests the same path and waits up to 10 s for the result.
+- A runtime sleeps on inotify until an entry on the way to the configuration or
+  its theme file changes (`src/file_events.rs`, `canopa_file::watch::entries`):
+  every directory and symbolic link along the path, so replacing any of them is
+  noticed. It then repeats discovery off the UI thread and accepts a change after
+  two equal metadata observations 250 ms apart. If the inotify budget is
+  exhausted it looks every 2 s instead. `canopa-shell reload` (or `--reload`)
+  requests the same path and waits up to 10 s for the result; it is also the way
+  to apply an edit made by another machine on a network filesystem, which inotify
+  does not report.
 - One candidate is prepared at a time on a blocking worker; newer requests
   coalesce. Read, parse or validation failure keeps the last good configuration.
 - Installation builds the new Module Runtime, then commits in one update.
@@ -443,8 +449,9 @@ reported through the notice service.
 - **Summary.** All `notifications` module instances share one
   `canopa-notify-client` `SummarySubscription` on Notify's control socket. It
   carries the attention count, DND state and reason, and the suppression state; the
-  Shell never reads notification history. On error it retries after one second and
-  replaces its state from a fresh snapshot.
+  Shell never reads notification history. While Notify is absent the
+  Shell waits for the socket to be created, with a retry that backs off from one
+  second to one minute, then replaces its state from a fresh snapshot.
 - **Center.** The built-in `notifications` provider is `canopa-notify
   panel-provider --protocol canopa-v5`. The Shell sizes it 480 logical pixels wide
   and full height. Center actions that ask for an activation token get one from
