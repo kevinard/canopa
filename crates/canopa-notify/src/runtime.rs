@@ -5,8 +5,10 @@ use crate::center::{CenterProjection, NotificationCenterReader};
 use crate::control::{
     NotificationCenterAction, NotificationCenterProjection, NotificationCenterTarget,
 };
+use crate::cooldown::{BurstCooldown, CooldownSettings};
 use crate::delivery_policy::{
-    DeliveryDecisionLog, DeliveryPolicy, DeliveryPolicyRule, LoadedDeliveryPolicyState,
+    DeliveryDecisionLog, DeliveryDecisionReason, DeliveryPolicy, DeliveryPolicyRule,
+    LoadedDeliveryPolicyState,
 };
 use crate::domain::{
     AcceptedNotification, DeliveryOutcome, NotificationImageData, NotificationReceipt,
@@ -77,6 +79,7 @@ pub(crate) struct ClearUndoOffer {
 pub(crate) struct ConfiguredPreferences {
     pub(crate) do_not_disturb: Option<DoNotDisturbPreferences>,
     pub(crate) apps: std::collections::BTreeMap<String, AppPreferences>,
+    pub(crate) cooldown: CooldownSettings,
 }
 const DIAGNOSTIC_RECORD_LIMIT: usize = 256;
 
@@ -110,6 +113,7 @@ pub(crate) struct NotificationRuntime {
     sender_publication_error: Arc<Mutex<Option<String>>>,
     decision_logs: Arc<Mutex<VecDeque<DeliveryDecisionLog>>>,
     timeouts: Arc<Mutex<RuntimeTimeouts>>,
+    cooldown: Arc<Mutex<BurstCooldown>>,
     loaded_policy_state: Arc<Mutex<LoadedDeliveryPolicyState>>,
     // Commit and effect order share one coordinator. External token acquisition is outside it.
     commands: Arc<AsyncMutex<()>>,
@@ -205,6 +209,7 @@ impl NotificationRuntime {
         let (state_changes, _state_change_receiver) = watch::channel(0);
         let (sender_event_changes, _sender_event_receiver) = broadcast::channel(128);
         let activation_token_capable = activation_token_provider.available();
+        let cooldown = BurstCooldown::new(configured.cooldown);
 
         Ok(Self {
             storage,
@@ -227,6 +232,7 @@ impl NotificationRuntime {
             sender_publication_error: Arc::new(Mutex::new(None)),
             decision_logs: Arc::new(Mutex::new(VecDeque::new())),
             timeouts: Arc::new(Mutex::new(RuntimeTimeouts::default())),
+            cooldown: Arc::new(Mutex::new(cooldown)),
             loaded_policy_state: Arc::new(Mutex::new(loaded_policy_state)),
             commands: Arc::new(AsyncMutex::new(())),
             state_version: Arc::new(AtomicU64::new(0)),
@@ -335,11 +341,13 @@ impl NotificationRuntime {
         let policy = self.delivery_policy();
         let mut decision = policy.decide(&notification);
         if hints.center_only && decision.outcome == DeliveryOutcome::Shown {
-            decision.outcome = DeliveryOutcome::Silenced;
-            decision.rule_reference = Some("display-hint".into());
-            decision.log.delivery_outcome = DeliveryOutcome::Silenced;
-            decision.log.rule_reference = decision.rule_reference.clone();
-            decision.log.reason = crate::DeliveryDecisionReason::DisplayHint;
+            decision.silence("display-hint", DeliveryDecisionReason::DisplayHint);
+        }
+        if decision.outcome == DeliveryOutcome::Shown
+            && !policy.breaks_through(&notification)
+            && self.cools_down(&notification)
+        {
+            decision.silence("cooldown", DeliveryDecisionReason::Cooldown);
         }
         // Without `show-as-new`, a replacement whose banner already hid updates quietly.
         let quiet = hints.quiet_update
@@ -430,6 +438,26 @@ impl NotificationRuntime {
         }
         applied?;
         Ok(receipt)
+    }
+
+    /// Whether the application's burst takes the banner and sound away from this
+    /// notification. Replacements are not counted, and one whose banner is on
+    /// screen still updates it.
+    fn cools_down(&self, notification: &AcceptedNotification) -> bool {
+        let now = std::time::Instant::now();
+        let app_identity = &notification.app_identity;
+        let mut cooldown = self.cooldown.lock().unwrap();
+        let cooling = cooldown.is_cooling(app_identity, now);
+        match notification
+            .replaces_id
+            .filter(|id| self.resources.lock().unwrap().is_live(*id))
+        {
+            Some(id) => cooling && !self.banner_state.lock().unwrap().shows(id),
+            None => {
+                cooldown.count(app_identity, now);
+                cooling
+            }
+        }
     }
 
     pub(crate) async fn drop_notification(
@@ -598,15 +626,18 @@ impl NotificationRuntime {
             .cloned()
     }
 
-    pub(crate) fn reply_revisions(
+    /// The reply action of each revision that accepts replies.
+    pub(crate) fn reply_actions(
         &self,
-    ) -> std::collections::HashSet<(InternalNotificationId, i64)> {
+    ) -> std::collections::HashMap<(InternalNotificationId, i64), String> {
         self.thread_hints
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, hints)| hints.reply.is_some())
-            .map(|(id, hints)| (*id, hints.revision))
+            .filter_map(|(id, hints)| {
+                let reply = hints.reply.as_ref()?;
+                Some(((*id, hints.revision), reply.action_key.clone()))
+            })
             .collect()
     }
 
@@ -1621,6 +1652,8 @@ impl NotificationRuntime {
                 layers.config_apps = configured.apps;
                 state.with_config_rules(rules).with_preferences(layers)
             });
+            // A reload also ends every burst in progress.
+            *runtime.cooldown.lock().unwrap() = BurstCooldown::new(configured.cooldown);
             runtime.dnd_wake.notify_one();
             runtime.set_icon_settings(icon_settings);
             runtime.set_appearance(appearance);
@@ -1689,6 +1722,10 @@ impl NotificationRuntime {
         self.activation_token_capable
     }
 
+    pub(crate) fn supports_replies(&self) -> bool {
+        !self.headless
+    }
+
     pub(crate) fn supports_sound(&self) -> bool {
         !self.headless && self.sound_presenter.supports_sound()
     }
@@ -1735,7 +1772,7 @@ impl NotificationRuntime {
             self.center_instance,
             self.presentation.icon_settings(),
         )
-        .with_replies(self.reply_revisions())
+        .with_replies(self.reply_actions())
         .project(threads))
     }
 
@@ -1770,7 +1807,7 @@ impl NotificationRuntime {
                 self.center_instance,
                 self.presentation.icon_settings(),
             )
-            .with_replies(self.reply_revisions()),
+            .with_replies(self.reply_actions()),
             *self.cleared_through.lock().unwrap(),
         ))
     }

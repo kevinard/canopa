@@ -2,7 +2,7 @@
 use anyhow::Context;
 #[cfg(all(feature = "gui", feature = "audio"))]
 use canopa_notify::RodioSoundPresenter;
-use canopa_notify::{BannerInteraction, Daemon, DaemonOptions, NotifyControl};
+use canopa_notify::{BannerInteraction, Daemon, DaemonOptions, NotifyControl, startup_trace};
 #[cfg(feature = "gui")]
 use canopa_notify::{IcedLayerShellBannerPresenter, WaylandActivationTokenProvider};
 use clap::{Parser, Subcommand};
@@ -247,6 +247,7 @@ fn check_config(args: CheckConfigArgs) -> anyhow::Result<()> {
 }
 
 fn main() {
+    startup_trace::process_started();
     canopa_i18n::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -266,7 +267,11 @@ async fn run() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::CheckConfig(args) => check_config(args),
         Command::Daemon(args) => run_daemon(args).await,
-        Command::Ctl(args) => run_ctl(args).await,
+        Command::Ctl(args) => {
+            let result = run_ctl(args).await;
+            startup_trace::phase("control-finished");
+            result
+        }
         Command::PanelProvider(args) => run_panel_provider(args),
     }
 }
@@ -285,10 +290,18 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
     };
 
     let ownership = startup::StartupOwnership::acquire(&paths)?;
-    // Establish ownership before opening history: opening performs restart recovery.
-    let bus_connection = if let Some(bus_name) = bus_name {
-        let builder = zbus::connection::Builder::session()?.name(bus_name)?;
-        Some(builder.build().await?)
+    startup_trace::phase("socket-bound");
+    // Refuse another daemon's session before opening history, which performs restart
+    // recovery. The name itself is requested once the interface can answer: D-Bus
+    // holds a notification that activated Notify until then.
+    let bus = if let Some(bus_name) = bus_name {
+        let connection = zbus::connection::Builder::session()?.build().await?;
+        let owned = zbus::fdo::DBusProxy::new(&connection)
+            .await?
+            .name_has_owner(bus_name.as_str().try_into()?)
+            .await?;
+        anyhow::ensure!(!owned, "another notification daemon owns {bus_name}");
+        Some((connection, bus_name))
     } else {
         None
     };
@@ -298,7 +311,9 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
             canopa_notify::PortalNotificationLinkOpener::connect_to_session().await,
         );
     }
+    startup_trace::phase("services-connected");
     paths.import_legacy_history().await?;
+    startup_trace::phase("legacy-history-checked");
     startup.options = startup
         .options
         .with_configuration_source(configuration_request(args.config, args.canopa_config));
@@ -317,11 +332,10 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
         paths.socket.display()
     );
 
-    let notifications = if let Some(connection) = &bus_connection {
+    let notifications = if let Some((connection, bus_name)) = &bus {
         let notifications = attach_notification_server(connection.clone(), daemon.clone()).await?;
+        connection.request_name(bus_name.as_str()).await?;
         if args.service {
-            // Portal activation must see an installed interface/properties when
-            // this secondary service name appears, after history and UI startup.
             connection
                 .request_name(notification_server::PORTAL_BUS_NAME)
                 .await?;
@@ -340,6 +354,7 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
         }
     };
     tokio::pin!(shutdown);
+    startup_trace::phase("ready");
 
     loop {
         tokio::select! {
@@ -370,7 +385,7 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
     })
     .await
     .map_err(|_| anyhow::anyhow!("notification daemon shutdown timed out"))??;
-    if let Some(connection) = bus_connection {
+    if let Some((connection, _)) = bus {
         tokio::time::timeout(std::time::Duration::from_secs(1), connection.close())
             .await
             .map_err(|_| anyhow::anyhow!("notification bus close timed out"))??;

@@ -242,3 +242,109 @@ async fn restart_changes_service_owner_without_registering_retained_history_as_l
             .all(|item| item.summary != "Transient before restart")
     );
 }
+
+/// A private bus that starts Notify for `org.freedesktop.Notifications`, as the
+/// packaged activation file does, but headless.
+struct ActivatingBus {
+    connection: zbus::Connection,
+    _process: DaemonProcess,
+    _temp: tempfile::TempDir,
+}
+
+impl ActivatingBus {
+    async fn start() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let binary = assert_cmd::cargo::cargo_bin("canopa-notify");
+        std::fs::write(
+            root.join("org.freedesktop.Notifications.service"),
+            format!(
+                "[D-BUS Service]\nName=org.freedesktop.Notifications\n\
+                 Exec=/usr/bin/timeout 60 /usr/bin/env XDG_CONFIG_HOME={root} {binary} daemon --headless \
+                 --dev-bus-name org.freedesktop.Notifications \
+                 --socket {root}/control.sock --database {root}/history.db\n",
+                root = root.display(),
+                binary = binary.display(),
+            ),
+        )
+        .unwrap();
+        let config = root.join("bus.conf");
+        std::fs::write(
+            &config,
+            format!(
+                "<busconfig><type>session</type><listen>unix:path={root}/bus</listen>\
+                 <servicedir>{root}</servicedir><policy context=\"default\">\
+                 <allow send_destination=\"*\" eavesdrop=\"true\"/><allow eavesdrop=\"true\"/>\
+                 <allow own=\"*\"/>\
+                 </policy></busconfig>",
+                root = root.display(),
+            ),
+        )
+        .unwrap();
+        let process = DaemonProcess(
+            std::process::Command::new("dbus-daemon")
+                .arg("--nofork")
+                .arg(format!("--config-file={}", config.display()))
+                .spawn()
+                .unwrap(),
+        );
+        let address = format!("unix:path={}/bus", root.display());
+        let connection = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let builder = zbus::connection::Builder::address(address.as_str()).unwrap();
+                match builder.build().await {
+                    Ok(connection) => break connection,
+                    Err(_) => tokio::time::sleep(Duration::from_millis(20)).await,
+                }
+            }
+        })
+        .await
+        .expect("private bus did not start");
+        Self {
+            connection,
+            _process: process,
+            _temp: temp,
+        }
+    }
+
+    async fn daemon(&self) -> rustix::process::Pid {
+        let pid = zbus::fdo::DBusProxy::new(&self.connection)
+            .await
+            .unwrap()
+            .get_connection_unix_process_id("org.freedesktop.Notifications".try_into().unwrap())
+            .await
+            .unwrap();
+        rustix::process::Pid::from_raw(pid.try_into().unwrap()).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_notification_starts_notify_and_is_delivered_once_it_is_ready() {
+    let bus = ActivatingBus::start().await;
+    let proxy = zbus::Proxy::new(
+        &bus.connection,
+        "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    )
+    .await
+    .unwrap();
+    // Each round kills the daemon, so its successor starts for the next request.
+    for summary in ["Before Notify runs", "After a crash", "After another"] {
+        let id = tokio::time::timeout(Duration::from_secs(10), notify(&proxy, 0, summary, false))
+            .await
+            .expect("the activating notification got no answer");
+        assert_eq!(id, 1);
+        let pid = bus.daemon().await;
+        let mut changes = zbus::fdo::DBusProxy::new(&bus.connection)
+            .await
+            .unwrap()
+            .receive_name_owner_changed_with_args(&[(0, "org.freedesktop.Notifications")])
+            .await
+            .unwrap();
+        rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), changes.next())
+            .await
+            .expect("the killed daemon kept its name");
+    }
+}

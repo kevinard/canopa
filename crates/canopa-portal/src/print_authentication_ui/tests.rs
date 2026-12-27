@@ -98,3 +98,52 @@ fn credential_form_uses_worker_capacity_in_bytes_without_truncating_input() {
     assert_eq!(values.values[0].bytes(), user.as_bytes());
     assert_eq!(values.values[1].bytes(), password.as_bytes());
 }
+
+#[test]
+fn only_ctrl_enter_authenticates_from_the_keyboard() {
+    let press = |modifiers| {
+        Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Enter),
+            modified_key: keyboard::Key::Named(keyboard::key::Named::Enter),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        }))
+    };
+    let mut f = form();
+    let _ = f.update(press(keyboard::Modifiers::empty()));
+    assert!(!f.completed);
+    let _ = f.update(press(keyboard::Modifiers::CTRL));
+    assert!(f.completed && f.output.lock().unwrap().is_some());
+}
+
+#[cfg(feature = "accessibility-testing")]
+#[tokio::test]
+async fn native_fields_are_named_and_authenticate_sends_the_input_message() {
+    if !canopa_ui::accessibility::testing::isolated(
+        "print_authentication_ui::tests::native_fields_are_named_and_authenticate_sends_the_input_message",
+    ) {
+        return;
+    }
+    let mut f = form();
+    let _ = f.update(Message::Value(
+        1,
+        Arc::new(Secret::from_string("synthetic-private".into())),
+    ));
+    let mut native =
+        a11y::native::Native::open(WINDOW_KEY, &window_title(), Size::new(580., 480.)).await;
+    native.publish(f.view(window::Id::unique())).await;
+    native
+        .find(&fl!("portal-print-auth-username"), "entry")
+        .await;
+    native
+        .find(&fl!("portal-print-auth-password"), "password text")
+        .await;
+    let message = native
+        .click(&fl!("portal-print-auth-authenticate"), "push button")
+        .await;
+    assert!(matches!(message, Message::Authenticate));
+    native.close().await;
+}

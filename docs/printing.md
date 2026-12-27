@@ -116,7 +116,7 @@ match the selected printer. A setting the printer no longer offers shows a notic
 and uses the printer default. A remembered file destination always needs a fresh
 choice.
 
-Print sends nothing until you choose Print. Cancel, Escape, closing the window or
+Print sends nothing until you choose Print or press Ctrl+Enter. Cancel, Escape, closing the window or
 the application exiting cancels the request. If printing is disabled by the
 [Lockdown policy](portals.md), the dialog refuses to print.
 
@@ -125,7 +125,8 @@ the application exiting cancels the request. If printing is disabled by the
 When a print server asks for credentials, Canopa opens a Printer authentication
 dialog showing the server address, the printer or realm when available, and
 whether the connection is local, on this computer or encrypted. Enter the
-username (and domain, if asked) and password, then choose Authenticate. If the
+username (and domain, if asked) and password, then choose Authenticate or press
+Ctrl+Enter. Escape or Cancel sends nothing. If the
 server rejects them, you can try again or cancel.
 
 Credentials are used only for that print request and are not saved by Canopa.
@@ -150,7 +151,8 @@ xdg-desktop-portal-canopa --printer-jobs
 
 This asks the running backend to open the Printer jobs window, so the backend must
 run with `--experimental-print`. Choose a printer, select a job marked "Sign-in
-needed", and choose Sign in…. The job continues with the document the printer
+needed", and choose Sign in…. From the keyboard, the arrow keys select a job,
+Ctrl+Enter signs in and Escape closes the window. The job continues with the document the printer
 service already holds. The review never sends the document again, creates a job
 or cancels one. It lists only jobs owned by the account you are signed in as.
 If there are no printers, **Open printer settings** takes you to the Printers
@@ -174,7 +176,9 @@ xdg-desktop-portal-canopa --recover-print
 ```
 
 This works without `--experimental-print`. Use `--print-recovery-store DIR` to
-review another location.
+review another location. The arrow keys select an entry, Ctrl+Enter presses the
+emphasized button (Save document copy…, or Check and clean up) and Escape goes
+back or closes the window.
 
 - **Files** lists interrupted saves. Save document copy… writes the retained
   document to a new destination you choose, and Save file moved aside… does the

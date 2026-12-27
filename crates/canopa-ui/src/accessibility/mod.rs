@@ -30,7 +30,7 @@ pub use bridge::{Bridge, Event, Message};
 pub use collect::{Collect, Snapshot};
 pub use harness::Harness;
 pub use node::{Actions, Node, Range, SetValue, Value};
-pub use widget::semantic;
+pub use widget::{map, semantic};
 
 #[cfg(test)]
 mod tests;

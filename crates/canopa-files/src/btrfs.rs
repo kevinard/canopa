@@ -42,7 +42,7 @@ const BTRFS_IOC_FS_INFO: Opcode = opcode::read::<FsInfo>(0x94, 31);
 /// The btrfs filesystem UUID, or `None` on another filesystem. Subvolumes of
 /// one filesystem have different device numbers but share this identifier,
 /// and extent addresses are only comparable within it.
-fn filesystem(file: impl AsFd) -> Option<[u8; 16]> {
+pub(crate) fn filesystem(file: impl AsFd) -> Option<[u8; 16]> {
     if !is_btrfs(&file) {
         return None;
     }

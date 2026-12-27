@@ -26,7 +26,8 @@ direction). Banners never take keyboard focus.
 - A banner shows the application icon, summary, body (with basic markup and
   images) and the application's action buttons. Clicking the header runs the
   default action. A single named action appears below the message.
-- Applications that support replies get an inline reply field.
+- Applications that support replies get an inline reply field, through the portal or
+  KDE's `inline-reply` extension. It is not offered while the screen is shared.
 - HTTP and HTTPS links in the body open in your browser through the OpenURI portal.
   Opening a link does not dismiss the notification.
 - Icons follow the desktop icon theme. `icons theme="…" scale=N` pins a theme and
@@ -96,6 +97,24 @@ Notify also suppresses banners automatically, without turning Do Not Disturb on:
 Both are on by default (`suppress fullscreen=#false screen-sharing=#false` turns
 them off). Do Not Disturb state, timers and the schedule survive restarts.
 
+## Bursts
+
+When one application sends more than 5 notifications within 10 seconds, the next
+ones are saved to the Center without a banner or sound until it slows down. Other
+applications are not affected. Critical notifications, and the categories you let
+break through Do Not Disturb, always show. An update to a notification does not
+count as a new one, and still changes its banner while that is on screen.
+
+Change the limits, or turn this off with `enabled=#false`:
+
+```kdl
+notifications {
+    cooldown limit=5 seconds=10
+}
+```
+
+Reloading the configuration or restarting Notify starts the count again.
+
 ## Per-application preferences
 
 | Preference | Values |
@@ -121,8 +140,12 @@ notifications {
 }
 ```
 
+An update to a notification, such as a progress or volume change, makes no sound
+unless the application asks for one.
+
 The Settings **Sound** page has a "Play notification sounds" switch that writes
-`enabled`. Silenced, blocked and Do Not Disturb notifications make no sound.
+`enabled`. Silenced, blocked, Do Not Disturb and
+[burst](#bursts) notifications make no sound.
 
 ## History
 
@@ -184,6 +207,8 @@ In the Arch package, `canopa-session.target` starts `canopa-notify.service`
 In a local installation, the same unit runs `~/.local/bin/canopa-notify`; see
 [installation](installation.md#release-archive).
 
+- In the Canopa session, a notification sent before Notify is ready or while it
+  restarts starts it and is shown afterwards.
 - Only one notification daemon can run per session. Notify refuses to start when
   `org.freedesktop.Notifications` is already owned; stop the other daemon first.
 - Service mode needs a Wayland session with the layer-shell protocol.

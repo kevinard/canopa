@@ -154,6 +154,14 @@ async fn watch_profiles(paths: Paths) -> Result<()> {
             eprintln!("canopa-settings: {error:#}");
         }
     });
+    // GTK applications follow Canopa's appearance for as long as the session
+    // runs; a failure only stops that.
+    let gtk = paths.clone();
+    tokio::spawn(async move {
+        if let Err(error) = crate::gtk_interface::follow(gtk).await {
+            eprintln!("canopa-settings: {error:#}");
+        }
+    });
     let client = Client::discover()?;
     let mut heads = watch_heads()?;
     let watcher = Watcher::new(vec![Target::File(paths.profiles())])?;

@@ -229,3 +229,72 @@ fn stale_printer_completion_and_back_cannot_hide_pending_record_mutation() {
     let _ = app.update(Message::PrinterDismissed(4, Ok(())));
     assert!(app.closed && app.notice.is_none());
 }
+
+fn pressed(key: keyboard::key::Named, modifiers: keyboard::Modifiers) -> Message {
+    Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(key),
+        modified_key: keyboard::Key::Named(key),
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers,
+        text: None,
+        repeat: false,
+    }))
+}
+
+#[test]
+fn arrows_choose_retained_work_and_ctrl_enter_saves_it() {
+    use keyboard::key::Named;
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut app = app(&runtime);
+    let mut second = item(RecoveryStatus::Interrupted);
+    second.id = "b".repeat(32);
+    app.items.push(second);
+    let plain = keyboard::Modifiers::default();
+    let _ = app.update(pressed(Named::ArrowDown, plain));
+    let _ = app.update(pressed(Named::ArrowDown, plain));
+    assert_eq!(app.selected, Some("b".repeat(32)));
+    let _ = app.update(pressed(Named::Enter, plain));
+    assert!(matches!(app.screen, Screen::List));
+    // A removal question is never answered by the confirm key.
+    let _ = app.update(Message::AskDismiss);
+    let _ = app.update(pressed(Named::Enter, keyboard::Modifiers::CTRL));
+    assert!(matches!(app.screen, Screen::Dismiss));
+    let _ = app.update(Message::Keep);
+    let _ = app.update(pressed(Named::Enter, keyboard::Modifiers::CTRL));
+    assert!(matches!(app.screen, Screen::Preparing));
+}
+
+#[cfg(feature = "accessibility-testing")]
+#[test]
+fn native_tabs_and_records_send_the_input_messages() {
+    if !canopa_ui::accessibility::testing::isolated(
+        "print_recovery_ui::tests::native_tabs_and_records_send_the_input_messages",
+    ) {
+        return;
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let mut app = app(&runtime);
+        app.printers = vec![printer(PrinterRecoveryStatus::Unconfirmed)];
+        app.selected_printer = Some(app.printers[0].id.clone());
+        let mut native =
+            a11y::native::Native::open(WINDOW_KEY, &window_title(), Size::new(680., 700.)).await;
+        native.publish(app.view(window::Id::unique())).await;
+        let message = native
+            .click(&fl!("portal-recovery-save-document"), "push button")
+            .await;
+        assert!(matches!(message, Message::Save(RecoveryBody::Document)));
+        let message = native
+            .click(&fl!("portal-recovery-printers-tab", count = 1), "page tab")
+            .await;
+        assert!(matches!(message, Message::Tab(Tab::Printers)));
+        let _ = app.update(message);
+        native.publish(app.view(window::Id::unique())).await;
+        let message = native.click("Quarterly report", "list item").await;
+        assert!(matches!(message, Message::SelectPrinter(id) if id == app.printers[0].id));
+        native.close().await;
+    });
+}

@@ -17,6 +17,7 @@ from gi.repository import Gio, GLib
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'org.freedesktop.impl.portal.desktop.canopa'
 OBJECT = '/org/freedesktop/portal/desktop'
+GTK = 'org.gnome.desktop.interface'
 INTERFACE = 'org.freedesktop.portal.Settings'
 
 
@@ -84,8 +85,8 @@ def main():
 
             with (root / 'frontend.log').open('w') as log:
                 processes.append(subprocess.Popen([str(frontend), '--verbose'], env=env, stdout=log, stderr=subprocess.STDOUT))
-            def read(key):
-                return call('org.freedesktop.portal.Desktop', OBJECT, INTERFACE, 'ReadOne', GLib.Variant('(ss)', ('org.freedesktop.appearance', key)))[0]
+            def read(key, namespace='org.freedesktop.appearance'):
+                return call('org.freedesktop.portal.Desktop', OBJECT, INTERFACE, 'ReadOne', GLib.Variant('(ss)', (namespace, key)))[0]
             wait(lambda: read('color-scheme') == 1, 'public Settings ReadOne')
             assert f"Using portal configuration file '{root / 'portals/portals.conf'}'" in (root / 'frontend.log').read_text()
             backend_pid = call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', GLib.Variant('(s)', (NAME,)))[0]
@@ -111,9 +112,13 @@ def main():
             pending.write_text('schema-version 1\nappearance { color-scheme "light"; accent "#abcdef"; }\n')
             pending.replace(config)
             os.kill(backend_pid, signal.SIGHUP)
-            wait(lambda: len(changes) == 2, 'public SettingChanged signals')
-            assert {row[1] for row in changes} == {'color-scheme', 'accent-color'}
+            # GTK applications read the same choice from GNOME's namespace.
+            expected = {('org.freedesktop.appearance', 'color-scheme'), ('org.freedesktop.appearance', 'accent-color'),
+                        (GTK, 'color-scheme'), (GTK, 'gtk-theme')}
+            wait(lambda: len(changes) == len(expected), 'public SettingChanged signals')
+            assert {row[:2] for row in changes} == expected, changes
             assert read('color-scheme') == 2
+            assert read('color-scheme', GTK) == 'default'  # GNOME's name for light
             assert tuple(read('accent-color')) == (171 / 255, 205 / 255, 239 / 255)
             connection.signal_unsubscribe(subscription)
             print(json.dumps({'passed': True, 'generated_backend_selection': True, 'dbus_activation': True, 'frontend_read_one': True, 'frontend_read_all': True, 'frontend_reload_signals': True, 'desktop_sharing_registered': True, 'unavailable_input_devices_denied': True}))

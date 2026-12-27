@@ -829,6 +829,10 @@ async fn run(args: Args) -> anyhow::Result<()> {
         None if args.defaults => Request::Defaults,
         None => Request::Discover,
     };
+    let gtk_sources = match request {
+        Request::Defaults => Default::default(),
+        _ => canopa_config::gtk::Sources::discover(),
+    };
     // Install signal handlers before acquiring the name: readiness includes reload handling.
     let mut reload = signal(SignalKind::hangup())?;
     let mut terminate = signal(SignalKind::terminate())?;
@@ -939,7 +943,10 @@ async fn run(args: Args) -> anyhow::Result<()> {
     };
     let access = Access::with_requests(process.clone(), requests);
     let builder = zbus::connection::Builder::session()?
-        .serve_at(OBJECT_PATH, Settings::new(initial.appearance))?
+        .serve_at(
+            OBJECT_PATH,
+            Settings::with_gtk(initial.appearance, gtk_sources),
+        )?
         .serve_at(OBJECT_PATH, chooser)?
         .serve_at(OBJECT_PATH, applications)?
         .serve_at(OBJECT_PATH, access)?

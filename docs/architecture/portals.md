@@ -140,10 +140,10 @@ opened with.
   Request information that can exceed the viewport scrolls independently of the
   decision controls. The FileChooser and its embedded variants use Files'
   breadcrumb and file-row widgets, browser chrome and glyphs.
-- **Accessibility.** FileChooser, AppChooser, Access, Background,
-  DynamicLauncher and Wallpaper dialogs publish an AT-SPI tree through the
-  `canopa-ui` bridge. Nothing is collected while no assistive technology
-  listens.
+- **Accessibility.** Every dialog publishes an AT-SPI tree through the
+  `canopa-ui` bridge, including the file picker embedded in Account, Print and
+  Print Recovery (`accessibility::map` converts its messages). Nothing is
+  collected while no assistive technology listens.
 - **Safety defaults.** No dialog accepts on open or on an unhandled initial
   Enter. Escape, window close, `Request.Close` and caller loss always take the
   non-accepting path.
@@ -164,7 +164,9 @@ opened with.
 backend version 1: `Read`, `ReadAll` (empty filter, exact name, `*` and
 trailing `.*` patterns) and `SettingChanged`. It publishes `color-scheme`,
 `accent-color`, `contrast` and `reduced-motion` in `org.freedesktop.appearance`,
-computed from the effective appearance. Unknown keys return
+computed from the effective appearance, and GTK's interface settings in
+`org.gnome.desktop.interface`, derived by `canopa_config::gtk`
+([ADR 0170](../adr/0170-follow-canopa-appearance-in-gtk-applications.md)). Unknown keys return
 `org.freedesktop.portal.Error.NotFound`. The frontend adds public version 2 and
 `ReadOne`.
 
@@ -187,7 +189,9 @@ on cancellation. The frontend still owns document access.
 
 Account, Print and Print Recovery embed [`chooser_ui.rs`](../../crates/canopa-portal/src/chooser_ui.rs)
 in their own dialog. Both picker hosts share target preparation, filename/MIME
-filtering and the retained-parent check for New folder. Accepting Save returns
+filtering and the retained-parent check for New folder. Both decide the file type
+filter once per listing (`Browser::set_entry_filter`) and build only the rows near
+the viewport, so folders with 100,000 entries stay usable. Accepting Save returns
 a destination for the caller to write. New folder anchors `mkdirat` to the
 reviewed parent, and existing files require explicit replacement confirmation.
 
@@ -542,8 +546,6 @@ into a base file the user chooses and treats `none` as a veto, not a fallback.
 - Print is opt-in: start the backend with `--experimental-print`.
 - Only `wayland:` parent handles are supported; X11 parents give an independent window.
 - Niri lacks `xdg-dialog-v1`, so the modal hint has no effect there.
-- Account and Screenshot dialogs have no AT-SPI tree.
-- The Screenshot final review has no keyboard confirmation.
 - Background observation relies on Niri's numeric connection PIDs, not a compositor-issued process handle.
 - Background resolves only Flatpak identities; other sandbox formats make observation fail.
 - DynamicLauncher icons are read-only and `RequestInstallToken` is always denied.

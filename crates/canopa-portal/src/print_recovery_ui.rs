@@ -3,6 +3,7 @@
 mod tests;
 mod view;
 use crate::{
+    accessibility_ui as a11y,
     chooser_ui::{self, Outcome, Picker, PickerOptions, PickerStart},
     file_chooser::Mode,
     print::{
@@ -40,7 +41,7 @@ pub fn run(
     let font = canopa_ui::font(&appearance);
     let result = iced::daemon(
         move || {
-            let (_, open) = window::open(window::Settings {
+            let (window, open) = window::open(window::Settings {
                 size: Size::new(680., 300.),
                 min_size: Some(Size::new(550., 290.)),
                 exit_on_close_request: false,
@@ -56,13 +57,18 @@ pub fn run(
                 handle.clone(),
                 cancelled.clone(),
             );
+            app.window = Some(window);
+            app.accessibility = Some(a11y::Accessibility::new(
+                "canopa-print-recovery",
+                WINDOW_KEY,
+            ));
             let list = app.refresh();
             (app, Task::batch([open.map(|_| Message::Opened), list]))
         },
         Recovery::update,
         Recovery::view,
     )
-    .title(|_: &Recovery, _| fl!("portal-window-title", title = fl!("portal-recovery-title")))
+    .title(|_: &Recovery, _| window_title())
     .theme(|app: &Recovery, _| app.theme.clone())
     .subscription(Recovery::subscription)
     .default_font(font)
@@ -71,6 +77,13 @@ pub fn run(
     runtime.block_on(reaper.shutdown());
     runtime.shutdown_timeout(Duration::from_secs(1));
     result.map_err(|error| anyhow::anyhow!(error.to_string()))
+}
+
+/// The AT-SPI window of the recovery review.
+const WINDOW_KEY: &str = "print-recovery";
+
+fn window_title() -> String {
+    fl!("portal-window-title", title = fl!("portal-recovery-title"))
 }
 
 enum Screen {
@@ -123,6 +136,8 @@ struct Recovery {
     recovered: Option<Recovered>,
     error: Option<String>,
     notice: Option<String>,
+    window: Option<window::Id>,
+    accessibility: Option<a11y::Accessibility<Message>>,
 }
 
 #[derive(Clone, Debug)]
@@ -153,6 +168,13 @@ enum Message {
     Back,
     Close,
     Event(Event),
+    Accessibility(canopa_ui::accessibility::Event<Message>),
+}
+
+impl canopa_ui::accessibility::Message for Message {
+    fn accessibility(event: canopa_ui::accessibility::Event<Self>) -> Self {
+        Self::Accessibility(event)
+    }
 }
 
 impl Recovery {
@@ -184,6 +206,8 @@ impl Recovery {
             recovered: None,
             error: None,
             notice: None,
+            window: None,
+            accessibility: None,
         }
     }
     fn item(&self) -> Option<&RecoveryItem> {
@@ -263,11 +287,46 @@ impl Recovery {
         self.screen = Screen::List;
         Task::none()
     }
+    /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Accessibility(event) = message {
+            if let (canopa_ui::accessibility::Event::Focus(_), Screen::Picker(picker)) =
+                (&event, &mut self.screen)
+            {
+                picker.leave_list();
+            }
+            return a11y::update(&mut self.accessibility, event);
+        }
+        let task = self.apply(message);
+        a11y::refresh(&mut self.accessibility, task)
+    }
+    /// The row above or below the selected one.
+    fn neighbour(&self, key: &keyboard::Key) -> Option<Message> {
+        let row = |ids: &mut dyn Iterator<Item = &String>, selected: &Option<String>| {
+            let ids: Vec<_> = ids.collect();
+            let current = ids.iter().position(|id| Some(*id) == selected.as_ref());
+            crate::dialog_ui::arrow(key, current, ids.len()).map(|index| ids[index].clone())
+        };
+        match self.tab {
+            Tab::Files => row(&mut self.items.iter().map(|item| &item.id), &self.selected)
+                .map(Message::Select),
+            Tab::Printers => row(
+                &mut self.printers.iter().map(|item| &item.id),
+                &self.selected_printer,
+            )
+            .map(Message::SelectPrinter),
+        }
+    }
+    fn apply(&mut self, message: Message) -> Task<Message> {
         if self.closed {
             return Task::none();
         }
         match message {
+            Message::Opened => {
+                if let (Some(state), Some(window)) = (&mut self.accessibility, self.window) {
+                    state.opened(&window_title(), window);
+                }
+            }
             Message::Refresh if self.editable() => return self.refresh(),
             Message::Tab(tab) if self.editable() => {
                 self.tab = tab;
@@ -278,7 +337,7 @@ impl Recovery {
                 if generation == self.generation && self.busy =>
             {
                 let files_failed = listing.files.is_err();
-                let _ = self.update(Message::Listed(generation, listing.files));
+                let _ = self.apply(Message::Listed(generation, listing.files));
                 self.file_load_error = if files_failed {
                     self.error.take()
                 } else {
@@ -549,7 +608,7 @@ impl Recovery {
                     &message,
                     chooser_ui::Message::Event(Event::Window(window::Event::CloseRequested))
                 ) {
-                    return self.update(Message::Close);
+                    return self.apply(Message::Close);
                 }
                 let task = picker.update(message);
                 match picker.take_outcome() {
@@ -689,17 +748,29 @@ impl Recovery {
             Message::Close | Message::Event(Event::Window(window::Event::CloseRequested)) => {
                 self.closed = true;
                 self.running = None;
+                if let Some(state) = &mut self.accessibility {
+                    state.close();
+                }
                 return iced::exit();
             }
             Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
                 key, modifiers, ..
             })) => {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-                    return self.update(if matches!(self.screen, Screen::List) {
+                    return self.apply(if matches!(self.screen, Screen::List) {
                         Message::Close
                     } else {
                         Message::Back
                     });
+                }
+                if crate::dialog_ui::confirms(&key, modifiers) {
+                    return self.apply(match self.tab {
+                        Tab::Files => Message::Save(RecoveryBody::Document),
+                        Tab::Printers => Message::CheckPrinters,
+                    });
+                }
+                if let Some(message) = self.neighbour(&key) {
+                    return self.apply(message);
                 }
                 if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
                     return if modifiers.shift() {
@@ -714,6 +785,13 @@ impl Recovery {
         Task::none()
     }
     fn subscription(&self) -> Subscription<Message> {
+        let input = self.input();
+        match &self.accessibility {
+            Some(state) => Subscription::batch([input, state.bridge.subscription()]),
+            None => input,
+        }
+    }
+    fn input(&self) -> Subscription<Message> {
         if let Screen::Picker(picker) = &self.screen {
             return picker
                 .subscription()
@@ -732,7 +810,14 @@ impl Recovery {
         })
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
-        view::view(self)
+        a11y::dialog_window(
+            WINDOW_KEY,
+            window_title(),
+            a11y::Node::dialog(fl!("portal-recovery-title"))
+                .key("print-recovery-dialog")
+                .busy(self.busy),
+            view::view(self),
+        )
     }
 }
 

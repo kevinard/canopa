@@ -79,6 +79,10 @@ impl RuntimeResources {
         Ok(evicted.map(|(id, _)| id))
     }
 
+    pub(crate) fn is_live(&self, id: InternalNotificationId) -> bool {
+        self.live.contains_key(&id)
+    }
+
     fn oldest_non_critical(&self) -> Option<(InternalNotificationId, &Entry)> {
         self.live
             .iter()

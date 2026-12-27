@@ -68,8 +68,29 @@ python3 scripts/stress-configuration.py --test-binary /path/to/integration-HASH 
 ```
 
 Each run uses a private session bus and records its test log and Linux CPU, memory
-and I/O pressure. SIGTERM and Ctrl-C stop its own workers and keep partial results.
-Run it after other builds finish; a concurrent build is a separate stress scenario.
+and I/O pressure, and the free disk and temporary space. SIGTERM and Ctrl-C stop
+its own workers and keep partial results.
+
+`--suite legacy_import` selects another test module and can be repeated.
+`--load-command COMMAND` repeats a shell command during the runs, to test under a
+real build. Do not rebuild Notify itself there: the suite runs its executable.
+
+The script sets `CANOPA_NOTIFY_STARTUP_TRACE`, which makes debug builds of
+`canopa-notify` append each startup phase to `run-N.phases` as they reach it, so
+a process killed at a deadline still shows where it was. `results.json` lists the
+seconds every process took to reach each phase from the previous one, and the last
+phase it reached:
+
+| Phase | Reached when |
+| --- | --- |
+| `main` | The executable is loaded |
+| `socket-bound` | The control socket is bound, ownership is held |
+| `services-connected` | The bus name and, in service mode, the renderer are ready |
+| `legacy-history-checked` | A legacy history is imported or not needed |
+| `configuration-loaded` | The configuration is read and applied |
+| `history-opened` | The database is open and migrated |
+| `ready` | The daemon answers its control socket |
+| `control-finished` | A `ctl` command has its reply |
 
 ## Lint policy
 
@@ -150,8 +171,10 @@ exist and no `--database` is given, startup imports a socket-adjacent
 ## Notification portal check
 
 `scripts/test-notification-portal.py` runs the Notify backend with the public
-`xdg-desktop-portal` frontend on a private desktop and exercises default and named
-actions, typed targets, withdrawal and application exit:
+`xdg-desktop-portal` frontend on a private desktop. It exercises default and named
+actions, typed targets, withdrawal, application exit, every version 2 display hint,
+category and button purpose, and a reply typed into the banner. It also checks that
+the reply text is in no history file, log or feed:
 
 ```sh
 python3 scripts/test-notification-portal.py --binary target/debug/canopa-notify \
@@ -160,7 +183,16 @@ python3 scripts/test-notification-portal.py --binary target/debug/canopa-notify 
 ```
 
 `--shell-binary` adds native Notification Center input; `--scheme light` and
-`--scale 1.25` cover the second appearance.
+`--scale 1.25` cover the second appearance. `--frontend` selects another
+`xdg-desktop-portal`, such as the one Canopa installs in `/usr/lib/canopa/`.
+`wtype` types the reply. `result.json` records the versions of both sides.
+
+The checks passed with these versions:
+
+| Frontend | Backend |
+| --- | --- |
+| `xdg-desktop-portal` 1.22.2 (Arch Linux) | `canopa-notify` 0.1.0 |
+| `xdg-desktop-portal` 1.22.1 (Canopa fork) | `canopa-notify` 0.1.0 |
 
 ## Desktop acceptance
 

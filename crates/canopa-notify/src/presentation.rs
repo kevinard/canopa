@@ -417,7 +417,8 @@ pub struct BannerView {
     pub actions: Vec<BannerAction>,
     pub placement: BannerPlacement,
     pub focus_behavior: BannerFocusBehavior,
-    /// A reply composer for this revision (portal `im.reply-with-text`).
+    /// A reply composer for this revision (portal `im.reply-with-text`
+    /// or freedesktop `inline-reply`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<BannerReply>,
 }
@@ -598,8 +599,11 @@ impl BannerView {
         self.body_segments.clear();
         self.image = None;
         self.progress = None;
-        // Typing a reply would reveal the conversation while sharing.
-        self.reply = None;
+        // Typing a reply would reveal the conversation while sharing, and its
+        // action is useless without the text.
+        if let Some(reply) = self.reply.take() {
+            self.actions.retain(|action| action.key != reply.action_key);
+        }
         self
     }
 

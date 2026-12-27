@@ -261,7 +261,7 @@ matrix. Common conventions:
 | `test-file-chooser-gtk.py`, `test-file-chooser-qt.py` | Ordinary GTK4 `GtkFileDialog` and `QFileDialog` routing to Iced (`file-chooser-gtk.c`, `file-chooser-qt.cpp`) | `--binary`, `--frontend` |
 | `test-file-chooser-flatpak.py` | Flatpak caller, Iced chooser, Documents grants (`--modes open save cancel`, `--new-folder`, `--check-folder-history`) | `--binary`, `--niri`, `--frontend`, `--flatpak-store`, `--client-build` |
 | `test-background-portal.py`, `test-background-frontend.py` | Background questions and review with Notify; the frontend variant uses bubblewrap instances | `--binary`, `--notify` |
-| `test-notification-portal.py` | Notification backend and frontend (`--shell-binary` adds Center input) | `--binary` (Notify) |
+| `test-notification-portal.py` | Notification backend and frontend, version 2 hints and a typed reply (`--shell-binary` adds Center input) | `--binary` (Notify), optional `--frontend` |
 | `test-wallpaper-portal.py` | Wallpaper review applied through the Shell owner | `--binary`, `--shell-binary` |
 | `test-wallpaper-owner.py` | Shell's wallpaper owner on one Niri output (`--bar-layer`) | `--binary` (Shell) |
 | `test-window-screenshot-portal.py` | Window screenshots through Niri and PipeWire | `--binary`, `--niri`, `--frontend` |

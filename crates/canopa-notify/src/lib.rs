@@ -8,6 +8,7 @@ mod center;
 mod clock;
 mod configuration;
 pub mod control;
+mod cooldown;
 mod delivery_policy;
 mod domain;
 mod input_limits;
@@ -27,6 +28,8 @@ mod runtime_timeouts;
 mod sender_events;
 mod sound;
 mod sqlite_persisted_state;
+#[doc(hidden)]
+pub mod startup_trace;
 
 #[cfg(feature = "gui")]
 pub use activation::WaylandActivationTokenProvider;
@@ -67,7 +70,7 @@ pub use link_opening::{
 };
 pub use notification_id::InternalNotificationId;
 pub use notification_link::NotificationLink;
-pub use notification_server_intake::NotificationServerRequest;
+pub use notification_server_intake::{INLINE_REPLY_ACTION, NotificationServerRequest};
 pub use preferences::{
     AppPreferences, BreakThrough, ClockTime, DoNotDisturbPreferences, DoNotDisturbReason,
     DoNotDisturbRequest, DoNotDisturbSchedule, DoNotDisturbStatus, LockScreenVisibility,
@@ -228,12 +231,14 @@ impl Daemon {
                     })?;
             }
         }
+        startup_trace::phase("configuration-loaded");
         let storage = SqlitePersistedState::open(
             options.database_path,
             options.retention_days,
             options.history_limit,
         )
         .await?;
+        startup_trace::phase("history-opened");
         let runtime = NotificationRuntime::new(
             storage,
             options.headless,
@@ -611,6 +616,11 @@ impl Daemon {
 
     pub fn supports_sound(&self) -> bool {
         self.runtime.supports_sound()
+    }
+
+    /// Whether banners can offer a reply field.
+    pub fn supports_replies(&self) -> bool {
+        self.runtime.supports_replies()
     }
 
     pub fn presentation_error(&self) -> Option<String> {

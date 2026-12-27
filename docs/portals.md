@@ -262,6 +262,22 @@ taken from the `appearance` block of `config.kdl` (see
 | `contrast` | 1 with `high-contrast #true`, otherwise 0 |
 | `reduced-motion` | 1 with `reduced-motion #true`, otherwise 0 |
 
+It also publishes GTK's own keys in `org.gnome.desktop.interface`, so that GTK 3
+applications in a sandbox follow Canopa too:
+
+| Key | Value |
+| --- | --- |
+| `color-scheme` | `prefer-dark` or `default` |
+| `gtk-theme` | `gtk-theme-name` from GTK's `settings.ini`, otherwise `Adwaita-dark` or `Adwaita` |
+| `icon-theme` | The icon theme Canopa uses ([Icons](theme-customization.md#icons)) |
+| `font-name` | The first `typography` family and the body size, in points |
+| `cursor-theme` | `gtk-cursor-theme-name` from `settings.ini` |
+| `cursor-size` | The cursor size chosen in Settings, otherwise `gtk-cursor-theme-size` |
+
+A key without a source is not published. For applications outside a sandbox, the
+Canopa session writes the same values to GSettings; see
+[GTK applications](theme-customization.md#gtk-applications).
+
 A change emits `SettingChanged` for each value that actually changed.
 Applications decide how to use these preferences. Read what applications see:
 
@@ -607,8 +623,6 @@ After changing routing, restart the frontend with
 - Print is opt-in: start the backend with `--experimental-print`; Print otherwise goes to GTK.
 - Parent windows are supported only for Wayland (`wayland:` handles); X11 parents open an independent dialog.
 - Niri has no `xdg-dialog-v1`, so the modal hint has no effect.
-- The print dialogs publish no AT-SPI accessibility tree.
-- Choosing a picture inside the Account dialog is not exposed to assistive technologies.
 - The file chooser has no previews, remote locations or content-based type detection.
 - Dynamic launcher icons cannot be edited, and Canopa has no trusted-installer policy.
 - Background observation relies on numeric process IDs reported by Niri.

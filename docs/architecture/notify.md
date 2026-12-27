@@ -30,9 +30,10 @@ One binary, `canopa-notify`, has four subcommands (clap, `src/main.rs`;
 
 The daemon is started by `packaging/systemd/canopa-notify.service`
 (`daemon --service --socket %t/canopa-notify/control.sock`, part of
-`canopa-session.target`). There is no D-Bus activation file for
-`org.freedesktop.Notifications`: the systemd unit is the only starter
-([Notify ADR 0008](../notify/adr/0008-systemd-user-service-before-dbus-activation.md)).
+`canopa-session.target`). `canopa-session` also offers
+`packaging/notifications/org.freedesktop.Notifications.service`, which names the same
+unit, to D-Bus through `$XDG_RUNTIME_DIR/dbus-1/services/` for the length of the
+session ([Notify ADR 0057](../notify/adr/0057-session-scoped-dbus-activation.md)).
 The portal backend name is D-Bus activatable through
 `packaging/portal/org.freedesktop.impl.portal.desktop.canopa.notify.service`,
 which names the same systemd unit.
@@ -55,14 +56,16 @@ Wayland, image preparation, AccessKit and Niri IPC; `audio` adds Rodio. A
    (default `$XDG_STATE_HOME/canopa-notify/history.db`).
 2. Take the socket and database ownership locks. Another owner is an error; a
    running daemon is never replaced.
-3. Connect to the session bus and request `org.freedesktop.Notifications`.
+3. Connect to the session bus and stop if `org.freedesktop.Notifications` has an
+   owner.
 4. Start the renderer and wait up to 10 s for its first processed redraw
    ([ADR 0043](../notify/adr/0043-renderer-readiness-and-degraded-service.md)).
 5. Import a legacy socket-adjacent `<socket>.db` if no destination exists, then
    open history (restart recovery marks retained active rows stale).
 6. Load configuration, then start the control socket, banner input forwarder and
-   compositor suppression tracker, attach the D-Bus server and finally request the
-   portal bus name.
+   compositor suppression tracker, attach the D-Bus server and, once it answers,
+   request `org.freedesktop.Notifications` and the portal bus name. D-Bus holds a
+   notification that activated Notify until then.
 
 SIGTERM stops new mutations, cancels timers and sound, retires banners, closes
 pending portal requests and drains committed sender events within bounded
@@ -77,6 +80,7 @@ deadlines.
 | `notification_server.rs`, `notification_server/` | freedesktop wire interface and live sender-ID registry; `portal.rs` is the Notification portal adapter |
 | `notification_server_intake.rs`, `intake.rs`, `input_limits.rs`, `notification_link.rs` | Request decoding, bounded markup and body segments, safe link targets |
 | `delivery_policy.rs`, `preferences.rs` | Rules, DND, break-through, suppression, per-app preferences |
+| `cooldown.rs` | Burst cooldown: recent notifications per App Identity, in memory |
 | `sqlite_persisted_state.rs`, `migrations/` | SQLite store and forward migrations |
 | `startup.rs` | Paths, ownership locks, legacy import |
 | `control.rs`, `control_adapters.rs`, `control_adapters/` | Typed control commands, the Unix socket, CLI formatting, Center pages |
@@ -103,6 +107,12 @@ deadlines.
    critical or a break-through category; then user rules, configuration rules and
    the default. Outcomes are shown, silenced (saved quietly) or dropped
    ([ADR 0003](../notify/adr/0003-first-decisive-notification-policy-rules.md)).
+   A notification that would be shown is silenced with the reason `cooldown` when
+   its application already sent `limit` of them within the window. Quiet ones count
+   too, so a constant stream stays quiet; critical and break-through notifications
+   and replacements do not. A replacement during a burst is silenced only when its
+   banner is no longer on screen. At most 256 applications are remembered, and a
+   reload or restart forgets them. This is separate from the admission limits below.
 4. **Admission.** Live resources are capped at 1,024 threads, 16 MiB of text and
    64 MiB of raw images; a full count expires the oldest non-critical thread
    ([ADR 0032](../notify/adr/0032-live-notification-resource-admission.md),
@@ -293,8 +303,8 @@ See [portals.md](portals.md) for routing across all portals.
 ## Configuration
 
 The `notifications` namespace of `$XDG_CONFIG_HOME/canopa/config.kdl` has the root
-nodes `rule`, `app`, `do-not-disturb`, `sound`, `icons` and `banners`; anything
-else, and type annotations, are errors ([ADR 0010](../notify/adr/0010-kdl-configuration.md)).
+nodes `rule`, `app`, `do-not-disturb`, `sound`, `cooldown`, `icons` and `banners`;
+anything else, and type annotations, are errors ([ADR 0010](../notify/adr/0010-kdl-configuration.md)).
 The legacy `$XDG_CONFIG_HOME/canopa-notify/config.kdl` is read only when the shared
 file is absent. Files must be regular UTF-8 files of at most 1 MiB
 ([ADR 0040](../notify/adr/0040-safe-configuration-candidates.md)).

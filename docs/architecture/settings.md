@@ -76,6 +76,8 @@ is opened.
 A `FileModel` reads its document, provides a fallback when it cannot be read,
 validates, writes and asks the owner to reload, and names the section of a shared
 document it writes. A `FileDraft` keeps the draft and the snapshot it was read from.
+When the document can't be read, `FileDraft::problem` says why, the page shows it in
+place of the controls, and the draft can't be saved.
 Saving (`storage::Snapshot::save`) re-checks the snapshot, writes a private candidate
 in the same directory, runs the owner's validator on it and renames it into place.
 `Apply::Trial` (Displays) applies temporarily and saves only after **Keep**.

@@ -47,6 +47,10 @@ def measure(binary, count):
             path = root / name.lower()
             path.mkdir(mode=0o700)
             env[f'XDG_{name}_HOME' if name != 'RUNTIME' else 'XDG_RUNTIME_DIR'] = str(path)
+        # Measure delivery of shown notifications, not the burst cooldown.
+        configuration = root / 'config' / 'canopa' / 'config.kdl'
+        configuration.parent.mkdir()
+        configuration.write_text('schema-version 1\nnotifications { cooldown enabled=#false; }\n')
         path = root / 'runtime' / 'control.sock'
         log = (root / 'daemon.log').open('w+')
         daemon = subprocess.Popen([str(binary), 'daemon', '--headless', '--socket', str(path),

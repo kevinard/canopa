@@ -406,6 +406,8 @@ Views describe controls declaratively: `semantic(Node, element)` wraps a widget
 with a role, stable key, name, value, states, relations and the messages for
 click, increment, decrement, expand, collapse and set-value. The wrapper shares
 the wrapped widget's tree state, so it never resets focus, scrolling or drafts.
+A view embedded with another message type goes through `accessibility::map`; a
+plain `Element::map` hides its nodes.
 One `Collect` widget operation reads the nodes, the text drawn inside them, the
 focused widget and each node's bounds; an unnamed slider, pick list, field or
 switch is named by the text drawn just before it. `Bridge` publishes one AT-SPI
@@ -540,8 +542,8 @@ path-keyed pixel cache, so a later load sees file changes, and they never decode
 during rendering.
 
 **GTK's settings name the icon theme.** Canopa's configuration does not own an
-icon theme. Reading GTK's `settings.ini` means Canopa and GTK applications in the
-session always agree. dconf and KDE settings are not read.
+icon theme. Canopa reads GTK's `settings.ini` and passes the choice on to GTK applications
+([ADR 0170](../adr/0170-follow-canopa-appearance-in-gtk-applications.md)), so they agree. dconf and KDE settings are not read.
 
 **Own MIME and thumbnail code, no GIO.** The shared-mime-info and thumbnail
 formats are small; reading them with Canopa's bounded reads keeps every input

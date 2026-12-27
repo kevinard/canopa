@@ -14,21 +14,18 @@
 //! has to be reloaded. Changes made outside Settings are therefore never
 //! adopted silently.
 use crate::{registry::Document, session::Paths, storage::Snapshot};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::path::PathBuf;
 
 /// How a file-backed page reads, falls back and writes its draft.
 pub trait FileModel: Clone + Send + Sized + 'static {
     /// The document this page saves.
     const DOCUMENT: Document;
-    /// The save error when the document can't be edited (missing, not an
-    /// owned regular file, or unreadable).
-    const READ_ONLY: &'static str = "configuration is read-only";
 
     fn path(paths: &Paths) -> PathBuf;
     /// Read the draft from a saved version.
     fn read(source: &Snapshot) -> Result<Self>;
-    /// The values shown when the document is missing or can't be read.
+    /// The placeholder values while the document can't be read.
     fn fallback() -> Self;
     /// Validate and publish the draft over `source`, then ask the document's
     /// owner to reload. Runs on a worker thread.
@@ -45,34 +42,46 @@ pub trait FileModel: Clone + Send + Sized + 'static {
 pub struct FileDraft<M> {
     pub value: M,
     source: Option<Snapshot>,
+    /// Why the document can't be edited; `value` is then only a placeholder.
+    problem: Option<String>,
     /// The values as last read or saved, to tell whether the draft differs.
     saved: M,
 }
 
 impl<M: FileModel> FileDraft<M> {
-    /// Read the saved document. A read error is returned for the page to
-    /// report; the draft then shows [`FileModel::fallback`].
-    pub fn load(paths: &Paths) -> (Self, Option<String>) {
-        let source = Snapshot::load(M::path(paths)).ok();
-        let (value, problem) = match source.as_ref().map(M::read).transpose() {
-            Ok(value) => (value.unwrap_or_else(M::fallback), None),
-            Err(error) => (M::fallback(), Some(error.to_string())),
+    /// Read the saved document. When that fails the draft is read-only: the
+    /// page shows [`Self::problem`] instead of controls.
+    pub fn load(paths: &Paths) -> Self {
+        let read = Snapshot::load(M::path(paths)).and_then(|source| {
+            let value = match M::read(&source) {
+                Err(_) if !source.exists() => anyhow::bail!(fl!(
+                    "settings-error-missing",
+                    path = source.path.display().to_string()
+                )),
+                read => read?,
+            };
+            Ok((value, source))
+        });
+        let (value, source, problem) = match read {
+            Ok((value, source)) => (value, Some(source), None),
+            Err(error) => (M::fallback(), None, Some(error.to_string())),
         };
-        (
-            Self {
-                saved: value.clone(),
-                value,
-                source,
-            },
+        Self {
+            saved: value.clone(),
+            value,
+            source,
             problem,
-        )
+        }
     }
 
     /// Discard the draft and read the saved document again.
-    pub fn reload(&mut self, paths: &Paths) -> Option<String> {
-        let (draft, problem) = Self::load(paths);
-        *self = draft;
-        problem
+    pub fn reload(&mut self, paths: &Paths) {
+        *self = Self::load(paths);
+    }
+
+    /// Why the saved document can't be shown or edited.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
     }
 
     /// The version the draft was read from; `None` when it can't be edited.
@@ -83,9 +92,12 @@ impl<M: FileModel> FileDraft<M> {
     /// A worker job that saves the current draft.
     pub fn save_job(&self, paths: &Paths) -> impl FnOnce() -> Result<Snapshot> + Send + 'static {
         let value = self.value.clone();
-        let source = self.source.clone();
+        let source = self
+            .source
+            .clone()
+            .ok_or_else(|| self.problem.clone().unwrap_or_default());
         let paths = paths.clone();
-        move || value.write(&paths, &source.context(M::READ_ONLY)?)
+        move || value.write(&paths, &source.map_err(anyhow::Error::msg)?)
     }
 
     /// Adopt this page's own save and show the values as read back. Returns
@@ -95,6 +107,7 @@ impl<M: FileModel> FileDraft<M> {
             self.value = value;
         }
         self.saved = self.value.clone();
+        self.problem = None;
         self.source.replace(saved)
     }
 
@@ -198,36 +211,40 @@ mod tests {
     #[test]
     fn drafts_load_fall_back_save_and_reload() {
         let (_root, paths) = setup("other 1\nmine a\n");
-        let (mut draft, problem) = FileDraft::<Mine>::load(&paths);
-        assert_eq!((draft.value.clone(), problem), (Mine("a".into()), None));
+        let mut draft = FileDraft::<Mine>::load(&paths);
+        assert_eq!(draft.value, Mine("a".into()));
+        assert_eq!(draft.problem(), None);
         draft.value.0 = "b".into();
         let saved = draft.save_job(&paths)().unwrap();
         let previous = draft.saved(saved).unwrap();
         assert!(previous.text.contains("mine a"));
         assert_eq!(draft.value, Mine("b".into()));
         draft.value.0 = "c".into();
-        assert_eq!(draft.reload(&paths), None);
+        draft.reload(&paths);
         assert_eq!(draft.value, Mine("b".into()));
 
         std::fs::write(Mine::path(&paths), "broken\n").unwrap();
-        assert_eq!(draft.reload(&paths).as_deref(), Some("unreadable"));
+        draft.reload(&paths);
+        assert_eq!(draft.problem(), Some("unreadable"));
         assert_eq!(draft.value, Mine::fallback());
+        // The placeholder never replaces a file Settings could not read.
+        assert!(draft.save_job(&paths)().is_err());
 
-        // Symlinked configuration is read-only.
+        // Symlinked configuration is read-only, and the page says why.
         std::fs::remove_file(Mine::path(&paths)).unwrap();
         std::fs::write(paths.directory.join("target"), "mine a\n").unwrap();
         std::os::unix::fs::symlink("target", Mine::path(&paths)).unwrap();
-        let (draft, problem) = FileDraft::<Mine>::load(&paths);
-        assert_eq!((draft.value.clone(), problem), (Mine::fallback(), None));
-        assert!(draft.source().is_none());
+        let draft = FileDraft::<Mine>::load(&paths);
+        let problem = draft.problem().unwrap();
+        assert!(problem.contains("symbolic link"), "{problem}");
         let error = draft.save_job(&paths)().unwrap_err();
-        assert_eq!(error.to_string(), Mine::READ_ONLY);
+        assert_eq!(error.to_string(), problem);
     }
 
     #[test]
     fn outside_edits_fail_the_save() {
         let (_root, paths) = setup("mine a\n");
-        let (mut draft, _) = FileDraft::<Mine>::load(&paths);
+        let mut draft = FileDraft::<Mine>::load(&paths);
         std::fs::write(Mine::path(&paths), "mine z\n").unwrap();
         draft.value.0 = "b".into();
         let error = draft.save_job(&paths)().unwrap_err();
@@ -237,7 +254,7 @@ mod tests {
     #[test]
     fn shared_documents_rebase_only_saves_that_left_this_section_alone() {
         let (_root, paths) = setup("other 1\nmine a\n");
-        let (mut draft, _) = FileDraft::<Mine>::load(&paths);
+        let mut draft = FileDraft::<Mine>::load(&paths);
         draft.value.0 = "pending".into();
         let previous = draft.source().unwrap().clone();
         // Another page changes its own line.
@@ -250,11 +267,11 @@ mod tests {
         // A save that changed this page's section is not adopted.
         let previous = saved.clone();
         let other = previous.save("mine theirs\n", |_| Ok(())).unwrap();
-        let (mut stale, _) = FileDraft::<Mine>::load(&paths);
+        let mut stale = FileDraft::<Mine>::load(&paths);
         stale.source = Some(previous.clone());
         assert!(!stale.rebase(&previous, &other));
         // Nor one made over a version this draft never read.
-        let (mut draft, _) = FileDraft::<Mine>::load(&paths);
+        let mut draft = FileDraft::<Mine>::load(&paths);
         assert!(!draft.rebase(&previous, &other));
     }
 }

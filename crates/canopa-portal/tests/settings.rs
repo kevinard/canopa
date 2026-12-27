@@ -9,6 +9,8 @@ use std::{
 };
 use zbus::zvariant::OwnedValue;
 
+const GTK: &str = canopa_config::gtk::SCHEMA;
+
 struct Process(Child);
 impl Drop for Process {
     fn drop(&mut self) {
@@ -22,6 +24,7 @@ fn backend(address: &str, config_home: &Path, log: &Path) -> Process {
             .env("DBUS_SESSION_BUS_ADDRESS", address)
             .env("CANOPA_LANGUAGE", "en")
             .env("XDG_CONFIG_HOME", config_home)
+            .env("XDG_CONFIG_DIRS", config_home.join("none"))
             .env("XDG_STATE_HOME", config_home.join("state"))
             .env_remove("NIRI_SOCKET")
             .stdout(Stdio::null())
@@ -137,9 +140,12 @@ async fn backend_wire_reload_discovery_and_restart_contract() {
         vec![NAMESPACE],
         vec!["unknown", NAMESPACE],
     ] {
+        let gtk = !filter
+            .iter()
+            .any(|name| name.starts_with("org.freedesktop"));
         let all: HashMap<String, HashMap<String, OwnedValue>> =
             proxy.call("ReadAll", &(filter,)).await.unwrap();
-        assert_eq!(all.len(), 1);
+        assert_eq!(all.contains_key(GTK), gtk);
         assert_eq!(all[NAMESPACE].len(), 4);
         assert_eq!(u32::try_from(&all[NAMESPACE]["contrast"]).unwrap(), 0);
         assert_eq!(u32::try_from(&all[NAMESPACE]["reduced-motion"]).unwrap(), 0);
@@ -171,6 +177,12 @@ async fn backend_wire_reload_discovery_and_restart_contract() {
     let mut signals = proxy.receive_signal("SettingChanged").await.unwrap();
     std::fs::create_dir(config.join("canopa")).unwrap();
     let file = config.join("canopa/config.kdl");
+    std::fs::create_dir(config.join("gtk-3.0")).unwrap();
+    std::fs::write(
+        config.join("gtk-3.0/settings.ini"),
+        "[Settings]\ngtk-icon-theme-name=Papirus\n",
+    )
+    .unwrap();
     std::fs::write(&file, "schema-version 1\nappearance { color-scheme \"light\"; accent \"#123456\"; high-contrast #true; reduced-motion #true; }\nshell { private-unrelated 1; }").unwrap();
     reload(&child, &log, "event=reloaded").await;
     let mut changed = HashMap::new();
@@ -183,6 +195,21 @@ async fn backend_wire_reload_discovery_and_restart_contract() {
             signal.body().deserialize().unwrap();
         assert_eq!(namespace, NAMESPACE);
         changed.insert(key, value);
+    }
+    // GTK's own keys follow the same file and GTK's settings.ini.
+    for (expected, text) in [
+        ("color-scheme", "default"),
+        ("gtk-theme", "Adwaita"),
+        ("icon-theme", "Papirus"),
+    ] {
+        let signal = tokio::time::timeout(Duration::from_secs(2), signals.next())
+            .await
+            .unwrap()
+            .unwrap();
+        let (namespace, key, value): (String, String, OwnedValue) =
+            signal.body().deserialize().unwrap();
+        assert_eq!((namespace.as_str(), key.as_str()), (GTK, expected));
+        assert_eq!(<&str>::try_from(&value).unwrap(), text);
     }
     assert_eq!(u32::try_from(&changed["color-scheme"]).unwrap(), 2);
     assert_eq!(u32::try_from(&changed["contrast"]).unwrap(), 1);

@@ -71,8 +71,6 @@ impl PowerChoices {
 
 impl crate::file_page::FileModel for PowerChoices {
     const DOCUMENT: Document = Document::Power;
-    const READ_ONLY: &'static str =
-        "power.kdl must be an owned regular file; symlinked configuration is read-only";
 
     fn path(paths: &Paths) -> PathBuf {
         paths.power()

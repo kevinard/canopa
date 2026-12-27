@@ -508,6 +508,8 @@ async fn saturated_sound_preserves_notification_receipts_history_and_closures() 
     for index in 0..32 {
         let receipt = daemon
             .receive_notification(NotificationInput {
+                // One burst per application would be silenced.
+                app_name: format!("App {index}"),
                 summary: "Sound pressure".into(),
                 transient: index % 2 == 0,
                 sound: file_playback(&path).requested_sound,

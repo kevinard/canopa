@@ -1,3 +1,4 @@
+use crate::daemon_support;
 use canopa_notify::{
     BannerPresentation, BannerPresentationAcknowledgement, BannerPresenter, BannerView,
     ControlCommand, ControlReply, Daemon, DaemonOptions, NotificationInput, NotificationTimeout,
@@ -96,9 +97,9 @@ async fn completed_retained_and_transient_churn_releases_timeout_bookkeeping() {
 async fn reclaimed_timers_cannot_be_recreated_by_late_display_acknowledgements() {
     let temp = tempfile::tempdir().unwrap();
     let presenter = DeferredPresenter::default();
-    let daemon = Daemon::open(DaemonOptions::graphical(
-        temp.path().join("history.db"),
-        presenter.clone(),
+    let daemon = Daemon::open(daemon_support::without_cooldown(
+        DaemonOptions::graphical(temp.path().join("history.db"), presenter.clone()),
+        temp.path(),
     ))
     .await
     .unwrap();
@@ -193,9 +194,9 @@ async fn old_frames_cannot_start_replacements_or_restart_completed_timeouts() {
 async fn display_acknowledgement_and_close_share_one_timer_lifetime() {
     let temp = tempfile::tempdir().unwrap();
     let presenter = DeferredPresenter::default();
-    let daemon = Daemon::open(DaemonOptions::graphical(
-        temp.path().join("history.db"),
-        presenter.clone(),
+    let daemon = Daemon::open(daemon_support::without_cooldown(
+        DaemonOptions::graphical(temp.path().join("history.db"), presenter.clone()),
+        temp.path(),
     ))
     .await
     .unwrap();

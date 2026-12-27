@@ -1,3 +1,4 @@
+use crate::cooldown::{CooldownSettings, MAX_LIMIT, MAX_SECONDS};
 use crate::{
     BannerIconSettings, DeliveryOutcome, DeliveryPolicyRule, NotificationSoundSettings, Urgency,
     normalize_notification_category,
@@ -90,6 +91,7 @@ impl LoadedNotificationConfiguration {
         crate::runtime::ConfiguredPreferences {
             do_not_disturb: self.active.do_not_disturb,
             apps: self.active.apps.clone(),
+            cooldown: self.active.cooldown,
         }
     }
 
@@ -129,6 +131,7 @@ struct NotificationConfiguration {
     do_not_disturb: Option<crate::DoNotDisturbPreferences>,
     apps: std::collections::BTreeMap<String, crate::AppPreferences>,
     sound: NotificationSoundSettings,
+    cooldown: CooldownSettings,
     icons: BannerIconSettings,
     banner_ui: canopa_theme::UiStyle,
     banner_position: crate::BannerPosition,
@@ -143,6 +146,7 @@ impl NotificationConfiguration {
     fn parse_document(doc: &KdlDocument) -> anyhow::Result<Self> {
         let mut rules = Vec::new();
         let mut sound = None;
+        let mut cooldown = None;
         let mut icons = None;
         let mut banner_ui = None;
         let mut banner_position = None;
@@ -176,6 +180,10 @@ impl NotificationConfiguration {
                         anyhow::bail!("Notification Configuration has duplicate sound nodes");
                     }
                     sound = Some(parse_sound(node)?);
+                }
+                "cooldown" => {
+                    anyhow::ensure!(cooldown.is_none(), "duplicate cooldown nodes");
+                    cooldown = Some(parse_cooldown(node)?);
                 }
                 "icons" => {
                     anyhow::ensure!(icons.is_none(), "duplicate icons nodes");
@@ -233,7 +241,7 @@ impl NotificationConfiguration {
                 }
                 _ => {
                     anyhow::bail!(
-                        "invalid Notification Configuration node: expected rule, app, do-not-disturb, sound, icons or banners"
+                        "invalid Notification Configuration node: expected rule, app, do-not-disturb, sound, cooldown, icons or banners"
                     );
                 }
             }
@@ -244,6 +252,7 @@ impl NotificationConfiguration {
             do_not_disturb,
             apps,
             sound: sound.unwrap_or_default(),
+            cooldown: cooldown.unwrap_or_default(),
             icons: icons.unwrap_or_default(),
             banner_ui: banner_ui.unwrap_or_default(),
             banner_position: banner_position.unwrap_or_default(),
@@ -454,6 +463,40 @@ fn parse_sound(node: &KdlNode) -> anyhow::Result<NotificationSoundSettings> {
     )
 }
 
+/// `cooldown enabled=#true limit=5 seconds=10`
+fn parse_cooldown(node: &KdlNode) -> anyhow::Result<CooldownSettings> {
+    anyhow::ensure!(
+        node.children().is_none(),
+        "cooldown must not have child nodes"
+    );
+    let number = |entry: &KdlEntry, name: &str, max: u64| {
+        entry
+            .value()
+            .as_integer()
+            .and_then(|value| u64::try_from(value).ok())
+            .filter(|value| (1..=max).contains(value))
+            .with_context(|| format!("cooldown {name} must be an integer between 1 and {max}"))
+    };
+    let mut settings = CooldownSettings::default();
+    let mut seen = std::collections::HashSet::new();
+    for entry in node.entries() {
+        let name = entry.name().map(|name| name.value());
+        anyhow::ensure!(seen.insert(name), "duplicate cooldown properties");
+        match name {
+            Some("enabled") => settings.enabled = bool_property(entry, "cooldown enabled")?,
+            Some("limit") => {
+                settings.limit = number(entry, "limit", MAX_LIMIT as u64)? as usize;
+            }
+            Some("seconds") => {
+                settings.window =
+                    std::time::Duration::from_secs(number(entry, "seconds", MAX_SECONDS)?);
+            }
+            _ => anyhow::bail!("cooldown accepts enabled, limit and seconds"),
+        }
+    }
+    Ok(settings)
+}
+
 fn parse_icons(node: &KdlNode) -> anyhow::Result<BannerIconSettings> {
     anyhow::ensure!(node.children().is_none(), "icons must not have child nodes");
     let mut theme = None;
@@ -634,6 +677,34 @@ pub fn check_configuration_document(document: &Document) -> anyhow::Result<Sourc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cooldown_parses_overrides_and_rejects_out_of_range_values() {
+        let parse = |source: &str| {
+            NotificationConfiguration::parse(source).map(|configuration| configuration.cooldown)
+        };
+        assert_eq!(parse("").unwrap(), CooldownSettings::default());
+        assert_eq!(
+            parse("cooldown limit=3 seconds=30").unwrap(),
+            CooldownSettings {
+                enabled: true,
+                limit: 3,
+                window: std::time::Duration::from_secs(30),
+            }
+        );
+        assert!(!parse("cooldown enabled=#false").unwrap().enabled);
+        for invalid in [
+            "cooldown limit=0",
+            "cooldown limit=101",
+            "cooldown seconds=3601",
+            "cooldown seconds=\"10\"",
+            "cooldown 5",
+            "cooldown limit=3 limit=4",
+            "cooldown\ncooldown",
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn banners_position_parses_each_corner_and_rejects_others() {

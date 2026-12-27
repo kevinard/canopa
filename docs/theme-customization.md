@@ -289,10 +289,27 @@ the `[Settings]` group of GTK's `settings.ini` (`gtk-4.0` before `gtk-3.0`, in
 `$XDG_CONFIG_HOME` and then `$XDG_CONFIG_DIRS`), falling back to hicolor. Notify can
 pin a theme with `notifications { icons theme="…"; }`.
 
+## GTK applications
+
+In the Canopa session, GTK applications follow the color scheme, font, icon theme and
+cursor while they run. Canopa writes them to the `org.gnome.desktop.interface`
+settings at login and whenever `config.kdl`, GTK's `settings.ini` or the cursor size
+changes, and serves the same values to sandboxed applications through the
+[Settings portal](portals.md#settings).
+
+This replaces values you set there with `gsettings`. To choose another GTK or cursor
+theme, name it in `~/.config/gtk-3.0/settings.ini`:
+
+```ini
+[Settings]
+gtk-theme-name=Arc-Dark
+gtk-cursor-theme-name=Bibata-Modern-Ice
+```
+
 ## Not supported
 
 Themes deliberately do not offer arbitrary CSS or selectors, expressions,
 recursive inheritance, remote fonts or themes, a graphical editor, content-sized
 bars, gradients, blur, shadow customization or animations, and they do not theme
-other applications or Niri's window decorations. Per-placement module style
+other applications beyond the settings above, or Niri's window decorations. Per-placement module style
 overrides are not available yet.

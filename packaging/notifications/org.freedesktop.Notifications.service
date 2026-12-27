@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.freedesktop.Notifications
+Exec=/usr/bin/env canopa-notify daemon --service
+SystemdService=canopa-notify.service
