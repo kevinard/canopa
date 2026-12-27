@@ -17,6 +17,7 @@ use std::{
 };
 
 mod previews;
+use crate::accessibility_ui::{self as a11y, Node, semantic};
 use previews::{Previews, Target};
 
 const ROW_SPACING: f32 = 6.;
@@ -131,7 +132,7 @@ fn run_inner(
             if clipboard_requested && (devices != 0 || input.types != 0) {
                 settings.size.height += 64.0;
             }
-            let (_window, opening) = window::open_dialog_with_activation(
+            let (window, opening) = window::open_dialog_with_activation(
                 input
                     .parent_window
                     .strip_prefix("wayland:")
@@ -166,6 +167,8 @@ fn run_inner(
                     available: true,
                     completed: false,
                     output: output.clone(),
+                    window,
+                    accessibility: Some(a11y::Accessibility::new("canopa-screencast", WINDOW_KEY)),
                 },
                 Task::batch([
                     opening.map(|_| Message::Opened),
@@ -176,7 +179,7 @@ fn run_inner(
         Dialog::update,
         Dialog::view,
     )
-    .title(|app: &Dialog, _| fl!("portal-window-title", title = app.title()))
+    .title(|app: &Dialog, _| app.window_title())
     .theme(|app: &Dialog, _| app.theme.clone())
     .subscription(Dialog::subscription)
     .default_font(font)
@@ -199,7 +202,18 @@ enum Message {
     Share,
     Cancel,
     Event(Event),
+    Accessibility(canopa_ui::accessibility::Event<Message>),
 }
+
+impl canopa_ui::accessibility::Message for Message {
+    fn accessibility(event: canopa_ui::accessibility::Event<Self>) -> Self {
+        Self::Accessibility(event)
+    }
+}
+
+/// The AT-SPI window of the sharing question.
+const WINDOW_KEY: &str = "screencast";
+
 struct Dialog {
     requester: String,
     display_icon: Option<image::Handle>,
@@ -224,7 +238,17 @@ struct Dialog {
     available: bool,
     completed: bool,
     output: Arc<Mutex<Option<Selection>>>,
+    window: window::Id,
+    accessibility: Option<a11y::Accessibility<Message>>,
 }
+/// The permission an Alt shortcut toggles: Keyboard, Pointer, Touch or Clipboard.
+fn permission(key: &str) -> Option<char> {
+    let mut letters = key.chars().map(|letter| letter.to_ascii_lowercase());
+    letters
+        .next()
+        .filter(|letter| letters.next().is_none() && "kptc".contains(*letter))
+}
+
 impl Dialog {
     fn devices(&self) -> u32 {
         (u32::from(self.keyboard) | (u32::from(self.pointer) << 1) | (u32::from(self.touch) << 2))
@@ -253,6 +277,9 @@ impl Dialog {
                     && self.selected.len() <= 16
                     && (self.input.multiple || self.selected.len() == 1)
             }
+    }
+    fn window_title(&self) -> String {
+        fl!("portal-window-title", title = self.title())
     }
     fn title(&self) -> String {
         let title = if self.screenshot {
@@ -321,7 +348,7 @@ impl Dialog {
         self.highlight = None;
     }
     fn subscription(&self) -> Subscription<Message> {
-        iced::event::listen_with(|event, status, _| {
+        let input = iced::event::listen_with(|event, status, _| {
             let shortcut = matches!(
                 &event,
                 Event::Keyboard(keyboard::Event::KeyPressed {
@@ -348,9 +375,13 @@ impl Dialog {
             let shortcut = shortcut
                 || matches!(&event, Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Character(value), modifiers, ..
-            }) if (value.eq_ignore_ascii_case("c") || value.eq_ignore_ascii_case("t")) && *modifiers == keyboard::Modifiers::ALT);
+            }) if permission(value).is_some() && *modifiers == keyboard::Modifiers::ALT);
             (shortcut || status == iced::event::Status::Ignored).then_some(Message::Event(event))
-        })
+        });
+        match &self.accessibility {
+            Some(state) => Subscription::batch([input, state.bridge.subscription()]),
+            None => input,
+        }
     }
 
     fn row_height(&self) -> f32 {
@@ -387,12 +418,33 @@ impl Dialog {
             .set_targets(targets, self.input.compositor_pid, self.foreground)
     }
 
+    /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Accessibility(event) = message {
+            return a11y::update(&mut self.accessibility, event);
+        }
+        let task = self.apply(message);
+        a11y::refresh(&mut self.accessibility, task)
+    }
+    fn exit(&mut self) -> Task<Message> {
+        self.completed = true;
+        if let Some(state) = &mut self.accessibility {
+            state.close();
+        }
+        iced::exit()
+    }
+    fn apply(&mut self, message: Message) -> Task<Message> {
         if self.completed {
             return Task::none();
         }
         match message {
-            Message::Opened => return self.load_previews(),
+            Message::Opened => {
+                let (title, window) = (self.window_title(), self.window);
+                if let Some(state) = &mut self.accessibility {
+                    state.opened(&title, window);
+                }
+                return self.load_previews();
+            }
             Message::Scrolled(viewport) => {
                 self.preview_top = viewport.absolute_offset().y;
                 self.preview_height = viewport.bounds().height;
@@ -403,8 +455,7 @@ impl Dialog {
                 return self.load_previews();
             }
             Message::Cancel => {
-                self.completed = true;
-                return iced::exit();
+                return self.exit();
             }
             Message::Share if self.valid() => {
                 let sources = self
@@ -418,8 +469,7 @@ impl Dialog {
                     devices: self.devices(),
                     clipboard: self.clipboard && self.requested_clipboard,
                 });
-                self.completed = true;
-                return iced::exit();
+                return self.exit();
             }
             Message::Share => {}
             Message::Query(query) => {
@@ -494,28 +544,25 @@ impl Dialog {
                 return self.load_previews();
             }
             Message::Event(Event::Window(window::Event::CloseRequested)) => {
-                return self.update(Message::Cancel);
+                return self.apply(Message::Cancel);
             }
             Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
                 key, modifiers, ..
             })) => match key {
+                key if dialog_ui::confirms(&key, modifiers) => {
+                    return self.apply(Message::Share);
+                }
                 keyboard::Key::Named(keyboard::key::Named::Escape) => {
-                    return self.update(Message::Cancel);
+                    return self.apply(Message::Cancel);
                 }
-                keyboard::Key::Named(keyboard::key::Named::Enter)
-                    if modifiers == keyboard::Modifiers::CTRL =>
-                {
-                    return self.update(Message::Share);
-                }
-                keyboard::Key::Character(value)
-                    if value.eq_ignore_ascii_case("c") && modifiers == keyboard::Modifiers::ALT =>
-                {
-                    return self.update(Message::Clipboard(!self.clipboard));
-                }
-                keyboard::Key::Character(value)
-                    if value.eq_ignore_ascii_case("t") && modifiers == keyboard::Modifiers::ALT =>
-                {
-                    return self.update(Message::Touch(!self.touch));
+                keyboard::Key::Character(value) if modifiers == keyboard::Modifiers::ALT => {
+                    return match permission(&value) {
+                        Some('k') => self.apply(Message::Keyboard(!self.keyboard)),
+                        Some('p') => self.apply(Message::Pointer(!self.pointer)),
+                        Some('t') => self.apply(Message::Touch(!self.touch)),
+                        Some('c') => self.apply(Message::Clipboard(!self.clipboard)),
+                        _ => Task::none(),
+                    };
                 }
                 keyboard::Key::Named(keyboard::key::Named::Tab) => {
                     return if modifiers.shift() {
@@ -563,12 +610,12 @@ impl Dialog {
                 }
                 keyboard::Key::Named(keyboard::key::Named::Space) => {
                     if let Some(index) = self.highlight {
-                        return self.update(Message::Toggle(index));
+                        return self.apply(Message::Toggle(index));
                     }
                 }
                 _ => {}
             },
-            Message::Event(_) => {}
+            Message::Event(_) | Message::Accessibility(_) => {}
         }
         Task::none()
     }
@@ -630,7 +677,18 @@ impl Dialog {
                 )
                 .spacing(6)
                 .align_y(iced::Center);
-            choices = choices.push(
+            let name = format!("{}, {}", item.title, item.subtitle);
+            let choose = self.available.then_some(Message::Toggle(index));
+            let node = if self.input.multiple {
+                Node::check_box(name, selected)
+            } else {
+                Node::radio(name, selected)
+            };
+            choices = choices.push(semantic(
+                node.key(format!("source-{:?}", item.source))
+                    .focused(focused)
+                    .disabled(choose.is_none())
+                    .on_click(choose.clone()),
                 iced::widget::button(
                     canopa_ui::direction::row([
                         preview,
@@ -652,7 +710,7 @@ impl Dialog {
                     .width(Length::Fill),
                 )
                 .width(Length::Fill)
-                .on_press_maybe(self.available.then_some(Message::Toggle(index)))
+                .on_press_maybe(choose)
                 .padding([6, 10])
                 .style(move |theme, status| {
                     let mut style = dialog_ui::selection(theme, status, selected, focused);
@@ -665,10 +723,13 @@ impl Dialog {
                     style
                 })
                 .height(self.row_height()),
-            );
+            ));
         }
         let mut body = column![
-            dialog_ui::heading(self.title()),
+            semantic(
+                Node::heading(self.title(), 1),
+                dialog_ui::heading(self.title())
+            ),
             text(fl!(
                 "portal-requested-by",
                 requester = self.requester.as_str()
@@ -681,10 +742,11 @@ impl Dialog {
         .spacing(9);
         if self.requested_devices != 0 || self.requested_clipboard {
             let mut permissions = column![].spacing(5);
-            for (requested, checked, title, hint, toggle) in [
+            for (requested, checked, shortcut, title, hint, toggle) in [
                 (
                     self.requested_devices & 1 != 0,
                     self.keyboard,
+                    "Alt+K",
                     fl!("portal-screencast-keyboard"),
                     fl!("portal-screencast-keyboard-hint"),
                     Message::Keyboard(!self.keyboard),
@@ -692,6 +754,7 @@ impl Dialog {
                 (
                     self.requested_devices & 2 != 0,
                     self.pointer,
+                    "Alt+P",
                     fl!("portal-screencast-pointer"),
                     fl!("portal-screencast-pointer-hint"),
                     Message::Pointer(!self.pointer),
@@ -699,6 +762,7 @@ impl Dialog {
                 (
                     self.requested_devices & 4 != 0,
                     self.touch,
+                    "Alt+T",
                     fl!("portal-screencast-touch"),
                     fl!("portal-screencast-touch-hint"),
                     Message::Touch(!self.touch),
@@ -706,13 +770,19 @@ impl Dialog {
                 (
                     self.requested_clipboard,
                     self.clipboard,
+                    "Alt+C",
                     fl!("portal-screencast-clipboard"),
                     fl!("portal-screencast-clipboard-hint"),
                     Message::Clipboard(!self.clipboard),
                 ),
             ] {
                 if requested {
-                    permissions = permissions.push(
+                    permissions = permissions.push(semantic(
+                        Node::check_box(title.clone(), checked)
+                            .key(shortcut)
+                            .shortcut(shortcut)
+                            .description(hint.clone())
+                            .on_click(Some(toggle.clone())),
                         dialog_ui::action(
                             canopa_ui::direction::row([
                                 text(if checked { "☑" } else { "☐" }).size(18).into(),
@@ -733,7 +803,7 @@ impl Dialog {
                         .style(move |theme, status| {
                             dialog_ui::selection(theme, status, checked, false)
                         }),
-                    );
+                    ));
                 }
             }
             body = body
@@ -763,14 +833,17 @@ impl Dialog {
             } else {
                 fl!("portal-screencast-search")
             };
-            body = body.push(dialog_ui::section(help));
+            body = body.push(dialog_ui::section(help.clone()));
             if self.available && (self.items.len() > 3 || !self.query.is_empty()) {
-                body = body.push(
+                body = body.push(semantic(
+                    Node::search_input(search.clone(), &self.query)
+                        .key("source-search")
+                        .on_text(Message::Query),
                     text_input(&search, &self.query)
                         .padding([7, 10])
                         .style(dialog_ui::field)
                         .on_input(Message::Query),
-                );
+                ));
             } else if !self.available {
                 choices = choices.push(
                     container(
@@ -790,14 +863,15 @@ impl Dialog {
                     container(dialog_ui::detail(fl!("portal-screencast-no-matches"))).padding(10),
                 );
             }
-            body = body.push(
+            body = body.push(semantic(
+                Node::group(help).key("sources"),
                 scrollable(choices)
                     .style(canopa_ui::scrollbar)
                     .id("capture-sources")
                     .on_scroll(Message::Scrolled)
                     .spacing(5)
                     .height(Length::Fill),
-            );
+            ));
         } else {
             body = body.push(iced::widget::Space::new().height(Length::Fill));
         }
@@ -858,41 +932,45 @@ impl Dialog {
         }
         let status = status.join(" · ");
         if self.available || self.input.types == 0 {
-            body =
-                body.push(dialog_ui::section(status).wrapping(iced::widget::text::Wrapping::None));
+            body = body.push(semantic(
+                Node::status(status.clone()).key("sharing-status"),
+                dialog_ui::section(status).wrapping(iced::widget::text::Wrapping::None),
+            ));
         }
-        let actions = canopa_ui::direction::row([
-            dialog_ui::detail(if self.valid() {
-                fl!("portal-screencast-confirm-keys")
-            } else {
-                String::new()
-            })
-            .size(13)
-            .width(Length::Fill)
-            .into(),
-            dialog_ui::action(
-                text(fl!("portal-cancel")),
-                Some(Message::Cancel),
-                canopa_ui::Action::Normal,
-                false,
-            )
-            .into(),
-            dialog_ui::action(
-                text(self.action()),
-                self.valid().then_some(Message::Share),
-                canopa_ui::Action::Primary,
-                false,
-            )
-            .into(),
-        ])
-        .align_y(iced::Center)
-        .spacing(8);
-        dialog_ui::frame(
-            container(body)
-                .padding([20, 24])
-                .width(Length::Fill)
-                .height(Length::Fill),
-            actions,
+        let accept = self.valid().then_some(Message::Share);
+        let actions = dialog_ui::confirm_footer(
+            accept.is_some(),
+            [
+                a11y::button(
+                    "sharing-cancel",
+                    fl!("portal-cancel"),
+                    Some(Message::Cancel),
+                    dialog_ui::action(
+                        text(fl!("portal-cancel")),
+                        Some(Message::Cancel),
+                        canopa_ui::Action::Normal,
+                        false,
+                    ),
+                ),
+                dialog_ui::confirm("sharing-accept", self.action(), accept),
+            ],
+        );
+        a11y::dialog_window(
+            WINDOW_KEY,
+            self.window_title(),
+            Node::alert_dialog(self.title())
+                .key("sharing-dialog")
+                .description(fl!(
+                    "portal-requested-by",
+                    requester = self.requester.as_str()
+                )),
+            dialog_ui::frame(
+                container(body)
+                    .padding([20, 24])
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                actions,
+            ),
         )
     }
 }
@@ -980,6 +1058,8 @@ mod tests {
             available: true,
             completed: false,
             output: Arc::new(Mutex::new(None)),
+            window: window::Id::unique(),
+            accessibility: None,
         }
     }
     #[test]
@@ -1303,5 +1383,43 @@ mod tests {
         let _ = next.update(Message::Touch(true));
         assert_eq!(next.devices(), 0);
         assert!(!next.touch);
+    }
+
+    #[cfg(feature = "accessibility-testing")]
+    #[tokio::test]
+    async fn native_sources_and_permissions_send_the_input_messages() {
+        if !canopa_ui::accessibility::testing::isolated(
+            "screencast_ui::tests::native_sources_and_permissions_send_the_input_messages",
+        ) {
+            return;
+        }
+        use canopa_ui::accessibility::testing::atspi;
+        let mut app = dialog(false);
+        app.requested_devices = 1;
+        let title = app.window_title();
+        let mut native =
+            a11y::native::Native::open(WINDOW_KEY, &title, Size::new(720., 640.)).await;
+        native.publish(app.view(app.window)).await;
+        let message = native.click("Display, Desktop", "radio button").await;
+        assert!(matches!(message, Message::Toggle(0)));
+        let _ = app.update(message);
+        let keyboard = fl!("portal-screencast-keyboard");
+        let message = native.click(&keyboard, "check box").await;
+        assert!(matches!(message, Message::Keyboard(true)));
+        let _ = app.update(message);
+        native.publish(app.view(app.window)).await;
+        for (name, role) in [
+            ("Display, Desktop", "radio button"),
+            (keyboard.as_str(), "check box"),
+        ] {
+            native
+                .find(name, role)
+                .await
+                .wait_for_state(atspi::STATE_CHECKED)
+                .await;
+        }
+        let message = native.click(&app.action(), "push button").await;
+        assert!(matches!(message, Message::Share));
+        native.close().await;
     }
 }
