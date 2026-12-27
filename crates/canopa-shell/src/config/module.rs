@@ -356,12 +356,24 @@ impl Default for TrayConfig {
 }
 
 /// Configuration for the taskbar: pinned applications, then running ones.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TaskbarConfig {
     /// Desktop IDs shown even when not running, in this order. Missing
     /// applications are skipped.
     pub pinned: Vec<String>,
+    /// Draw a short rule between the pinned and the other running applications.
+    pub divider: bool,
     pub tooltip: TooltipSetting,
+}
+
+impl Default for TaskbarConfig {
+    fn default() -> Self {
+        Self {
+            pinned: Vec::new(),
+            divider: true,
+            tooltip: TooltipSetting::default(),
+        }
+    }
 }
 
 /// Configuration for the minimap module.

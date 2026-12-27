@@ -23,6 +23,8 @@ pub(super) struct ModuleRenderEntry<'a> {
     pub(super) focused: bool,
     pub(super) active: bool,
     pub(super) paired_toggle: bool,
+    /// Draw the taskbar's divider before this module.
+    pub(super) divider_before: bool,
     pub(super) element: Element<'a, Message>,
     #[cfg(test)]
     pub(super) state: ModuleState,
@@ -282,6 +284,7 @@ impl App {
                     focused: entry.focused,
                     active: entry.focused,
                     paired_toggle,
+                    divider_before: false,
                     element,
                     #[cfg(test)]
                     state,
@@ -592,6 +595,10 @@ impl App {
                 element,
             );
 
+            let divider_before = kind == ModuleKind::TaskbarItem
+                && self
+                    .taskbar_entry_for_module(&id)
+                    .is_some_and(|entry| entry.after_pinned);
             let entry = ModuleRenderEntry {
                 id,
                 kind,
@@ -600,6 +607,7 @@ impl App {
                 focused,
                 active,
                 paired_toggle: false,
+                divider_before,
                 element,
                 #[cfg(test)]
                 state,
