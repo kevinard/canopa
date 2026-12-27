@@ -63,7 +63,7 @@ and GlobalShortcuts topics that those harnesses need. Build it with
 ## Acceptance matrix
 
 `acceptance.json` lists every maintained native scenario as
-`{"id", "script", "args"}`. `scripts/run-desktop-acceptance.py` runs it:
+`{"id", "script", "args"}`, with an optional `requires` list. `scripts/run-desktop-acceptance.py` runs it:
 
 ```sh
 python3 scripts/run-desktop-acceptance.py --list
@@ -78,6 +78,7 @@ python3 scripts/run-desktop-acceptance.py --niri PATH --niri-sha256 HEX \
 | `--list` | | Validate the manifest and print `id: script`; starts nothing |
 | `--case ID` | all cases | Select a scenario; repeat for several |
 | `--output DIR` | required to run | New directory; refused if it exists |
+| `--require-all` | | Refuse to start when a selected case lacks a prerequisite |
 | `--niri PATH` | `niri` from `PATH` | Niri for every case in the batch |
 | `--niri-sha256 HEX` | | Refuse to start unless the selected Niri has this checksum |
 | `--shell`, `--notify`, `--files`, `--greeter`, `--polkit`, `--pinentry` | `target/debug/canopa-*` | Binaries under test |
@@ -97,6 +98,21 @@ repository root as working directory and writes:
 A failing case does not stop later cases. The exit status is non-zero if any
 case failed.
 
+A case whose `requires` names something this machine lacks is not started. It is
+reported as `skipped (missing …)`, and `summary.json` records the missing names
+and the batch status `incomplete` instead of `passed`. With `--require-all`, as
+in CI, the runner refuses to start instead.
+
+| `requires` | Cases | How to provide it |
+| --- | --- | --- |
+| `sway` | `desktop-*`, `fork-lifetimes`, `wallpaper-followups`, `idle-inhibitor-sway`, `files-dnd-cancel-gtk-sway` | Install Sway |
+| `swayidle` | `idle-inhibitor-*` | Install swayidle |
+| `wayland-info` | `files-clipboard-protocol` | Install wayland-utils |
+| `cage`, `weston` | `greeter-cage`, `greeter-weston` | Install the compositor |
+| `stasis` | `session-stasis` | Pass `--stasis PATH` |
+| `drag_transport` | `files-dnd-transport`, `files-dnd-cancel-control` | `bash scripts/cargo.sh build -p canopa-files --example drag_transport`, beside the `--files` binary |
+| `niri-fork` | `files-dnd-cancel-control`, `files-dnd-cancel-gtk-receiver` | Pass `--niri` a build from `scripts/build-niri.py` or the packaged `/usr/lib/canopa/niri`; recognized by the full commit in its version |
+
 Manifest rules, checked on every invocation (including `--list`, which runs in
 `bash scripts/check.sh --workspace`):
 
@@ -105,6 +121,8 @@ Manifest rules, checked on every invocation (including `--list`, which runs in
 - `args` is a list of strings containing `{artifacts}`; the other placeholders
   are `{shell}`, `{notify}`, `{files}`, `{session}`, `{greeter}`, `{polkit}`,
   `{pinentry}` and `{stasis}`;
+- `requires` lists command names looked up on `PATH`, or `drag_transport`,
+  `niri-fork` and `stasis`;
 - every `scripts/verify-*.py`, plus `test-desktop.py` and `test-fork-desktop.py`,
   is used by at least one case. Add a manifest entry when you add a verifier.
 

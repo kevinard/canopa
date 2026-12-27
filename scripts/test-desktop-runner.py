@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check compositor selection and immutable executable handoff without a desktop."""
 import argparse
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -99,6 +100,31 @@ class Selection(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn(message, result.stderr)
             self.assertFalse(output.exists(), "refused selection created acceptance artifacts")
+
+    def fake_niri(self, version):
+        niri = Path(self.storage.name) / "niri"
+        niri.write_text(f"#!/bin/sh\necho 'niri 26.04 ({version})'\n")
+        niri.chmod(0o700)
+        return ["--niri", str(niri), "--files", str(Path(self.storage.name) / "canopa-files")]
+
+    def test_a_case_without_its_prerequisites_is_skipped_and_never_passed(self):
+        output = Path(self.storage.name) / "artifacts"
+        result = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "scripts/run-desktop-acceptance.py"),
+             "--case", "files-dnd-cancel-control", "--output", str(output), *self.fake_niri("8ed0da4")],
+            capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("skipped (missing drag_transport, niri-fork)", result.stdout)
+        summary = json.loads((output / "summary.json").read_text())
+        self.assertEqual(summary["status"], "incomplete")
+        self.assertEqual(summary["results"], [
+            {"id": "files-dnd-cancel-control", "status": "skipped", "missing": ["drag_transport", "niri-fork"]}])
+        self.assertFalse((output / "files-dnd-cancel-control").exists())
+
+    def test_require_all_refuses_missing_prerequisites_before_startup(self):
+        # The fork's build stamps its full commit, so only the example is missing.
+        self.refusal(["--case", "files-dnd-cancel-control", "--require-all", *self.fake_niri("6db15b71" * 5)],
+                     "files-dnd-cancel-control needs drag_transport")
 
     def test_list_needs_no_executable_or_desktop(self):
         result = subprocess.run(

@@ -222,6 +222,7 @@
     {
       "id": "files-dnd-transport",
       "script": "verify-files-dnd-transport.py",
+      "requires": ["drag_transport"],
       "args": [
         "--binary",
         "{files}",
@@ -232,6 +233,7 @@
     {
       "id": "files-dnd-cancel-control",
       "script": "verify-files-dnd-transport.py",
+      "requires": ["drag_transport", "niri-fork"],
       "args": [
         "--binary",
         "{files}",
@@ -243,6 +245,7 @@
     {
       "id": "files-dnd-cancel-gtk-receiver",
       "script": "verify-files-dnd-transport.py",
+      "requires": ["niri-fork"],
       "args": [
         "--binary",
         "{files}",
@@ -255,6 +258,7 @@
     {
       "id": "files-dnd-cancel-gtk-sway",
       "script": "verify-files-dnd-transport.py",
+      "requires": ["sway"],
       "args": [
         "--binary",
         "{files}",
@@ -381,6 +385,7 @@
     {
       "id": "files-clipboard-protocol",
       "script": "verify-files-clipboard.py",
+      "requires": ["wayland-info"],
       "args": [
         "--output",
         "{artifacts}"
@@ -955,6 +960,7 @@
     {
       "id": "desktop-dark",
       "script": "test-desktop.py",
+      "requires": ["sway"],
       "args": [
         "--notify",
         "{notify}",
@@ -969,6 +975,7 @@
     {
       "id": "desktop-light",
       "script": "test-desktop.py",
+      "requires": ["sway"],
       "args": [
         "--notify",
         "{notify}",
@@ -985,6 +992,7 @@
     {
       "id": "fork-lifetimes",
       "script": "test-fork-desktop.py",
+      "requires": ["sway"],
       "args": [
         "--shell",
         "{shell}",
@@ -1096,6 +1104,7 @@
     {
       "id": "idle-inhibitor-sway",
       "script": "verify-idle-inhibitor.py",
+      "requires": ["sway", "swayidle"],
       "args": [
         "--binary",
         "{shell}",
@@ -1108,6 +1117,7 @@
     {
       "id": "idle-inhibitor-niri",
       "script": "verify-idle-inhibitor.py",
+      "requires": ["swayidle"],
       "args": [
         "--binary",
         "{shell}",
@@ -1898,11 +1908,13 @@
     {
       "id": "session-stasis",
       "script": "verify-stasis.py",
+      "requires": ["stasis"],
       "args": ["--bin-dir", "{session}", "--shell", "{shell}", "--stasis", "{stasis}", "--output", "{artifacts}"]
     },
     {
       "id": "wallpaper-followups",
       "script": "verify-wallpaper-followups.py",
+      "requires": ["sway"],
       "args": ["--binary", "{session}/canopa-wallpaper", "--output", "{artifacts}"]
     },
     {
@@ -1951,6 +1963,7 @@
     {
       "id": "greeter-weston",
       "script": "verify-greeter.py",
+      "requires": ["weston"],
       "args": [
         "--binary", "{greeter}", "--compositor", "weston",
         "--output", "{artifacts}"
@@ -1959,6 +1972,7 @@
     {
       "id": "greeter-cage",
       "script": "verify-greeter.py",
+      "requires": ["cage"],
       "args": [
         "--binary", "{greeter}", "--compositor", "cage",
         "--output", "{artifacts}"
