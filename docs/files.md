@@ -167,6 +167,12 @@ and uses no extra space until one of the two files is edited. This includes move
 between subvolumes such as a separate `~/Photos`, which btrfs treats as different
 filesystems. Other filesystems copy the data as usual.
 
+Before it writes anything, Files compares the selection with the destination. If there
+is not enough free space, or a file is over the 4 GiB limit of a FAT drive, it asks:
+**Retry** measures again, **Start anyway** copies what it can, and Cancel leaves
+everything as it was. A selection that takes more than two seconds to count starts
+after a partial check.
+
 ### Name conflicts
 
 When a name is already taken, Files asks:

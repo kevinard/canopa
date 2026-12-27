@@ -22,6 +22,7 @@ mod rename;
 pub use recovery::{RecoveryActions, RecoveryPart, RecoveryReport};
 pub use rename::PreparedRename;
 mod transfer;
+mod transfer_preflight;
 mod transfer_progress;
 mod transfer_resume;
 mod trash;
@@ -43,7 +44,7 @@ use std::{
     },
 };
 pub use transfer::{
-    TransferFailure, TransferProgress, TransferQuestion, TransferReport, TransferTotal,
+    Shortage, TransferFailure, TransferProgress, TransferQuestion, TransferReport, TransferTotal,
 };
 pub use transfer_resume::{TransferActions, TransferPart, TransferResolution};
 pub use trash::{DeleteReport, RestoreReport, TrashFailure, TrashReport};

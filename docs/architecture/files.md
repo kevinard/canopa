@@ -261,6 +261,14 @@ migration, Undo returns and New Document.
 A copy that finished natively but has no host receipt stays "Preparing" and cannot
 publish. Files never falls back to an overwriting rename.
 
+### Preflight
+
+A new transfer that has to write content first waits up to 2 s for the background count
+of its selection (`operation_jobs/transfer_preflight.rs`). It asks
+`TransferQuestion::Shortage` when the bytes on disk exceed the destination's free space,
+or a file exceeds FAT's size limit. Moves within a filesystem, clones within one btrfs
+filesystem and continuations are not checked.
+
 ### Batched small-file copy
 
 Copying many small files one journal intent at a time cost about five SQLite

@@ -23,6 +23,11 @@ pub enum TransferQuestion {
         destination: PathBuf,
         message: String,
     },
+    /// Asked before anything is written.
+    Shortage {
+        destination: PathBuf,
+        shortage: Shortage,
+    },
 }
 
 impl TransferQuestion {
@@ -45,7 +50,8 @@ impl TransferQuestion {
         use crate::transfers::ConflictChoice;
         match (self, reply) {
             (_, TransferReply::Cancel) => true,
-            (Self::Unavailable { .. }, TransferReply::Retry) => true,
+            (Self::Unavailable { .. } | Self::Shortage { .. }, TransferReply::Retry) => true,
+            (Self::Shortage { .. }, TransferReply::Continue) => true,
             (Self::Conflict { .. }, TransferReply::Resolve { choice, .. }) => match choice {
                 ConflictChoice::KeepBoth | ConflictChoice::Skip => true,
                 ConflictChoice::Merge => self.can_merge(),
@@ -56,11 +62,17 @@ impl TransferQuestion {
     }
 }
 
-pub use super::transfer_progress::TransferTotal;
-use super::transfer_progress::{Estimator, Scan};
+pub use super::{transfer_preflight::Shortage, transfer_progress::TransferTotal};
+use super::{
+    transfer_preflight::{self, Capacity},
+    transfer_progress::{Estimator, Scan},
+};
 
 /// Published at most every [`PROGRESS_INTERVAL`], so the UI wakes about 4 Hz.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+/// How long a transfer waits for its selection to be counted before it starts
+/// without having checked all of it.
+const PREFLIGHT_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Default)]
 pub struct TransferProgress {
@@ -204,8 +216,14 @@ pub(super) fn run(
             destination.check(&[Access::folder(path)])
         }
     };
+    // A continuation has part of its selection at the destination already.
+    let refused = continuation.is_none() && !interaction.preflight(request, cancellation);
     let interact = |event| interaction.event(event, cancellation);
-    let result = execution.transfer(observed, continuation, cancellation, check, interact);
+    let result = if refused {
+        Err(io::ErrorKind::Interrupted.into())
+    } else {
+        execution.transfer(observed, continuation, cancellation, check, interact)
+    };
     let (outcome, pending) = match result {
         Ok(executed) => {
             let mut finished = Finished::from_outcome(
@@ -228,8 +246,8 @@ pub(super) fn run(
             let plan = continuation
                 .cloned()
                 .unwrap_or_else(|| TransferContinuation::unstarted(observed));
-            let cancelled =
-                cancellation.is_cancelled() && error.kind() == io::ErrorKind::Interrupted;
+            let cancelled = refused
+                || cancellation.is_cancelled() && error.kind() == io::ErrorKind::Interrupted;
             let outcome = if cancelled {
                 plan.cancelled()
             } else {
@@ -282,6 +300,39 @@ impl Interaction {
     pub(super) fn with_scan(mut self, sources: Vec<PathBuf>) -> Self {
         self.scan = Some(Scan::start(sources));
         self
+    }
+
+    /// Ask when the counted selection does not fit its destination. Returns
+    /// whether to start.
+    fn preflight(&mut self, request: &TransferRequest, cancellation: &Cancellation) -> bool {
+        let Some(scan) = &self.scan else {
+            return true;
+        };
+        if !transfer_preflight::writes_content(request) {
+            return true;
+        }
+        let deadline = Instant::now() + PREFLIGHT_WAIT;
+        loop {
+            // A destination that cannot be measured is left to the transfer.
+            let Some(capacity) = Capacity::of(&request.destination) else {
+                return true;
+            };
+            let (contents, done) = scan.contents();
+            if let Some(shortage) = capacity.shortage(&contents) {
+                let question = TransferQuestion::Shortage {
+                    destination: request.destination.clone(),
+                    shortage,
+                };
+                match self.publication.ask(question, self.recovery, cancellation) {
+                    TransferReply::Retry => continue,
+                    reply => return reply == TransferReply::Continue,
+                }
+            }
+            if done || cancellation.is_cancelled() || Instant::now() >= deadline {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     fn progress(&self, path: PathBuf, verifying: bool) -> TransferProgress {
