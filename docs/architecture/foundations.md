@@ -540,8 +540,8 @@ path-keyed pixel cache, so a later load sees file changes, and they never decode
 during rendering.
 
 **GTK's settings name the icon theme.** Canopa's configuration does not own an
-icon theme. Reading GTK's `settings.ini` means Canopa and GTK applications in the
-session always agree. dconf and KDE settings are not read.
+icon theme. Canopa reads GTK's `settings.ini` and passes the choice on to GTK applications
+([ADR 0170](../adr/0170-follow-canopa-appearance-in-gtk-applications.md)), so they agree. dconf and KDE settings are not read.
 
 **Own MIME and thumbnail code, no GIO.** The shared-mime-info and thumbnail
 formats are small; reading them with Canopa's bounded reads keeps every input

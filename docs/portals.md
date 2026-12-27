@@ -262,6 +262,22 @@ taken from the `appearance` block of `config.kdl` (see
 | `contrast` | 1 with `high-contrast #true`, otherwise 0 |
 | `reduced-motion` | 1 with `reduced-motion #true`, otherwise 0 |
 
+It also publishes GTK's own keys in `org.gnome.desktop.interface`, so that GTK 3
+applications in a sandbox follow Canopa too:
+
+| Key | Value |
+| --- | --- |
+| `color-scheme` | `prefer-dark` or `default` |
+| `gtk-theme` | `gtk-theme-name` from GTK's `settings.ini`, otherwise `Adwaita-dark` or `Adwaita` |
+| `icon-theme` | The icon theme Canopa uses ([Icons](theme-customization.md#icons)) |
+| `font-name` | The first `typography` family and the body size, in points |
+| `cursor-theme` | `gtk-cursor-theme-name` from `settings.ini` |
+| `cursor-size` | The cursor size chosen in Settings, otherwise `gtk-cursor-theme-size` |
+
+A key without a source is not published. For applications outside a sandbox, the
+Canopa session writes the same values to GSettings; see
+[GTK applications](theme-customization.md#gtk-applications).
+
 A change emits `SettingChanged` for each value that actually changed.
 Applications decide how to use these preferences. Read what applications see:
 

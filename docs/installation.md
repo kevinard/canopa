@@ -88,8 +88,8 @@ Select **Canopa** in your login manager. From a text console, run `canopa-sessio
 
 `canopa-session.target` starts `canopa-shell`, `canopa-notify`, `canopa-wallpaper`,
 `canopa-lock`, `canopa-polkit`, `canopa-idle` and `canopa-display-profiles` (which
-applies saved display profiles and the lid-close choice). Each one restarts
-independently. The target only starts when `CANOPA_SESSION=1`, so other desktops
+applies saved display profiles and the lid-close choice, and passes the appearance on
+to GTK applications). Each one restarts independently. The target only starts when `CANOPA_SESSION=1`, so other desktops
 on the same account never start Canopa companions.
 
 When the compositor exits, or `canopa-session` receives SIGINT, SIGTERM or SIGHUP,

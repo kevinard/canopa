@@ -3,9 +3,9 @@
 //! Source of truth: `gtk-icon-theme-name` in the `[Settings]` group of GTK's
 //! `settings.ini`, GTK 4 before GTK 3, in `$XDG_CONFIG_HOME` before each
 //! `$XDG_CONFIG_DIRS` entry. Canopa's shared configuration and Settings portal
-//! do not own an icon theme; GTK applications on a non-GNOME session read the
-//! same file, so both agree. dconf (`org.gnome.desktop.interface icon-theme`)
-//! is not read. Applications may still apply their own explicit override.
+//! do not own an icon theme; they pass this one on to GTK applications
+//! (`canopa_config::gtk`), so both agree. dconf
+//! (`org.gnome.desktop.interface icon-theme`) is not read. Applications may still apply their own explicit override.
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
@@ -44,10 +44,22 @@ pub fn settings_files() -> Vec<PathBuf> {
 
 /// The first valid `gtk-icon-theme-name` among `files`.
 pub fn theme_from_files(files: &[PathBuf]) -> Option<String> {
-    files.iter().find_map(|file| theme_from_file(file))
+    setting_from_files(files, "gtk-icon-theme-name", valid_theme_name)
 }
 
-fn theme_from_file(file: &Path) -> Option<String> {
+/// The first value of `name` in the `[Settings]` groups of `files` that
+/// `valid` accepts.
+pub fn setting_from_files(
+    files: &[PathBuf],
+    name: &str,
+    valid: impl Fn(&str) -> bool,
+) -> Option<String> {
+    files
+        .iter()
+        .find_map(|file| setting_from_file(file, name).filter(|value| valid(value)))
+}
+
+fn setting_from_file(file: &Path, name: &str) -> Option<String> {
     let bytes = crate::read_bounded(file, MAX_SETTINGS_BYTES).ok()?;
     let source = std::str::from_utf8(&bytes).ok()?;
     let mut in_settings = false;
@@ -60,10 +72,9 @@ fn theme_from_file(file: &Path) -> Option<String> {
             continue;
         }
         if let Some((key, value)) = line.split_once('=')
-            && key.trim() == "gtk-icon-theme-name"
+            && key.trim() == name
         {
-            let value = value.trim().trim_matches('"');
-            return valid_theme_name(value).then(|| value.to_owned());
+            return Some(value.trim().trim_matches('"').to_owned());
         }
     }
     None

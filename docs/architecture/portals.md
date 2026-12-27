@@ -164,7 +164,9 @@ opened with.
 backend version 1: `Read`, `ReadAll` (empty filter, exact name, `*` and
 trailing `.*` patterns) and `SettingChanged`. It publishes `color-scheme`,
 `accent-color`, `contrast` and `reduced-motion` in `org.freedesktop.appearance`,
-computed from the effective appearance. Unknown keys return
+computed from the effective appearance, and GTK's interface settings in
+`org.gnome.desktop.interface`, derived by `canopa_config::gtk`
+([ADR 0170](../adr/0170-follow-canopa-appearance-in-gtk-applications.md)). Unknown keys return
 `org.freedesktop.portal.Error.NotFound`. The frontend adds public version 2 and
 `ReadOne`.
 
