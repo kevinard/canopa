@@ -225,8 +225,8 @@ can be cancelled, but they are not undoable.
 ## Undo
 
 Ctrl+Z undoes the latest file operation, from any window, even after Files restarts.
-It covers copy, move, rename, bulk Rename, new folders and documents, Trash and
-Recovery copies. Files keeps the latest 100 operations. There is no Redo.
+It covers copy, move, rename, bulk Rename, new folders and documents, permission
+changes, Trash and Recovery copies. Files keeps the latest 100 operations. There is no Redo.
 
 Undo never destroys newer work. When something changed since the operation, it asks
 first, for example:
@@ -237,13 +237,14 @@ first, for example:
   Recovery** keeps the edited version safe before undoing the copy.
 - A created folder now contains other files: **Keep item** leaves the folder and its
   contents.
+- An item's permissions were changed again elsewhere: **Finish step** leaves them.
 - An item cannot be inspected (for example, its drive is disconnected): **Skip**
   keeps the step for later; **Finish step** gives it up and keeps any saved version
   in Recovery.
 
 **Skip** always leaves the step available for a later Undo, and Escape cancels the
-rest. Permanent deletion, Empty Trash, archives, custom actions, permission changes
-in Properties, and mounting or unmounting are not undoable.
+rest. Permanent deletion, Empty Trash, archives, custom actions, and mounting or
+unmounting are not undoable.
 
 ## Trash
 
@@ -287,8 +288,8 @@ items. Do not delete those folders by hand; use Recovery.
 Alt+Return shows the selection's properties: size, dates, type, the application it
 opens with (**Change…**), image dimensions, link target, owner, group and access
 levels. You can rename from the name field (Enter), change access levels and toggle
-**Allow executing as a program**; access changes apply immediately and are not
-undoable. They apply only to the item shown: a symbolic link is never followed, and
+**Allow executing as a program**; each access change is an operation you can undo.
+It applies only to the item shown: a symbolic link is never followed, and
 an item replaced since Properties read it is refused. A Properties window another
 application opened (FileManager1 `ShowItemProperties`) only shows the items. **Copy locations** (Ctrl+C) copies the items' `file://` URIs.
 

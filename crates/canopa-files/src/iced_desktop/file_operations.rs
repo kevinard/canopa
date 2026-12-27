@@ -597,6 +597,7 @@ impl Desktop {
                             && self.operations_window.is_none()
                             && self.trash_window.is_none()
                             && self.recovery_window.is_none()
+                            && self.properties.is_empty()
                         {
                             self.show_operations()
                         } else {
@@ -864,6 +865,10 @@ impl Desktop {
                 refreshed.reveal = Some(output);
             }
             tasks.push(self.refresh_after_operation(&refreshed));
+            tasks.push(self.refresh_properties(
+                |path| refreshed.refresh_all || refreshed.affected.iter().any(|item| item == path),
+                job.error.as_deref(),
+            ));
             if let Some(report) = &job.trash
                 && !report.unavailable.is_empty()
             {

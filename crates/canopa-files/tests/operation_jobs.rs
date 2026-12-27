@@ -185,6 +185,36 @@ fn an_admitted_folder_creation_changes_the_actual_directory_and_publishes_shared
 }
 
 #[test]
+fn an_admitted_permission_change_finishes_and_can_be_undone() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let temporary = tempfile::tempdir().unwrap();
+    let file = temporary.path().join("notes.txt");
+    fs::write(&file, b"x").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    let service = OperationJobs::start(
+        temporary.path().join("state/operations.sqlite3"),
+        temporary.path().join("state/volumes.json"),
+    )
+    .unwrap();
+    wait_for(|| (!service.snapshot().initializing).then_some(()));
+    let shown = fs::metadata(&file).unwrap();
+    let run = |request| {
+        let mut admission = service.submit(request, None).unwrap();
+        let id = wait_for(|| admission.try_recv().unwrap()).unwrap();
+        wait_for_phase(&service, id, Phase::Finished);
+        fs::metadata(&file).unwrap().mode() & 0o7777
+    };
+    let mode = run(Request::Mutation(OperationRequest::SetAccess {
+        path: file.clone(),
+        identity: (shown.dev(), shown.ino()),
+        mode: 0o600,
+    }));
+    assert_eq!(mode, 0o600);
+    let undo = service.snapshot().undo.unwrap();
+    assert_eq!(run(Request::Undo { expected: undo.id }), 0o644);
+}
+
+#[test]
 fn queue_changes_wake_the_renderer_without_polling_or_accumulating_snapshots() {
     let temporary = tempfile::tempdir().unwrap();
     let service = OperationJobs::start(

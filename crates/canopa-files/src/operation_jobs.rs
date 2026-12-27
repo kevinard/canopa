@@ -1852,7 +1852,7 @@ impl Worker {
                                 let outcome = execution.rename_batch(&renames, observed, &cancellation)?;
                                 return batch_rename_completion(&renames, outcome);
                             }
-                            request @ (OperationRequest::CreateFolder { .. } | OperationRequest::CreateFile { .. }) => execution.mutate(request, &cancellation),
+                            request @ (OperationRequest::CreateFolder { .. } | OperationRequest::CreateFile { .. } | OperationRequest::SetAccess { .. }) => execution.mutate(request, &cancellation),
                         };
                         result
                             .map(|outcome| Completion { summary: outcome.summary, detail: None, transfer: None, trash: None, restore: None, delete: None, recovery: None, mutation_confirmation: outcome.confirmation })
@@ -2505,6 +2505,9 @@ impl Request {
                             template.is_absolute() && template.file_name().is_some()
                         })
                 }
+                Self::Mutation(OperationRequest::SetAccess { path, mode, .. }) => {
+                    path.file_name().is_some() && mode & !0o7777 == 0
+                }
                 Self::Mutation(OperationRequest::RenameBatch { renames }) => {
                     crate::operations::rename_batch::order(renames).is_ok()
                 }
@@ -2534,6 +2537,9 @@ impl Request {
             }
             Self::Mutation(OperationRequest::CreateFile { path, .. }) => {
                 fl!("files-job-create-file", name = name(path))
+            }
+            Self::Mutation(OperationRequest::SetAccess { path, .. }) => {
+                fl!("files-job-set-access", name = name(path))
             }
             Self::Mutation(OperationRequest::RenameBatch { renames }) => {
                 fl!("files-job-rename-batch", count = renames.len())
@@ -2600,7 +2606,9 @@ impl Request {
                 .chain(std::iter::once(destination.clone()))
                 .collect(),
             Self::Mutation(
-                OperationRequest::CreateFolder { path } | OperationRequest::CreateFile { path, .. },
+                OperationRequest::CreateFolder { path }
+                | OperationRequest::CreateFile { path, .. }
+                | OperationRequest::SetAccess { path, .. },
             ) => vec![path.clone()],
             Self::Mutation(OperationRequest::RenameBatch { renames }) => renames
                 .iter()

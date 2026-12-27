@@ -536,6 +536,7 @@ files-undo-explain-unavailable-created-folder = The created folder cannot be ins
 files-undo-explain-merge-remainder = Items remain in the merged destination. Move remaining items continues the return while handling new conflicts. Keep remaining items leaves them here and finishes this branch. Skip lets you decide later.
 files-undo-explain-merge = A folder used by this partial Merge has moved, changed or cannot be inspected. Restore its original location or access to continue. Finish this Merge leaves files in place and preserves saved previous destinations in Recovery. Already returned items stay where they are.
 files-undo-explain-changed-copy = This copied item has changed since the copy. Move changed item to Recovery preserves its newer contents before undoing the copy. Keep item leaves it here and finishes its copy step; Skip lets you decide later.
+files-undo-explain-changed-access = The permissions of this item changed again, or the item was replaced or cannot be found. Finish step leaves its permissions as they are; Skip lets you decide later.
 files-undo-explain-changed-retained = The saved version has changed. Review the saved and current items before choosing to use it. Keep item preserves the current item and finishes this step, retaining protected versions in Recovery.
 files-undo-explain-changed-move = The moved item or its destination has changed. Return item returns the reviewed current item and preserves any saved previous destination. Keep item leaves the current item in place and finishes this step. Skip keeps it for later.
 files-undo-explain-unavailable-move = The moved item cannot be inspected. Restore its location or access before continuing. Restore previous destination returns only that saved version when available. Finish step leaves the moved item untouched and preserves protected data in Recovery.
@@ -588,6 +589,7 @@ files-job-recover = Recover { $name }
 files-job-create-folder = Create folder { $name }
 files-job-rename = Rename { $source } to { $destination }
 files-job-create-file = Create document { $name }
+files-job-set-access = Change permissions of { $name }
 files-job-rename-batch = { $count ->
     [one] Rename { $count } item
    *[other] Rename { $count } items
@@ -722,6 +724,7 @@ files-history-kept-undo-folder = Kept interrupted Undo work folder
 files-history-create-folder = create folder { $name }
 files-history-rename = rename { $source } to { $destination }
 files-history-create-file = create file { $name }
+files-history-set-access = change permissions of { $name }
 files-history-rename-batch = { $count ->
     [one] rename { $count } item
    *[other] rename { $count } items
