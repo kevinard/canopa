@@ -880,4 +880,5 @@ runs in the private desktop harness (`scripts/run-desktop-acceptance.py`,
 - XDG user directories are read at launch; restart Files after changing them.
 - `StartupId` from FileManager1 is carried but not used as an activation token for focus.
 - On Niri without the Smithay fix shipped in `canopa-compositor`, cancelling a drag may still deliver a drop.
+- On Niri, starting another drag into Files while it still copies from an earlier one tells the earlier source its drag was cancelled; the copy completes (kevinard/smithay#6).
 - A running owner keeps its old executable after an update until it is quit.
