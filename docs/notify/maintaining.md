@@ -150,8 +150,10 @@ exist and no `--database` is given, startup imports a socket-adjacent
 ## Notification portal check
 
 `scripts/test-notification-portal.py` runs the Notify backend with the public
-`xdg-desktop-portal` frontend on a private desktop and exercises default and named
-actions, typed targets, withdrawal and application exit:
+`xdg-desktop-portal` frontend on a private desktop. It exercises default and named
+actions, typed targets, withdrawal, application exit, every version 2 display hint,
+category and button purpose, and a reply typed into the banner. It also checks that
+the reply text is in no history file, log or feed:
 
 ```sh
 python3 scripts/test-notification-portal.py --binary target/debug/canopa-notify \
@@ -160,7 +162,16 @@ python3 scripts/test-notification-portal.py --binary target/debug/canopa-notify 
 ```
 
 `--shell-binary` adds native Notification Center input; `--scheme light` and
-`--scale 1.25` cover the second appearance.
+`--scale 1.25` cover the second appearance. `--frontend` selects another
+`xdg-desktop-portal`, such as the one Canopa installs in `/usr/lib/canopa/`.
+`wtype` types the reply. `result.json` records the versions of both sides.
+
+The checks passed with these versions:
+
+| Frontend | Backend |
+| --- | --- |
+| `xdg-desktop-portal` 1.22.2 (Arch Linux) | `canopa-notify` 0.1.0 |
+| `xdg-desktop-portal` 1.22.1 (Canopa fork) | `canopa-notify` 0.1.0 |
 
 ## Desktop acceptance
 

@@ -7,6 +7,8 @@ import os
 import re
 from pathlib import Path
 import shutil
+import socket as sockets
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = 'org.canopa.PortalNotificationFixture'
 BACKEND = 'org.freedesktop.impl.portal.desktop.canopa.notify'
 PATH = '/org/freedesktop/portal/desktop'
+NOTIFICATION = 'org.freedesktop.portal.Notification'
+CATEGORIES = ['im.received', 'alarm.ringing', 'call.incoming']
+# Button purposes and the label Notify gives one without its own.
+PURPOSES = {'im.reply-with-text': 'Reply', 'call.accept': 'Answer', 'call.decline': 'Decline',
+            'call.hang-up': 'Hang up', 'call.enable-speakerphone': 'Speaker on',
+            'call.disable-speakerphone': 'Speaker off'}
 sys.dont_write_bytecode = True
 
 
@@ -74,14 +82,15 @@ def application(mode, output):
     connection.flush_sync(None)
 
 
-def verify(binary, session, scheme, scale, shell_binary):
+def verify(binary, frontend, session, scheme, scale, shell_binary):
     from gi.repository import Gio, GLib
     from PIL import ImageChops
     home = session.runtime / 'home'
     home.mkdir()
     config = session.runtime / 'config/canopa/config.kdl'
     config.parent.mkdir(parents=True)
-    config.write_text(f'schema-version 1\nappearance {{ color-scheme "{scheme}"; }}\nnotifications {{ sound enabled=#false; }}\n')
+    # One application sends every case here, faster than the burst cooldown allows.
+    config.write_text(f'schema-version 1\nappearance {{ color-scheme "{scheme}"; }}\nnotifications {{ sound enabled=#false; cooldown enabled=#false; app "{APP}.Direct" lock-screen="content"; }}\n')
     if shell_binary:
         with config.open('a') as stream:
             stream.write('shell {\nbar "test" { edge "top"; collapsed-width 44; modules { start "notifications"; }; }\nmodules { module "notifications"; }\n}\n')
@@ -143,7 +152,6 @@ def verify(binary, session, scheme, scale, shell_binary):
     backend_pid = call('org.freedesktop.DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', '(s)', (BACKEND,))[0]
     assert Path(f'/proc/{backend_pid}/exe').resolve() == binary
     session.wait_for(socket.exists, 'activated Notify control socket')
-    frontend = next(path for path in [Path('/usr/lib/xdg-desktop-portal'), Path('/usr/libexec/xdg-desktop-portal')] if path.is_file())
     session.start([str(frontend), '--verbose'], 'frontend.log')
     def frontend_ready():
         try:
@@ -151,6 +159,8 @@ def verify(binary, session, scheme, scale, shell_binary):
         except GLib.Error:
             return False
     session.wait_for(frontend_ready, 'public Notification frontend')
+    server = connection.call_sync('org.freedesktop.Notifications', '/org/freedesktop/Notifications',
+        'org.freedesktop.Notifications', 'GetServerInformation', None, None, Gio.DBusCallFlags.NONE, 5000, None).unpack()
     pointer = session.build_pointer()
     baseline = session.capture('baseline.png')
 
@@ -254,8 +264,144 @@ def verify(binary, session, scheme, scale, shell_binary):
     public('RemoveNotification', '(s)', ('withdraw-fixture',))
     session.wait_for(lambda: not active(), 'public notification withdrawal')
     checks.append('public withdrawal closes the correct application notification')
+
+    def add(identifier, title, *, hints=(), buttons=(), **fields):
+        values = {'title': GLib.Variant('s', title), **fields}
+        if hints:
+            values['display-hint'] = GLib.Variant('as', list(hints))
+        if buttons:
+            values['buttons'] = GLib.Variant('aa{sv}', list(buttons))
+        public('AddNotification', '(sa{sv})', (identifier, values))
+
+    def titles():
+        return [row['accepted_notification']['summary'] for row in active()]
+
+    def withdraw(identifier):
+        public('RemoveNotification', '(s)', (identifier,))
+        session.wait_for(lambda: not active() and banner() is None, f'{identifier} withdrawal')
+
+    def banner():
+        return ImageChops.difference(baseline, session.capture('state.png')).getbbox()
+
+    def lock_screen():
+        # Read-only feed that Canopa Lock subscribes to; its first line is the current state.
+        with sockets.socket(sockets.AF_UNIX) as feed:
+            feed.settimeout(5)
+            feed.connect(str(socket))
+            feed.sendall(b'lock-screen-subscribe-v1\n')
+            with feed.makefile() as lines:
+                return json.loads(next(line for line in lines if line.startswith('{')))['entries']
+
+    def stored():
+        database = session.runtime / 'state/canopa-notify/history.db'
+        with sqlite3.connect(f'file:{database}?mode=ro', uri=True) as connection:
+            return [row[0] for row in connection.execute('select summary from notification_threads')]
+
+    def next_signal(name):
+        seen = len(signals)
+        return lambda: session.wait_for(lambda: (drain(), signals[seen] if len(signals) > seen else None)[1], name)
+
+    def options(destination, interface):
+        return call(destination, 'org.freedesktop.DBus.Properties', 'Get', '(ss)', (interface, 'SupportedOptions'))[0]
+    offered = options('org.freedesktop.portal.Desktop', NOTIFICATION)
+    assert offered == options(BACKEND, 'org.freedesktop.impl.portal.Notification'), offered
+    assert offered['category'] == CATEGORIES and offered['button-purpose'] == list(PURPOSES), offered
+    checks.append('frontend offers exactly the categories and button purposes of the backend')
+
+    add('transient', 'Transient banner', hints=['transient'])
+    frame('hint-transient.png')
+    assert titles() == [] and 'Transient banner' not in stored(), stored()
+    withdraw('transient')
+    checks.append('transient shows a banner and stays out of history')
+
+    add('tray', 'Tray only', hints=['tray'])
+    session.wait_for(lambda: titles() == ['Tray only'], 'tray notification')
+    time.sleep(1)
+    assert banner() is None, 'a tray notification drew a banner'
+    assert 'Tray only' in stored()
+    withdraw('tray')
+    checks.append('tray keeps a notification in the Center without a banner')
+
+    button = {'label': GLib.Variant('s', 'Pause'), 'action': GLib.Variant('s', 'pause')}
+    add('persistent', 'Persistent', hints=['persistent'], buttons=[button])
+    left, top, right, bottom = frame('hint-persistent.png')
+    signal = next_signal('persistent button')
+    click(left + (right-left) * .5, bottom - 32)
+    assert signal().unpack()[:2] == ('persistent', 'pause')
+    time.sleep(.5)
+    assert titles() == ['Persistent'], 'an action ended a persistent notification'
+    withdraw('persistent')
+    checks.append('persistent survives its own action until it is withdrawn')
+
+    add('update', 'First')
+    frame('hint-first.png')
+    session.wait_for(lambda: banner() is None, 'the banner closes by itself')
+    add('update', 'Quiet update')
+    session.wait_for(lambda: titles() == ['Quiet update'], 'quiet replacement')
+    time.sleep(1)
+    assert banner() is None, 'an ordinary update reopened its banner'
+    add('update', 'Shown as new', hints=['show-as-new'])
+    frame('hint-show-as-new.png')
+    assert titles() == ['Shown as new']
+    withdraw('update')
+    checks.append('an update stays quiet once its banner closed, and show-as-new reopens it')
+
+    urgent = {'priority': GLib.Variant('s', 'urgent')}
+    for hints, expected in [([], ['Pager']), (['hide-content-on-lock-screen'], ['New notification']),
+                            (['hide-on-lock-screen'], [])]:
+        add('lock', 'Pager', hints=hints, **urgent)
+        session.wait_for(lambda: titles() == ['Pager'], 'urgent notification')
+        entries = lock_screen()
+        assert [entry['text'] for entry in entries] == expected, (hints, entries)
+        withdraw('lock')
+    checks.append('both lock-screen hints limit what the lock screen receives')
+
+    call_purposes = [purpose for purpose in PURPOSES if purpose.startswith('call.')]
+    for category in CATEGORIES:
+        purposes = ['im.reply-with-text'] if category == 'im.received' else call_purposes if category == 'call.incoming' else []
+        add(category, category, category=GLib.Variant('s', category),
+            buttons=[{'purpose': GLib.Variant('s', purpose), 'action': GLib.Variant('s', purpose)} for purpose in purposes])
+        rows = session.wait_for(active, category)
+        accepted = rows[0]['accepted_notification']
+        assert accepted['category'] == category, accepted
+        labels = [action['label'] for action in accepted['actions'] if action['key'] != 'default']
+        assert labels == [PURPOSES[purpose] for purpose in purposes], labels
+        frame(f'category-{category}.png')
+        withdraw(category)
+    checks.append('every category and button purpose reaches Notify with its label')
+
+    text = 'zebra reply 4711'
+    add('reply', 'Alice', category=GLib.Variant('s', 'im.received'), buttons=[{
+        'purpose': GLib.Variant('s', 'im.reply-with-text'), 'action': GLib.Variant('s', 'answer'),
+        'target': GLib.Variant('(si)', ('thread', 7))}])
+    left, top, right, bottom = frame('reply-button.png')
+    signal = next_signal('inline reply')
+    click(left + (right-left) * .5, bottom - 32)
+    time.sleep(1)
+    session.run(['wtype', text])
+    time.sleep(.5)
+    session.capture('reply-composer.png')
+    session.run(['wtype', '-k', 'Return'])
+    signal = signal()
+    identifier, action, parameters = signal.unpack()
+    assert (identifier, action) == ('reply', 'answer'), signal
+    target = signal.get_child_value(2).get_child_value(0).get_variant()
+    assert target.get_type_string() == '(si)' and target.unpack() == ('thread', 7), signal
+    assert parameters[1].get('activation-token') and parameters[1]['activation-token'] not in tokens, signal
+    assert parameters[2:] == [text], signal
+    tokens.append(parameters[1]['activation-token'])
+    session.wait_for(lambda: not active(), 'reply retires its notification')
+    checks.append('a typed reply follows the target and platform data')
+
+    # The daemon was activated by the private bus, so its log is the bus log.
+    places = [*(session.runtime / 'state').rglob('*'), session.output / 'dbus.log', session.output / 'frontend.log']
+    leaks = [str(path) for path in places if path.is_file() and text.encode() in path.read_bytes()]
+    center = session.run([str(binary), 'ctl', '--socket', str(socket), 'active', '--json'])
+    assert not leaks and text not in center and text not in json.dumps(lock_screen()), leaks
+    assert 'Alice' in stored(), 'the reply check must read the history in use'
+    checks.append('reply text is in no history file, log or feed')
     if shell_binary:
-        session.env.update(RUST_LOG='canopa_shell=debug', NO_AT_BRIDGE='1')
+        session.env.update(RUST_LOG='canopa_shell=debug', NO_AT_BRIDGE='1', NO_COLOR='1')
         session.start([str(shell_binary), '--canopa-config', str(config)], 'shell.log')
         def shell_layers(count):
             layers = json.loads(session.run(['niri', 'msg', '--json', 'layers']))
@@ -281,7 +427,7 @@ def verify(binary, session, scheme, scale, shell_binary):
         session.wait_for(center_drawn, 'drawn Notification Center reading panel')
         # Center geometry is fixed by the small private shell configuration;
         # keep a capture for reviewing the native target before accepting it.
-        click(124, 240)
+        click(152, 209)
         def center_signal():
             drain()
             return next((signal for signal in signals if signal.get_child_value(1).unpack() == 'chosen-center'), None)
@@ -300,7 +446,9 @@ def verify(binary, session, scheme, scale, shell_binary):
     # Leave the live desktop untouched; every process and resource is fixture-owned.
     session.env['WAYLAND_DEBUG'] = '0'
     return dict(passed=True, checks=checks, scheme=scheme, scale=scale, daemon_pid=backend_pid,
-                shipped_activation=True)
+                shipped_activation=True,
+                frontend=subprocess.check_output([str(frontend), '--version'], text=True).strip(),
+                backend='canopa-notify ' + server[2])
 
 
 def main():
@@ -309,11 +457,15 @@ def main():
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, default=ROOT / 'target/debug/canopa-notify')
+    parser.add_argument('--frontend', type=Path, help='xdg-desktop-portal executable (default: the installed one)')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--scheme', choices=['light', 'dark'], default='dark')
     parser.add_argument('--scale', type=float, default=1.0)
     parser.add_argument('--shell-binary', type=Path, help='Also verify native Notification Center input')
     args = parser.parse_args()
+    frontend = args.frontend or next((path for path in [Path('/usr/lib/xdg-desktop-portal'), Path('/usr/libexec/xdg-desktop-portal')] if path.is_file()), None)
+    if not frontend:
+        parser.error('install xdg-desktop-portal or pass --frontend')
     args.output.mkdir(parents=True)
     spec = importlib.util.spec_from_file_location('desktop', ROOT / 'scripts/validate-desktop.py')
     desktop = importlib.util.module_from_spec(spec)
@@ -321,7 +473,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='canopa-notification-native-') as temp:
         session = desktop.Session(Path(temp), args.output)
         try:
-            result = verify(args.binary.resolve(), session, args.scheme, args.scale,
+            result = verify(args.binary.resolve(), frontend.resolve(), session, args.scheme, args.scale,
                             args.shell_binary.resolve() if args.shell_binary else None)
             desktop.write_json(args.output / 'result.json', result)
             print(json.dumps(result))
