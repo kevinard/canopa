@@ -208,6 +208,7 @@ Other Files verifiers:
 | `verify-files-action-host.py` | Background actions and attention notifications on a private bus, no GUI |
 | `verify-files-resident.py` | Headless residency and activation of the resident owner |
 | `verify-files-startup.py` | Repeated first-window startup (`--fixture operations\|interrupted`) |
+| `verify-files-latency.py` | Time to the first and next window, idle CPU and memory, against optional budgets. `--cold` evicts the program, libraries and fonts from the page cache; `--load N` keeps N busy processes |
 | `verify-files-manager.py` | `org.freedesktop.FileManager1` cold activation from a private service directory |
 
 Files fixtures in this directory:
