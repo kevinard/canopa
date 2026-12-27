@@ -50,6 +50,21 @@ impl<M: Clone> Clone for Actions<M> {
     }
 }
 
+impl<M: 'static> Actions<M> {
+    fn map<N: 'static>(self, convert: Arc<dyn Fn(M) -> N + Send + Sync>) -> Actions<N> {
+        Actions {
+            click: self.click.map(&*convert),
+            increment: self.increment.map(&*convert),
+            decrement: self.decrement.map(&*convert),
+            expand: self.expand.map(&*convert),
+            collapse: self.collapse.map(&*convert),
+            set_value: self.set_value.map(|change| -> SetValue<N> {
+                Arc::new(move |value| change(value).map(&*convert))
+            }),
+        }
+    }
+}
+
 /// A numeric range for sliders, spin buttons and progress.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Range {
@@ -125,6 +140,43 @@ impl<M: Clone> Clone for Node<M> {
             hidden_text: self.hidden_text,
             focused: self.focused,
             actions: self.actions.clone(),
+        }
+    }
+}
+
+impl<M: 'static> Node<M> {
+    /// The same object with its messages converted.
+    pub(crate) fn map<N: 'static>(self, convert: Arc<dyn Fn(M) -> N + Send + Sync>) -> Node<N> {
+        Node {
+            role: self.role,
+            key: self.key,
+            label: self.label,
+            value: self.value,
+            description: self.description,
+            placeholder: self.placeholder,
+            range: self.range,
+            toggled: self.toggled,
+            selected: self.selected,
+            expanded: self.expanded,
+            disabled: self.disabled,
+            read_only: self.read_only,
+            required: self.required,
+            invalid: self.invalid,
+            busy: self.busy,
+            modal: self.modal,
+            multiselectable: self.multiselectable,
+            live: self.live,
+            level: self.level,
+            position: self.position,
+            shortcut: self.shortcut,
+            labelled_by: self.labelled_by,
+            described_by: self.described_by,
+            controls: self.controls,
+            active_descendant: self.active_descendant,
+            focus: self.focus,
+            hidden_text: self.hidden_text,
+            focused: self.focused,
+            actions: self.actions.map(convert),
         }
     }
 }

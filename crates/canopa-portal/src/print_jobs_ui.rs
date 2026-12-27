@@ -1,4 +1,5 @@
 //! Display-only Iced child. The backend retains policy, job proofs and secrets.
+use crate::accessibility_ui::{self as a11y, Node, semantic};
 use crate::dialog_ui;
 use crate::print::{
     jobs_review::{Command, Configuration, Entry, Response},
@@ -50,7 +51,7 @@ pub fn run(
     let handle = runtime.handle().clone();
     let result = iced::daemon(
         move || {
-            let (_, open) = window::open_dialog(
+            let (window, open) = window::open_dialog(
                 configuration
                     .context
                     .parent_window
@@ -82,6 +83,8 @@ pub fn run(
                 notice: None,
                 error: None,
                 closed: false,
+                window,
+                accessibility: Some(a11y::Accessibility::new("canopa-print-jobs", WINDOW_KEY)),
             };
             let list = app.request(Command::List { destination: None });
             (app, Task::batch([open.map(|_| Message::Opened), list]))
@@ -89,7 +92,7 @@ pub fn run(
         Review::update,
         Review::view,
     )
-    .title(|_: &Review, _| fl!("portal-window-title", title = fl!("portal-jobs-title")))
+    .title(|_: &Review, _| window_title())
     .theme(|app: &Review, _| app.theme.clone())
     .subscription(Review::subscription)
     .default_font(canopa_ui::font(&appearance))
@@ -97,6 +100,14 @@ pub fn run(
     runtime.shutdown_timeout(Duration::from_secs(1));
     result.map_err(|error| anyhow::anyhow!(error.to_string()))
 }
+
+/// The AT-SPI window of the job review.
+const WINDOW_KEY: &str = "print-jobs";
+
+fn window_title() -> String {
+    fl!("portal-window-title", title = fl!("portal-jobs-title"))
+}
+
 struct Review {
     theme: Theme,
     runtime: Handle,
@@ -110,6 +121,8 @@ struct Review {
     notice: Option<String>,
     error: Option<String>,
     closed: bool,
+    window: window::Id,
+    accessibility: Option<a11y::Accessibility<Message>>,
 }
 #[derive(Clone, Debug)]
 enum Message {
@@ -119,14 +132,31 @@ enum Message {
     Select(String),
     Authenticate,
     OpenPrinterSettings,
+    PrinterSettingsClosed,
     PrinterSettingsFailed,
     Replied(u64, Result<Response, String>),
     Close,
     Event(Event),
+    Accessibility(canopa_ui::accessibility::Event<Message>),
+}
+
+impl canopa_ui::accessibility::Message for Message {
+    fn accessibility(event: canopa_ui::accessibility::Event<Self>) -> Self {
+        Self::Accessibility(event)
+    }
 }
 impl Review {
     fn subscription(&self) -> Subscription<Message> {
-        iced::event::listen().map(Message::Event)
+        let input = iced::event::listen().map(Message::Event);
+        match &self.accessibility {
+            Some(state) => Subscription::batch([input, state.bridge.subscription()]),
+            None => input,
+        }
+    }
+    fn entry(&self) -> Option<&Entry> {
+        self.entries
+            .iter()
+            .find(|entry| Some(&entry.key) == self.selected.as_ref())
     }
     fn request(&mut self, command: Command) -> Task<Message> {
         self.busy = true;
@@ -161,7 +191,15 @@ impl Review {
             move |response| Message::Replied(generation, response),
         )
     }
+    /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Accessibility(event) = message {
+            return a11y::update(&mut self.accessibility, event);
+        }
+        let task = self.apply(message);
+        a11y::refresh(&mut self.accessibility, task)
+    }
+    fn apply(&mut self, message: Message) -> Task<Message> {
         if self.closed {
             return Task::none();
         }
@@ -173,7 +211,31 @@ impl Review {
                 ..
             })) => {
                 self.closed = true;
+                if let Some(state) = &mut self.accessibility {
+                    state.close();
+                }
                 return iced::exit();
+            }
+            Message::Opened => {
+                if let Some(state) = &mut self.accessibility {
+                    state.opened(&window_title(), self.window);
+                }
+            }
+            Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            })) => {
+                if dialog_ui::confirms(&key, modifiers) {
+                    return self.apply(Message::Authenticate);
+                }
+                if let Some(index) = dialog_ui::arrow(
+                    &key,
+                    self.entries
+                        .iter()
+                        .position(|entry| Some(&entry.key) == self.selected.as_ref()),
+                    self.entries.len(),
+                ) {
+                    return self.apply(Message::Select(self.entries[index].key.clone()));
+                }
             }
             Message::OpenPrinterSettings => {
                 self.notice = None;
@@ -185,7 +247,7 @@ impl Review {
                 });
                 return Task::future(async move {
                     match launch.await {
-                        Ok(Ok(status)) if status.success() => Message::Opened,
+                        Ok(Ok(status)) if status.success() => Message::PrinterSettingsClosed,
                         _ => Message::PrinterSettingsFailed,
                     }
                 });
@@ -215,11 +277,9 @@ impl Review {
                 self.selected = Some(key);
             }
             Message::Authenticate if !self.busy => {
-                if let Some(entry) = self
-                    .entries
-                    .iter()
-                    .find(|entry| Some(&entry.key) == self.selected.as_ref() && entry.authenticate)
-                {
+                if let Some(entry) = self.entry().filter(|entry| {
+                    entry.status == Status::NeedsAuthentication && entry.authenticate
+                }) {
                     let key = entry.key.clone();
                     self.notice = None;
                     return self.request(Command::Authenticate { key });
@@ -280,9 +340,33 @@ impl Review {
         Task::none()
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
+        a11y::dialog_window(
+            WINDOW_KEY,
+            window_title(),
+            Node::dialog(fl!("portal-jobs-title"))
+                .key("print-jobs-dialog")
+                .busy(self.busy),
+            self.content(),
+        )
+    }
+    fn content(&self) -> Element<'_, Message> {
         let mut entries = column![].spacing(8).width(Length::Fill);
-        for entry in &self.entries {
-            entries = entries.push(
+        for (index, entry) in self.entries.iter().enumerate() {
+            let selected = self.selected.as_ref() == Some(&entry.key);
+            let select = (!self.busy).then(|| Message::Select(entry.key.clone()));
+            entries = entries.push(semantic(
+                Node::option(&entry.title, selected)
+                    .key(format!("print-job-{}", entry.key))
+                    .description(fl!(
+                        "portal-jobs-entry",
+                        job = entry.job.to_string(),
+                        status = status(entry.status)
+                    ))
+                    .position(index + 1, self.entries.len())
+                    .disabled(self.busy)
+                    .focused(selected)
+                    .hide_text()
+                    .on_click(select.clone()),
                 canopa_ui::action(
                     column![
                         text(&entry.title).size(16),
@@ -294,30 +378,37 @@ impl Review {
                         .size(13)
                     ]
                     .spacing(5),
-                    (!self.busy).then(|| Message::Select(entry.key.clone())),
+                    select,
                     canopa_ui::Action::Normal,
-                    self.selected.as_ref() == Some(&entry.key),
+                    selected,
                 )
                 .width(Length::Fill),
-            );
+            ));
         }
-        let details: Element<'_, Message> = if let Some(entry) = self
-            .entries
-            .iter()
-            .find(|entry| Some(&entry.key) == self.selected.as_ref())
-        {
+        let details: Element<'_, Message> = if let Some(entry) = self.entry() {
             let mut details = column![
-                dialog_ui::heading(&entry.title),
+                semantic(
+                    Node::heading(&entry.title, 2),
+                    dialog_ui::heading(&entry.title)
+                ),
                 text(status(entry.status)),
                 text(fl!("portal-jobs-existing-document"))
             ]
             .spacing(16);
             if entry.status == Status::NeedsAuthentication {
-                details = details.push(canopa_ui::action(
-                    text(fl!("portal-jobs-sign-in")),
-                    (!self.busy && entry.authenticate).then_some(Message::Authenticate),
-                    canopa_ui::Action::Normal,
-                    true,
+                let sign_in = (!self.busy && entry.authenticate).then_some(Message::Authenticate);
+                details = details.push(semantic(
+                    Node::button(fl!("portal-jobs-sign-in"))
+                        .key("print-jobs-sign-in")
+                        .shortcut("Ctrl+Enter")
+                        .disabled(sign_in.is_none())
+                        .on_click(sign_in.clone()),
+                    canopa_ui::action(
+                        text(fl!("portal-jobs-sign-in")),
+                        sign_in,
+                        canopa_ui::Action::Normal,
+                        true,
+                    ),
                 ));
                 if !entry.authenticate {
                     details = details.push(text(fl!("portal-jobs-identity-unconfirmed")));
@@ -340,32 +431,33 @@ impl Review {
             } else {
                 Some(fl!("portal-jobs-held-hint"))
             };
-            let mut summary = column![
-                dialog_ui::heading(if self.busy {
-                    fl!("portal-recovery-checking")
-                } else if self.error.is_some() {
-                    fl!("portal-jobs-unavailable")
-                } else if self.printers.is_empty() {
-                    fl!("portal-jobs-no-printers")
-                } else if self.destination.is_none() {
-                    fl!("portal-jobs-select-printer")
-                } else if self.entries.is_empty() {
-                    fl!("portal-jobs-empty")
-                } else {
-                    fl!("portal-jobs-select-job")
-                })
-                .size(18)
-            ]
+            let summary = if self.busy {
+                fl!("portal-recovery-checking")
+            } else if self.error.is_some() {
+                fl!("portal-jobs-unavailable")
+            } else if self.printers.is_empty() {
+                fl!("portal-jobs-no-printers")
+            } else if self.destination.is_none() {
+                fl!("portal-jobs-select-printer")
+            } else if self.entries.is_empty() {
+                fl!("portal-jobs-empty")
+            } else {
+                fl!("portal-jobs-select-job")
+            };
+            let mut summary = column![semantic(
+                Node::status(summary.clone()).key("print-jobs-status"),
+                dialog_ui::heading(summary).size(18),
+            )]
             .spacing(8);
             if let Some(detail) = empty_detail {
                 summary = summary.push(dialog_ui::detail(detail));
             }
             if self.printers.is_empty() && !self.busy && self.error.is_none() {
-                summary = summary.push(dialog_ui::action(
-                    text(fl!("portal-jobs-open-settings")),
+                summary = summary.push(dialog_ui::labelled(
+                    "print-jobs-settings",
+                    fl!("portal-jobs-open-settings"),
                     Some(Message::OpenPrinterSettings),
                     canopa_ui::Action::Normal,
-                    false,
                 ));
             }
             summary.into()
@@ -373,24 +465,23 @@ impl Review {
         let selected = self
             .printers
             .iter()
-            .find(|choice| Some(&choice.destination) == self.destination.as_ref())
-            .cloned();
+            .position(|choice| Some(&choice.destination) == self.destination.as_ref());
         let details = container(details)
             .padding(16)
             .width(Length::Fill)
             .style(dialog_ui::card);
         let mut content = column![
             canopa_ui::direction::row([
-                dialog_ui::heading(fl!("portal-jobs-title"))
-                    .width(Length::Fill)
-                    .into(),
-                dialog_ui::action(
-                    text(fl!("portal-print-refresh")),
+                semantic(
+                    Node::heading(fl!("portal-jobs-title"), 1),
+                    dialog_ui::heading(fl!("portal-jobs-title")).width(Length::Fill),
+                ),
+                dialog_ui::labelled(
+                    "print-jobs-refresh",
+                    fl!("portal-print-refresh"),
                     (!self.busy).then_some(Message::Refresh),
                     canopa_ui::Action::Normal,
-                    false,
-                )
-                .into(),
+                ),
             ])
             .align_y(iced::Center)
             .spacing(10),
@@ -400,9 +491,24 @@ impl Review {
             content = content.push(
                 column![
                     dialog_ui::section(fl!("portal-jobs-printer")),
-                    pick_list(self.printers.clone(), selected, Message::Destination)
+                    a11y::combo_box(
+                        "print-jobs-printer",
+                        fl!("portal-jobs-printer"),
+                        self.printers
+                            .iter()
+                            .map(|choice| {
+                                (choice.label.clone(), Message::Destination(choice.clone()))
+                            })
+                            .collect(),
+                        selected,
+                        pick_list(
+                            self.printers.clone(),
+                            selected.map(|index| self.printers[index].clone()),
+                            Message::Destination
+                        )
                         .placeholder(fl!("portal-jobs-select-printer"))
                         .width(Length::Fill),
+                    ),
                 ]
                 .spacing(5),
             );
@@ -414,11 +520,13 @@ impl Review {
             details.width(Length::Fill).into()
         } else {
             canopa_ui::direction::row([
-                scrollable(entries)
-                    .style(canopa_ui::scrollbar)
-                    .spacing(6)
-                    .width(Length::FillPortion(2))
-                    .into(),
+                semantic(
+                    Node::list(fl!("portal-jobs-title")).key("print-jobs-list"),
+                    scrollable(entries)
+                        .style(canopa_ui::scrollbar)
+                        .spacing(6)
+                        .width(Length::FillPortion(2)),
+                ),
                 details.width(Length::FillPortion(3)).into(),
             ])
             .spacing(16)
@@ -427,18 +535,23 @@ impl Review {
         };
         content = content.push(body);
         if let Some(notice) = &self.notice {
-            content = content.push(text(notice));
+            content = content.push(semantic(
+                Node::status(notice).key("print-jobs-notice"),
+                text(notice),
+            ));
         }
         if let Some(error) = &self.error {
-            content = content.push(text(error));
+            content = content.push(semantic(
+                Node::alert(error).key("print-jobs-error"),
+                text(error),
+            ));
         }
-        let actions = dialog_ui::footer([dialog_ui::action(
-            text(fl!("portal-close")),
+        let actions = dialog_ui::footer([dialog_ui::labelled(
+            "print-jobs-close",
+            fl!("portal-close"),
             Some(Message::Close),
             canopa_ui::Action::Normal,
-            false,
-        )
-        .into()]);
+        )]);
         dialog_ui::frame(
             container(content)
                 .padding([20, 24])
@@ -459,5 +572,106 @@ fn status(status: Status) -> String {
         Status::Cancelled => fl!("portal-jobs-status-cancelled"),
         Status::Aborted => fl!("portal-jobs-status-aborted"),
         Status::Completed => fl!("portal-jobs-status-completed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(key: &str, authenticate: bool) -> Entry {
+        Entry {
+            key: key.into(),
+            job: 7,
+            title: format!("Report {key}"),
+            status: Status::NeedsAuthentication,
+            authenticate,
+        }
+    }
+    fn review(runtime: &tokio::runtime::Runtime) -> Review {
+        let _entered = runtime.enter();
+        let (channel, _) = tokio::net::UnixStream::pair().unwrap();
+        let destination = Destination {
+            queue: "Office".into(),
+            instance: None,
+        };
+        Review {
+            theme: Theme::Dark,
+            runtime: runtime.handle().clone(),
+            channel: Arc::new(Mutex::new(channel)),
+            printers: vec![Choice {
+                destination: destination.clone(),
+                label: "Office".into(),
+            }],
+            destination: Some(destination),
+            entries: vec![entry("one", false), entry("two", true)],
+            selected: None,
+            busy: false,
+            generation: 0,
+            notice: None,
+            error: None,
+            closed: false,
+            window: window::Id::unique(),
+            accessibility: None,
+        }
+    }
+    fn pressed(key: keyboard::key::Named, modifiers: keyboard::Modifiers) -> Message {
+        Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(key),
+            modified_key: keyboard::Key::Named(key),
+            physical_key: keyboard::key::Physical::Unidentified(
+                keyboard::key::NativeCode::Unidentified,
+            ),
+            location: keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        }))
+    }
+
+    #[test]
+    fn arrows_choose_a_job_and_ctrl_enter_signs_in_where_possible() {
+        use keyboard::key::Named;
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let mut review = review(&runtime);
+        let plain = keyboard::Modifiers::default();
+        let _ = review.update(pressed(Named::ArrowDown, plain));
+        assert_eq!(review.selected.as_deref(), Some("one"));
+        let _ = review.update(pressed(Named::Enter, keyboard::Modifiers::CTRL));
+        assert!(!review.busy);
+        let _ = review.update(pressed(Named::ArrowDown, plain));
+        assert_eq!(review.selected.as_deref(), Some("two"));
+        let _ = review.update(pressed(Named::Enter, plain));
+        assert!(!review.busy);
+        let _ = review.update(pressed(Named::Enter, keyboard::Modifiers::CTRL));
+        assert!(review.busy);
+    }
+
+    #[cfg(feature = "accessibility-testing")]
+    #[test]
+    fn native_jobs_and_sign_in_send_the_input_messages() {
+        if !canopa_ui::accessibility::testing::isolated(
+            "print_jobs_ui::tests::native_jobs_and_sign_in_send_the_input_messages",
+        ) {
+            return;
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let mut review = review(&runtime);
+            let mut native =
+                a11y::native::Native::open(WINDOW_KEY, &window_title(), Size::new(680., 420.))
+                    .await;
+            native.publish(review.view(review.window)).await;
+            native.find(&fl!("portal-jobs-printer"), "combo box").await;
+            let message = native.click("Report two", "list item").await;
+            assert!(matches!(&message, Message::Select(key) if key == "two"));
+            let _ = review.update(message);
+            native.publish(review.view(review.window)).await;
+            let message = native
+                .click(&fl!("portal-jobs-sign-in"), "push button")
+                .await;
+            assert!(matches!(message, Message::Authenticate));
+            native.close().await;
+        });
     }
 }

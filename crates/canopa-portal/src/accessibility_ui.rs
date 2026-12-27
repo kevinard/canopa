@@ -4,7 +4,7 @@
 #[cfg(all(test, feature = "accessibility-testing"))]
 pub(crate) mod native;
 use canopa_ui::accessibility::Bridge;
-pub(crate) use canopa_ui::accessibility::{Node, Value, semantic};
+pub(crate) use canopa_ui::accessibility::{Node, Value, map, semantic};
 use iced::{Element, Task, window};
 use std::{os::unix::ffi::OsStrExt, path::Path};
 

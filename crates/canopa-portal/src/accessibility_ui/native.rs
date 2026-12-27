@@ -8,7 +8,8 @@ pub(crate) struct Native<M> {
     connection: zbus::Connection,
     bridge: Bridge<M>,
     renderer: iced::Renderer,
-    title: String,
+    /// The window's current title; a view may change it.
+    pub(crate) title: String,
     size: Size,
 }
 

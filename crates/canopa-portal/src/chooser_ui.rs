@@ -444,7 +444,7 @@ impl Picker {
             #[cfg(all(test, feature = "accessibility-testing"))]
             Message::Accessibility(event) => {
                 if matches!(event, canopa_ui::accessibility::Event::Focus(_)) {
-                    self.list_focus = false;
+                    self.leave_list();
                 }
             }
             Message::Cancel => {
@@ -921,6 +921,11 @@ impl Picker {
     #[cfg(all(test, feature = "accessibility-testing"))]
     fn window_title(&self) -> String {
         fl!("portal-window-title", title = self.request.title.as_str())
+    }
+
+    /// An assistive technology moved focus to another control.
+    pub(crate) fn leave_list(&mut self) {
+        self.list_focus = false;
     }
 
     /// The key of the row holding accessibility focus, if keyboard input

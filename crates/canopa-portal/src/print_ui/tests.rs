@@ -76,6 +76,9 @@ fn caps() -> Capabilities {
     }
 }
 fn key(key: keyboard::key::Named) -> Message {
+    pressed(key, keyboard::Modifiers::default())
+}
+fn pressed(key: keyboard::key::Named, modifiers: keyboard::Modifiers) -> Message {
     Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
         key: keyboard::Key::Named(key),
         modified_key: keyboard::Key::Named(key),
@@ -83,7 +86,7 @@ fn key(key: keyboard::key::Named) -> Message {
             keyboard::key::NativeCode::Unidentified,
         ),
         location: keyboard::Location::Standard,
-        modifiers: keyboard::Modifiers::default(),
+        modifiers,
         text: None,
         repeat: false,
     }))
@@ -685,4 +688,81 @@ fn requested_file_format_must_be_currently_offered() {
     assert_eq!(Draft::new(&request).format, Some(Format::Ps));
     request.prepare.formats = vec![Format::Pdf];
     assert_eq!(Draft::new(&request).format, Some(Format::Pdf));
+}
+
+#[test]
+fn ctrl_enter_prints_only_a_complete_draft() {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut dialog = dialog(&runtime);
+    let confirm = pressed(keyboard::key::Named::Enter, keyboard::Modifiers::CTRL);
+    dialog.target = Some(DestinationChoice::File);
+    let _ = dialog.update(confirm.clone());
+    assert!(!dialog.completed);
+    let _directory = file(&mut dialog);
+    dialog.screen = Screen::Preparing(dialog.generation);
+    let _ = dialog.update(confirm.clone());
+    assert!(!dialog.completed);
+    let _ = dialog.update(Message::Back);
+    let _ = dialog.update(confirm);
+    assert!(dialog.completed && dialog.output.lock().unwrap().is_some());
+}
+
+#[cfg(feature = "accessibility-testing")]
+#[test]
+fn native_settings_file_picker_and_print_send_the_input_messages() {
+    if !canopa_ui::accessibility::testing::isolated(
+        "print_ui::tests::native_settings_file_picker_and_print_send_the_input_messages",
+    ) {
+        return;
+    }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let mut dialog = dialog(&runtime);
+        let _directory = file(&mut dialog);
+        let title = dialog.window_title();
+        let mut native =
+            a11y::native::Native::open(WINDOW_KEY, &title, Size::new(720., 900.)).await;
+        native.publish(dialog.view(window::Id::unique())).await;
+        native.find(&fl!("portal-print-copies"), "entry").await;
+        // Clicking a pick list chooses its next option.
+        let message = native.click(&fl!("portal-print-pages"), "combo box").await;
+        assert!(matches!(
+            message,
+            Message::Edit(draft::Edit::Pages(Choice {
+                value: Pages::Ranges,
+                ..
+            }))
+        ));
+        let message = native
+            .click(&fl!("portal-print-reverse"), "check box")
+            .await;
+        assert!(matches!(message, Message::Edit(draft::Edit::Reverse(true))));
+        let accept = dialog.request.prepare.accept_label.clone();
+        let message = native.click(&accept, "push button").await;
+        assert!(matches!(message, Message::Approve(generation) if generation == dialog.generation));
+
+        // The embedded file picker is part of the same window.
+        let folder = tempfile::tempdir().unwrap();
+        let request = crate::file_chooser::parse_request(
+            Mode::Save,
+            String::new(),
+            String::new(),
+            fl!("portal-print-save-title"),
+            Default::default(),
+        )
+        .unwrap();
+        let (picker, _) = Picker::new(
+            PickerStart::fixture(request, folder.path().into()),
+            PickerOptions::default(),
+        );
+        dialog.screen = Screen::Picker(7, Box::new(picker));
+        native.title = dialog.window_title();
+        native.publish(dialog.view(window::Id::unique())).await;
+        let message = native.click(&fl!("portal-cancel"), "push button").await;
+        assert!(matches!(
+            message,
+            Message::Picker(7, chooser_ui::Message::Cancel)
+        ));
+        native.close().await;
+    });
 }

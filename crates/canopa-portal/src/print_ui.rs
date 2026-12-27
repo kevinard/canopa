@@ -5,6 +5,7 @@ mod tests;
 mod view;
 
 use crate::{
+    accessibility_ui as a11y,
     chooser_ui::{self, Outcome, Picker, PickerOptions, PickerStart},
     file_chooser::Mode,
     print::{
@@ -187,7 +188,7 @@ pub fn run(
                 .parent_window
                 .strip_prefix("wayland:")
                 .unwrap_or_default();
-            let (_, opening) =
+            let (window, opening) =
                 window::open_dialog(parent.to_owned(), request.prepare.context.modal, settings);
             let mut dialog = Dialog::new(
                 request.clone(),
@@ -198,6 +199,8 @@ pub fn run(
                 app_cancel.clone(),
                 authentication.clone(),
             );
+            dialog.window = Some(window);
+            dialog.accessibility = Some(a11y::Accessibility::new("canopa-print", WINDOW_KEY));
             let query = dialog.query(Query::Printers);
             (
                 dialog,
@@ -207,14 +210,7 @@ pub fn run(
         Dialog::update,
         Dialog::view,
     )
-    .title(|app: &Dialog, _| {
-        let title = if matches!(app.screen, Screen::Main) {
-            fl!("portal-print-title")
-        } else {
-            fl!("portal-print-save-title")
-        };
-        fl!("portal-window-title", title = title)
-    })
+    .title(|app: &Dialog, _| app.window_title())
     .theme(|app: &Dialog, _| app.theme.clone())
     .subscription(Dialog::subscription)
     .default_font(font)
@@ -243,6 +239,9 @@ enum DestinationChoice {
     Printer(Destination),
     File,
 }
+
+/// The AT-SPI window of the print question.
+const WINDOW_KEY: &str = "print";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Section {
@@ -298,6 +297,8 @@ struct Dialog {
     error: Option<String>,
     initial: bool,
     notice: Option<String>,
+    window: Option<window::Id>,
+    accessibility: Option<a11y::Accessibility<Message>>,
 }
 
 #[derive(Clone, Debug)]
@@ -316,6 +317,13 @@ enum Message {
     Approve(u64),
     Cancel,
     Event(Event),
+    Accessibility(canopa_ui::accessibility::Event<Message>),
+}
+
+impl canopa_ui::accessibility::Message for Message {
+    fn accessibility(event: canopa_ui::accessibility::Event<Self>) -> Self {
+        Self::Accessibility(event)
+    }
 }
 
 impl Dialog {
@@ -353,7 +361,19 @@ impl Dialog {
             error: None,
             initial: true,
             notice: None,
+            window: None,
+            accessibility: None,
         }
+    }
+    fn title(&self) -> String {
+        if matches!(self.screen, Screen::Main) {
+            fl!("portal-print-title")
+        } else {
+            fl!("portal-print-save-title")
+        }
+    }
+    fn window_title(&self) -> String {
+        fl!("portal-window-title", title = self.title())
     }
     fn query(&mut self, query: Query) -> Task<Message> {
         self.running = None;
@@ -577,6 +597,13 @@ impl Dialog {
         Task::none()
     }
     fn subscription(&self) -> Subscription<Message> {
+        let input = self.input();
+        match &self.accessibility {
+            Some(state) => Subscription::batch([input, state.bridge.subscription()]),
+            None => input,
+        }
+    }
+    fn input(&self) -> Subscription<Message> {
         if let Screen::Picker(generation, picker) = &self.screen {
             return picker
                 .subscription()
@@ -594,11 +621,38 @@ impl Dialog {
             (escape || status == iced::event::Status::Ignored).then_some(Message::Event(event))
         })
     }
+    /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Accessibility(event) = message {
+            if let (canopa_ui::accessibility::Event::Focus(_), Screen::Picker(_, picker)) =
+                (&event, &mut self.screen)
+            {
+                picker.leave_list();
+            }
+            return a11y::update(&mut self.accessibility, event);
+        }
+        let task = self.apply(message);
+        a11y::refresh(&mut self.accessibility, task)
+    }
+    fn exit(&mut self) -> Task<Message> {
+        self.running = None;
+        self.completed = true;
+        if let Some(state) = &mut self.accessibility {
+            state.close();
+        }
+        iced::exit()
+    }
+    fn apply(&mut self, message: Message) -> Task<Message> {
         if self.completed {
             return Task::none();
         }
         match message {
+            Message::Opened => {
+                let title = self.window_title();
+                if let (Some(state), Some(window)) = (&mut self.accessibility, self.window) {
+                    state.opened(&title, window);
+                }
+            }
             Message::Refresh if self.editable() => {
                 self.initial = false;
                 self.target = None;
@@ -837,7 +891,7 @@ impl Dialog {
                     &message,
                     chooser_ui::Message::Event(Event::Window(window::Event::CloseRequested))
                 ) {
-                    return self.update(Message::Cancel);
+                    return self.apply(Message::Cancel);
                 }
                 let task = picker.update(message);
                 match picker.take_outcome() {
@@ -868,28 +922,27 @@ impl Dialog {
                         file,
                         authentication,
                     });
-                    self.running = None;
-                    self.completed = true;
-                    return iced::exit();
+                    return self.exit();
                 }
             }
             Message::Cancel => {
-                self.running = None;
-                self.completed = true;
-                return iced::exit();
+                return self.exit();
             }
             Message::Event(Event::Window(window::Event::CloseRequested)) => {
-                return self.update(Message::Cancel);
+                return self.apply(Message::Cancel);
             }
             Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
                 key, modifiers, ..
             })) => {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-                    return self.update(if matches!(self.screen, Screen::Main) {
+                    return self.apply(if matches!(self.screen, Screen::Main) {
                         Message::Cancel
                     } else {
                         Message::Back
                     });
+                }
+                if crate::dialog_ui::confirms(&key, modifiers) {
+                    return self.apply(Message::Approve(self.generation));
                 }
                 if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
                     return if modifiers.shift() {
@@ -904,7 +957,19 @@ impl Dialog {
         Task::none()
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
-        view::view(self)
+        a11y::dialog_window(
+            WINDOW_KEY,
+            self.window_title(),
+            a11y::Node::dialog(self.title())
+                .key("print-dialog")
+                .modal(self.request.prepare.context.modal)
+                .busy(self.loading)
+                .description(fl!(
+                    "portal-requested-by",
+                    requester = self.requester.as_str()
+                )),
+            view::view(self),
+        )
     }
 }
 

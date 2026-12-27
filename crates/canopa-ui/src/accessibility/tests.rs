@@ -238,3 +238,38 @@ fn windows_are_selected_by_root_key_and_scale_applies_once() {
     assert_eq!(Some(reserved), ids.get("b"));
     assert_ne!(reserved, NodeId(0));
 }
+
+#[test]
+fn a_mapped_view_keeps_its_nodes_and_converts_their_messages() {
+    #[derive(Clone, Debug, PartialEq)]
+    struct Outer(Msg);
+    let renderer = ();
+    let host: Element<'_, Outer, Theme, ()> = semantic(
+        Node::window("host", "Host"),
+        map(view(false, "Ready"), Outer),
+    );
+    let snapshot = Harness::new(host, &renderer, Size::new(400.0, 800.0)).collect();
+    assert_eq!(snapshot.roots().collect::<Vec<_>>(), ["host"]);
+    let mut ids = Ids::default();
+    let built = tree::build(&snapshot, "host", &mut ids, true, 1.0).unwrap();
+    let bound = |key: &str| &built.actions[&ids.get(key).unwrap()];
+    assert_eq!(bound("save").actions.click, Some(Outer(Msg::Save)));
+    assert_eq!(bound("level").actions.increment, Some(Outer(Msg::Up)));
+    let text = bound("name").actions.set_value.clone().unwrap();
+    assert_eq!(
+        text(Value::Text("Bo".into())),
+        Some(Outer(Msg::Name("Bo".into())))
+    );
+    // Text, focus targets and nesting come through unchanged.
+    assert_eq!(
+        bound("name").focus,
+        Some(iced::widget::Id::from("name-input"))
+    );
+    assert!(
+        built
+            .update
+            .nodes
+            .iter()
+            .any(|(_, node)| node.value() == Some("Loose description"))
+    );
+}

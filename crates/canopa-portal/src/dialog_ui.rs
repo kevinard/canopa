@@ -82,6 +82,21 @@ pub(crate) fn action<'a, Message: Clone + 'a>(
         })
 }
 
+/// A text button named by its caption, as [`action`] draws it.
+pub(crate) fn labelled<'a, Message: Clone + Send + 'static>(
+    key: impl Into<String>,
+    label: String,
+    on_press: Option<Message>,
+    treatment: Action,
+) -> Element<'a, Message> {
+    crate::accessibility_ui::button(
+        key,
+        label.clone(),
+        on_press.clone(),
+        action(text(label), on_press, treatment, false),
+    )
+}
+
 pub(crate) fn danger<'a, Message: Clone + 'a>(
     label: String,
     message: Message,
@@ -106,6 +121,22 @@ pub(crate) fn danger<'a, Message: Clone + 'a>(
             );
             style
         })
+}
+
+/// A [`tab`] with its AT-SPI role and state.
+pub(crate) fn semantic_tab<'a, Message: Clone + Send + 'static>(
+    key: &str,
+    label: String,
+    selected: bool,
+    message: Option<Message>,
+) -> Element<'a, Message> {
+    semantic(
+        Node::tab(label.clone(), selected)
+            .key(key)
+            .disabled(message.is_none())
+            .on_click(message.clone()),
+        tab(label, selected, message),
+    )
 }
 
 /// Adjacent actions select views, with the current view indicated by its edge and fill.
@@ -262,6 +293,19 @@ pub(crate) fn symbol(
 pub(crate) fn confirms(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
     *key == keyboard::Key::Named(keyboard::key::Named::Enter)
         && modifiers == keyboard::Modifiers::CTRL
+}
+
+/// The row that Up or Down selects in a list of `count` rows.
+pub(crate) fn arrow(key: &keyboard::Key, current: Option<usize>, count: usize) -> Option<usize> {
+    use keyboard::key::Named;
+    let last = count.checked_sub(1)?;
+    match key {
+        keyboard::Key::Named(Named::ArrowUp) => Some(current.unwrap_or(0).saturating_sub(1)),
+        keyboard::Key::Named(Named::ArrowDown) => {
+            Some(current.map_or(0, |index| (index + 1).min(last)))
+        }
+        _ => None,
+    }
 }
 
 /// The desktop entry preserves the caller's real name; unknown IDs stay visible.
