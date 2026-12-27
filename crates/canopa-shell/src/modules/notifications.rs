@@ -3,11 +3,13 @@ use super::render::ModuleRender;
 use super::view::{IconLabel, IconLabelLayout};
 use crate::app::{Message, messages::ModuleRuntimeEvent};
 use crate::config::{NotificationsConfig, Style};
+use crate::file_events::FileEvents;
 use crate::modules::data_source::{
     ModuleDataSourceIdentity, ModuleDataSourceMapper, ModuleDataSourceState, ModuleInstanceOutcome,
 };
 use crate::modules::{Module, ModuleId, ModuleKind, ModuleState};
 use canopa_notify_client::{DoNotDisturbReason, Summary, SummarySubscription, Suppression};
+use std::time::Duration;
 
 /// "Until 08:00", "Scheduled until 07:00" or "Until turned off", in local time.
 fn dnd_detail(summary: &Summary) -> Option<String> {
@@ -326,39 +328,64 @@ impl ModuleRender for NotificationsModule {
 }
 
 /// One source shared by every notifications module. No detached tasks or event
-/// backlog: dropping the Iced subscription closes its socket and retry timer.
+/// backlog: dropping the Iced subscription closes its socket and its watch.
 pub(crate) fn subscription() -> iced::Subscription<Message> {
     iced::Subscription::run(|| {
-        iced::futures::stream::unfold((None, false), |(connection, retry)| async move {
-            let (connection, snapshot) = next(connection, retry).await;
-            let retry = connection.is_none();
+        iced::futures::stream::unfold(Source::Closed, |source| async move {
+            let (source, snapshot) = source.next().await;
             Some((
                 Message::Modules(ModuleRuntimeEvent::Notifications(snapshot)),
-                (connection, retry),
+                source,
             ))
         })
     })
 }
 
-async fn next(
-    connection: Option<SummarySubscription>,
-    retry: bool,
-) -> (Option<SummarySubscription>, Option<Summary>) {
-    if let Some(mut connection) = connection {
-        return match connection.next().await {
-            Ok(Some(snapshot)) => (Some(connection), Some(snapshot)),
-            _ => (None, None),
+enum Source {
+    Closed,
+    /// Notify is unreachable, which the bar already shows.
+    Absent,
+    Open(SummarySubscription),
+}
+
+impl Source {
+    /// The next summary, or `None` once when Notify becomes unreachable.
+    async fn next(self) -> (Self, Option<Summary>) {
+        let connected = match self {
+            Self::Open(mut connection) => match connection.next().await {
+                Ok(Some(snapshot)) => return (Self::Open(connection), Some(snapshot)),
+                _ => None,
+            },
+            Self::Closed => connect().await,
+            Self::Absent => Some(wait_for_notify().await),
         };
+        match connected {
+            Some((connection, snapshot)) => (Self::Open(connection), Some(snapshot)),
+            None => (Self::Absent, None),
+        }
     }
-    if retry {
-        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-    }
-    let Ok(socket) = canopa_notify_client::default_socket() else {
-        return (None, None);
-    };
-    match SummarySubscription::connect(&socket).await {
-        Ok((connection, snapshot)) => (Some(connection), Some(snapshot)),
-        Err(_) => (None, None),
+}
+
+async fn connect() -> Option<(SummarySubscription, Summary)> {
+    let socket = canopa_notify_client::default_socket().ok()?;
+    SummarySubscription::connect(&socket).await.ok()
+}
+
+/// Notify creates its socket when it starts. The timer covers a socket that
+/// exists before Notify accepts on it, and backs off while nothing changes.
+async fn wait_for_notify() -> (SummarySubscription, Summary) {
+    const FIRST_RETRY: Duration = Duration::from_secs(1);
+    const LAST_RETRY: Duration = Duration::from_secs(60);
+    let mut socket = FileEvents::new(canopa_notify_client::default_socket().ok());
+    let mut retry = FIRST_RETRY;
+    loop {
+        retry = match tokio::time::timeout(retry, socket.changed()).await {
+            Ok(()) => FIRST_RETRY,
+            Err(_) => (retry * 2).min(LAST_RETRY),
+        };
+        if let Some(connected) = connect().await {
+            return connected;
+        }
     }
 }
 

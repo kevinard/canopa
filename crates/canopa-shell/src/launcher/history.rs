@@ -306,7 +306,7 @@ pub(crate) fn key(action: &super::Action) -> Option<String> {
             application: Some(id),
             ..
         } => Some(format!("app:{id}")),
-        Action::Open { path }
+        Action::Open { path, .. }
         | Action::Reveal { path }
         | Action::ChooseApplication { path }
         | Action::Preview { path } => {

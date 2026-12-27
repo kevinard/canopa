@@ -27,6 +27,10 @@ pub enum IpcEvent {
         name: String,
         responder: IpcResponder,
     },
+    ToggleProvider {
+        name: String,
+        responder: IpcResponder,
+    },
     OpenTemplate {
         name: String,
         responder: IpcResponder,
@@ -55,6 +59,7 @@ impl IpcEvent {
             IpcEvent::Reload { .. } => "Ipc::Reload",
             IpcEvent::OpenMenu { .. } => "Ipc::OpenMenu",
             IpcEvent::ToggleMenu { .. } => "Ipc::ToggleMenu",
+            IpcEvent::ToggleProvider { .. } => "Ipc::ToggleProvider",
             IpcEvent::OpenTemplate { .. } => "Ipc::OpenTemplate",
             IpcEvent::DmenuSelection { .. } => "Ipc::DmenuSelection",
             IpcEvent::DeviceKey { .. } => "Ipc::DeviceKey",
@@ -450,6 +455,8 @@ pub enum ModuleRuntimeEvent {
         requested: bool,
         available: bool,
     },
+    /// The session inhibition behind Keep awake, or `None` when it was refused.
+    IdleSessionHold(Option<super::idle_inhibitor::SessionHold>),
     Module(ModuleId, ModuleEvent),
     Detail {
         target: ModuleId,
@@ -474,6 +481,7 @@ impl ModuleRuntimeEvent {
             Self::Stasis(_) => "Modules::Stasis",
             Self::ToggleIdleInhibitor => "Modules::ToggleIdleInhibitor",
             Self::IdleInhibitorApplied { .. } => "Modules::IdleInhibitorApplied",
+            Self::IdleSessionHold(_) => "Modules::IdleSessionHold",
             ModuleRuntimeEvent::Module(_, event) => module_event_diagnostic_label(event),
             ModuleRuntimeEvent::Detail { .. } => "Modules::Detail",
             ModuleRuntimeEvent::ModuleClick(_, _) => "Modules::ModuleClick",

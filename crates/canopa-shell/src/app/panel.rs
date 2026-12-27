@@ -1785,6 +1785,52 @@ impl App {
         super::app_effects::send_ipc_response(responder, response);
         task
     }
+
+    /// Open a provider's panel on the focused output's bar. An open or still
+    /// loading panel of that provider closes, whatever opened it.
+    pub(super) fn handle_toggle_provider_request(
+        &mut self,
+        name: String,
+        responder: super::messages::IpcResponder,
+    ) -> Task<Message> {
+        use crate::ipc::protocol::IpcResponse;
+        use crate::surface::panel::PanelContent;
+
+        let open = self.foreground.active_panel_tree().is_some_and(|tree| {
+            matches!(&tree.content, PanelContent::ExternalProvider(active) if active.provider_name == name)
+        });
+        let origin = if open || self.external_panel_session.pending_provider() == Some(&name) {
+            None
+        } else if !crate::external_panel::PanelProviderCatalog::new(&self.config.panel_providers)
+            .contains(&name)
+        {
+            Some(Err(format!("unknown panel provider {name:?}")))
+        } else {
+            Some(
+                self.surfaces
+                    .select_global_panel_surface(self.niri.state().focused_output())
+                    .ok_or_else(|| "no bar surface is available".to_string()),
+            )
+        };
+        let (task, response) = match origin {
+            None => (
+                Task::batch(self.close_active_panel()),
+                IpcResponse::Accepted,
+            ),
+            Some(Ok(origin_window)) => (
+                self.handle_panel_event(super::messages::PanelEvent::OpenProvider {
+                    origin_window,
+                    origin: crate::surface::panel::PanelOrigin::Bar,
+                    provider_name: name,
+                    anchor: None,
+                }),
+                IpcResponse::Accepted,
+            ),
+            Some(Err(reason)) => (Task::none(), IpcResponse::Rejected { reason }),
+        };
+        super::app_effects::send_ipc_response(responder, response);
+        task
+    }
 }
 
 fn content_for_origin(

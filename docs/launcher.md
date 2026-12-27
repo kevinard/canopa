@@ -343,7 +343,7 @@ theme names, not file paths. Actions are ordered; the first is the default:
 
 | Type | Fields | Behavior |
 | --- | --- | --- |
-| `open` | `path`: absolute local path | Open with the desktop's default handler. |
+| `open` | `path`: absolute local path; optional `line` and `column`, integers from 1 | Open with the desktop's default handler, [at the position](#open-at-a-line) if given. A `column` needs a `line`. |
 | `copy` | `text`: string | Copy plain text using the shell's clipboard. |
 | `open_url` | `url`: HTTP(S) URL without credentials | Offer opening in the default browser. |
 | `launch` | `argv`: array of literal strings | Hand a program to the desktop session so it can outlive the panel. |
@@ -365,6 +365,19 @@ Typing a new query or closing the launcher cancels the previous process and its
 owned descendants. A malformed response, missing executable, or timeout produces
 a provider status message while other sources remain available. This is process
 isolation, with the permissions of the configured user executable.
+
+### Open at a line
+
+`{"type":"open","path":"/home/alex/notes.md","line":12,"column":3}` opens the file's
+default application at that position if it is one of these editors: Neovim, Vim,
+Helix, Zed, Sublime Text, VS Code, VSCodium, Cursor, Emacs, Kate, KWrite or nano.
+Terminal editors run in your terminal (`xdg-terminal-exec`, or the first installed
+terminal that `gio launch` would use).
+
+Any other application opens the file normally, without the position. So does an
+editor whose desktop entry starts it through a wrapper such as `flatpak` or `sh`,
+and a file whose name itself ends like a position (`notes:7`) in an editor that
+takes `path:line`.
 
 ## Web, dates and time
 

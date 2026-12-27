@@ -1,6 +1,7 @@
 //! A sharing draft lives only in this request. Only Share completes it.
 #[cfg(test)]
 mod tests;
+use crate::accessibility_ui::{self as a11y, Node, semantic};
 use crate::dialog_ui;
 use crate::{
     account::{AccountRequest, FIELD_BYTES, UserInformation},
@@ -44,33 +45,29 @@ pub fn run(
                 .parent_window
                 .strip_prefix("wayland:")
                 .unwrap_or_default();
-            let (_, opening) = window::open_dialog(parent.to_owned(), true, settings);
+            let (window, opening) = window::open_dialog(parent.to_owned(), true, settings);
             let source = request.clone();
             let load = Task::perform(
                 worker(move || account_profile::load(&source, foreground)),
                 Message::Loaded,
             );
+            let mut dialog = Dialog::new(
+                request.clone(),
+                appearance.clone(),
+                foreground,
+                output.clone(),
+            );
+            dialog.window = Some(window);
+            dialog.accessibility = Some(a11y::Accessibility::new("canopa-account", WINDOW_KEY));
             (
-                Dialog::new(
-                    request.clone(),
-                    appearance.clone(),
-                    foreground,
-                    output.clone(),
-                ),
+                dialog,
                 Task::batch([opening.map(|_| Message::Opened), load]),
             )
         },
         Dialog::update,
         Dialog::view,
     )
-    .title(|app: &Dialog, _| {
-        let title = if matches!(app.view, View::Profile) {
-            fl!("portal-account-window")
-        } else {
-            fl!("portal-account-image-window")
-        };
-        fl!("portal-window-title", title = title)
-    })
+    .title(|app: &Dialog, _| app.window_title())
     .theme(|app: &Dialog, _| app.theme.clone())
     .subscription(Dialog::subscription)
     .default_font(font)
@@ -78,6 +75,9 @@ pub fn run(
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
     Ok(result.lock().expect("account result").take())
 }
+
+/// The AT-SPI window of the sharing question.
+const WINDOW_KEY: &str = "account";
 
 enum View {
     Profile,
@@ -110,6 +110,8 @@ struct Dialog {
     pictures: PathBuf,
     requester: String,
     error: Option<String>,
+    window: Option<window::Id>,
+    accessibility: Option<a11y::Accessibility<Message>>,
 }
 
 #[derive(Clone, Debug)]
@@ -131,9 +133,25 @@ enum Message {
     Shared(u64, Result<UserInformation, String>),
     Cancel,
     Event(Event),
+    Accessibility(canopa_ui::accessibility::Event<Message>),
+}
+
+impl canopa_ui::accessibility::Message for Message {
+    fn accessibility(event: canopa_ui::accessibility::Event<Self>) -> Self {
+        Self::Accessibility(event)
+    }
 }
 
 impl Dialog {
+    fn window_title(&self) -> String {
+        let title = if matches!(self.view, View::Profile) {
+            fl!("portal-account-window")
+        } else {
+            fl!("portal-account-image-window")
+        };
+        fl!("portal-window-title", title = title)
+    }
+
     fn new(
         request: AccountRequest,
         appearance: canopa_theme::Appearance,
@@ -173,10 +191,20 @@ impl Dialog {
                 .unwrap_or_else(|| PathBuf::from("/")),
             requester,
             error: None,
+            window: None,
+            accessibility: None,
         }
     }
 
     fn subscription(&self) -> Subscription<Message> {
+        let input = self.input();
+        match &self.accessibility {
+            Some(state) => Subscription::batch([input, state.bridge.subscription()]),
+            None => input,
+        }
+    }
+
+    fn input(&self) -> Subscription<Message> {
         if let View::Picker(generation, picker) = &self.view {
             return picker
                 .subscription()
@@ -224,12 +252,34 @@ impl Dialog {
         Task::none()
     }
 
+    /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Accessibility(event) = message {
+            return a11y::update(&mut self.accessibility, event);
+        }
+        let task = self.apply(message);
+        a11y::refresh(&mut self.accessibility, task)
+    }
+
+    fn exit(&mut self) -> Task<Message> {
+        self.completed = true;
+        if let Some(state) = &mut self.accessibility {
+            state.close();
+        }
+        iced::exit()
+    }
+
+    fn apply(&mut self, message: Message) -> Task<Message> {
         if self.completed {
             return Task::none();
         }
         match message {
-            Message::Opened => {}
+            Message::Opened => {
+                let title = self.window_title();
+                if let (Some(state), Some(window)) = (&mut self.accessibility, self.window) {
+                    state.opened(&title, window);
+                }
+            }
             Message::Loaded(result) if self.loading => {
                 self.loading = false;
                 self.generation = self.generation.wrapping_add(1);
@@ -362,7 +412,7 @@ impl Dialog {
                     &message,
                     chooser_ui::Message::Event(Event::Window(window::Event::CloseRequested))
                 ) {
-                    return self.update(Message::Cancel);
+                    return self.apply(Message::Cancel);
                 }
                 let task = picker.update(message);
                 match picker.take_outcome() {
@@ -446,28 +496,29 @@ impl Dialog {
                 match result {
                     Ok(information) => {
                         *self.output.lock().expect("account result") = Some(information);
-                        self.completed = true;
-                        return iced::exit();
+                        return self.exit();
                     }
                     Err(error) => self.error = Some(error),
                 }
             }
             Message::Cancel => {
-                self.completed = true;
-                return iced::exit();
+                return self.exit();
             }
             Message::Event(Event::Window(window::Event::CloseRequested)) => {
-                return self.update(Message::Cancel);
+                return self.apply(Message::Cancel);
             }
             Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
                 key, modifiers, ..
             })) => {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
-                    return self.update(if matches!(self.view, View::Profile) {
+                    return self.apply(if matches!(self.view, View::Profile) {
                         Message::Cancel
                     } else {
                         Message::Back
                     });
+                }
+                if dialog_ui::confirms(&key, modifiers) {
+                    return self.apply(Message::Share(self.generation));
                 }
                 if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
                     return if modifiers.shift() {
@@ -483,6 +534,25 @@ impl Dialog {
     }
 
     fn view(&self, _: window::Id) -> Element<'_, Message> {
+        a11y::dialog_window(
+            WINDOW_KEY,
+            self.window_title(),
+            Node::dialog(if matches!(self.view, View::Profile) {
+                fl!("portal-account-title")
+            } else {
+                fl!("portal-account-image-window")
+            })
+            .key("account-dialog")
+            .modal(true)
+            .description(fl!(
+                "portal-requested-by",
+                requester = self.requester.as_str()
+            )),
+            self.content(),
+        )
+    }
+
+    fn content(&self) -> Element<'_, Message> {
         match &self.view {
             View::Picker(generation, picker) => {
                 let generation = *generation;
@@ -493,12 +563,21 @@ impl Dialog {
             View::PreparingPicker(_) => {
                 return container(
                     column![
-                        text(fl!("portal-account-preparing-picker")),
-                        canopa_ui::action(
-                            text(canopa_ui::direction::back_label()),
+                        semantic(
+                            Node::status(fl!("portal-account-preparing-picker"))
+                                .key("account-picker-status"),
+                            text(fl!("portal-account-preparing-picker"))
+                        ),
+                        a11y::button(
+                            "account-back",
+                            canopa_ui::direction::back_label(),
                             Some(Message::Back),
-                            canopa_ui::Action::Normal,
-                            false
+                            canopa_ui::action(
+                                text(canopa_ui::direction::back_label()),
+                                Some(Message::Back),
+                                canopa_ui::Action::Normal,
+                                false
+                            )
                         )
                     ]
                     .spacing(16),
@@ -513,7 +592,10 @@ impl Dialog {
         }
         let enabled = self.editable();
         let mut content = column![
-            dialog_ui::heading(fl!("portal-account-title")),
+            semantic(
+                Node::heading(fl!("portal-account-title"), 1),
+                dialog_ui::heading(fl!("portal-account-title"))
+            ),
             dialog_ui::detail(fl!(
                 "portal-requested-by",
                 requester = self.requester.as_str()
@@ -525,35 +607,46 @@ impl Dialog {
             content = content.push(text(&self.request.reason));
         }
         if self.loading {
-            content = content.push(text(fl!("portal-account-loading")).style(canopa_ui::muted));
+            content = content.push(semantic(
+                Node::status(fl!("portal-account-loading")).key("account-status"),
+                text(fl!("portal-account-loading")).style(canopa_ui::muted),
+            ));
         } else {
             let preview: Element<'_, Message> = match &self.preview {
-                Some(handle) => image(handle.clone()).width(78).height(78).into(),
+                Some(handle) => semantic(
+                    Node::image(fl!("portal-account-disclosure-photo")).key("account-photo"),
+                    image(handle.clone()).width(78).height(78),
+                ),
                 None => container(text(fl!("portal-account-no-image")).style(canopa_ui::muted))
                     .center_x(78)
                     .center_y(78)
                     .style(dialog_ui::card)
                     .into(),
             };
-            let mut image_actions = vec![
+            let choose = (enabled && !self.image_loading).then_some(Message::ChooseImage);
+            let mut image_actions = vec![a11y::button(
+                "account-choose-image",
+                fl!("portal-account-choose-image"),
+                choose.clone(),
                 dialog_ui::action(
                     text(fl!("portal-account-choose-image")),
-                    (enabled && !self.image_loading).then_some(Message::ChooseImage),
+                    choose,
                     canopa_ui::Action::Normal,
                     false,
-                )
-                .into(),
-            ];
+                ),
+            )];
             if self.avatar.is_some() || self.image_loading {
-                image_actions.push(
+                image_actions.push(a11y::button(
+                    "account-clear-image",
+                    fl!("portal-account-clear-image"),
+                    enabled.then_some(Message::ClearImage),
                     dialog_ui::action(
                         text(fl!("portal-account-clear-image")),
                         enabled.then_some(Message::ClearImage),
                         canopa_ui::Action::Quiet,
                         false,
-                    )
-                    .into(),
-                );
+                    ),
+                ));
             }
             let mut share_image = checkbox(self.share_image)
                 .label(fl!("portal-account-share-image"))
@@ -568,7 +661,14 @@ impl Dialog {
             ]
             .spacing(8);
             if self.avatar.is_some() {
-                image_controls = image_controls.push(share_image);
+                image_controls = image_controls.push(a11y::check_box(
+                    "account-share-image",
+                    fl!("portal-account-share-image"),
+                    self.share_image,
+                    (enabled && !self.image_loading)
+                        .then_some(Message::ShareImage(!self.share_image)),
+                    share_image,
+                ));
             }
             content = content.push(
                 container(
@@ -590,25 +690,53 @@ impl Dialog {
                 share_id = share_id.on_toggle(Message::ShareId);
                 share_name = share_name.on_toggle(Message::ShareName);
             }
+            let share_id = a11y::check_box(
+                "account-share-id",
+                fl!("portal-account-share-username"),
+                self.share_id,
+                enabled.then_some(Message::ShareId(!self.share_id)),
+                share_id,
+            );
+            let share_name = a11y::check_box(
+                "account-share-name",
+                fl!("portal-account-share-name"),
+                self.share_name,
+                enabled.then_some(Message::ShareName(!self.share_name)),
+                share_name,
+            );
             let username: Element<'_, Message> = if self.share_id {
-                text_input(&fl!("portal-account-username"), &self.id)
-                    .id("account-id")
-                    .padding([7, 10])
-                    .style(dialog_ui::field)
-                    .on_input_maybe(enabled.then_some(Message::Id))
-                    .into()
+                let label = fl!("portal-account-username");
+                semantic(
+                    Node::text_input(label.clone(), &self.id)
+                        .key("account-id-field")
+                        .invalid(self.invalid_id)
+                        .disabled(!enabled)
+                        .on_text(Message::Id),
+                    text_input(&label, &self.id)
+                        .id("account-id")
+                        .padding([7, 10])
+                        .style(dialog_ui::field)
+                        .on_input_maybe(enabled.then_some(Message::Id)),
+                )
             } else {
                 container(dialog_ui::detail(fl!("portal-account-withheld")))
                     .padding([5, 0])
                     .into()
             };
             let name: Element<'_, Message> = if self.share_name {
-                text_input(&fl!("portal-account-add-name"), &self.name)
-                    .id("account-name")
-                    .padding([7, 10])
-                    .style(dialog_ui::field)
-                    .on_input_maybe(enabled.then_some(Message::Name))
-                    .into()
+                let label = fl!("portal-account-add-name");
+                semantic(
+                    Node::text_input(label.clone(), &self.name)
+                        .key("account-name-field")
+                        .invalid(self.invalid_name)
+                        .disabled(!enabled)
+                        .on_text(Message::Name),
+                    text_input(&label, &self.name)
+                        .id("account-name")
+                        .padding([7, 10])
+                        .style(dialog_ui::field)
+                        .on_input_maybe(enabled.then_some(Message::Name)),
+                )
             } else {
                 container(dialog_ui::detail(if self.name.is_empty() {
                     fl!("portal-account-name-unset")
@@ -625,12 +753,16 @@ impl Dialog {
                     .style(dialog_ui::card),
             );
             if (self.share_id && self.invalid_id) || (self.share_name && self.invalid_name) {
-                content =
-                    content.push(text(fl!("portal-account-invalid-name")).style(text::danger));
+                content = content.push(semantic(
+                    Node::alert(fl!("portal-account-invalid-name")).key("account-invalid"),
+                    text(fl!("portal-account-invalid-name")).style(text::danger),
+                ));
             }
             if self.image_loading {
-                content = content
-                    .push(text(fl!("portal-account-preparing-image")).style(canopa_ui::muted));
+                content = content.push(semantic(
+                    Node::status(fl!("portal-account-preparing-image")).key("account-status"),
+                    text(fl!("portal-account-preparing-image")).style(canopa_ui::muted),
+                ));
             }
         }
         let fields = [
@@ -658,30 +790,38 @@ impl Dialog {
             fl!("portal-account-disclosure", fields = fields.join(" · "))
         };
         if let Some(error) = &self.error {
-            content = content.push(text(error).style(text::danger));
+            content = content.push(semantic(
+                Node::alert(error).key("account-error"),
+                text(error).style(text::danger),
+            ));
         }
         let footer = canopa_ui::direction::row([
-            dialog_ui::section(disclosure).width(Length::Fill).into(),
-            dialog_ui::action(
-                text(fl!("portal-cancel")),
+            semantic(
+                Node::status(disclosure.clone()).key("account-disclosure"),
+                dialog_ui::section(disclosure).width(Length::Fill),
+            ),
+            a11y::button(
+                "account-cancel",
+                fl!("portal-cancel"),
                 Some(Message::Cancel),
-                canopa_ui::Action::Normal,
-                false,
-            )
-            .into(),
-            dialog_ui::action(
-                text(if self.busy {
+                dialog_ui::action(
+                    text(fl!("portal-cancel")),
+                    Some(Message::Cancel),
+                    canopa_ui::Action::Normal,
+                    false,
+                ),
+            ),
+            dialog_ui::confirm(
+                "account-share",
+                if self.busy {
                     fl!("portal-account-sharing")
                 } else if fields.is_empty() && !self.loading {
                     fl!("portal-account-share-none")
                 } else {
                     fl!("portal-share")
-                }),
+                },
                 self.can_share().then_some(Message::Share(self.generation)),
-                canopa_ui::Action::Primary,
-                false,
-            )
-            .into(),
+            ),
         ])
         .spacing(8)
         .align_y(iced::Center);

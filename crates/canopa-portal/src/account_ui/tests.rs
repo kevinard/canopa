@@ -152,3 +152,35 @@ fn invalid_edits_cannot_silently_share_a_hidden_previous_value() {
     assert_eq!(dialog.name, "Reviewed name");
     assert!(dialog.can_share());
 }
+
+#[cfg(feature = "accessibility-testing")]
+#[tokio::test]
+async fn native_fields_and_share_send_the_input_messages() {
+    if !canopa_ui::accessibility::testing::isolated(
+        "account_ui::tests::native_fields_and_share_send_the_input_messages",
+    ) {
+        return;
+    }
+    use canopa_ui::accessibility::testing::atspi;
+    let mut dialog = dialog();
+    let title = dialog.window_title();
+    let mut native =
+        a11y::native::Native::open(WINDOW_KEY, &title, iced::Size::new(620., 640.)).await;
+    native.publish(dialog.view(window::Id::unique())).await;
+    let share_id = fl!("portal-account-share-username");
+    let toggled = !dialog.share_id;
+    let message = native.click(&share_id, "check box").await;
+    assert!(matches!(message, Message::ShareId(value) if value == toggled));
+    let _ = dialog.update(message);
+    native.publish(dialog.view(window::Id::unique())).await;
+    if toggled {
+        native
+            .find(&share_id, "check box")
+            .await
+            .wait_for_state(atspi::STATE_CHECKED)
+            .await;
+    }
+    let message = native.click(&fl!("portal-share"), "push button").await;
+    assert!(matches!(message, Message::Share(generation) if generation == dialog.generation));
+    native.close().await;
+}

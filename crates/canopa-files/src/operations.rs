@@ -10,6 +10,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::Mutex,
 };
+mod access;
 mod attributes;
 mod copy_backend;
 /// The byte mover behind every content copy, exported for `examples/copy_measure.rs`.
@@ -87,6 +88,14 @@ pub enum OperationRequest {
         #[serde(default, with = "crate::path_serde::optional")]
         template: Option<PathBuf>,
     },
+    /// Give the file or folder shown as `identity` (device and inode) these
+    /// permission bits.
+    SetAccess {
+        #[serde(with = "crate::path_serde")]
+        path: PathBuf,
+        identity: (u64, u64),
+        mode: u32,
+    },
     /// Rename several items of one folder as one undoable operation.
     RenameBatch {
         renames: Vec<rename_batch::BatchRename>,
@@ -158,6 +167,14 @@ enum Change {
         current: PathBuf,
         identity: Identity,
         info: trash::Info,
+    },
+    /// The item's permission bits went from `before` to `after`.
+    Access {
+        #[serde(with = "crate::path_serde")]
+        path: PathBuf,
+        identity: Identity,
+        before: u32,
+        after: u32,
     },
     CreatedFolder {
         #[serde(with = "crate::path_serde")]
@@ -250,7 +267,8 @@ impl Change {
                 } => &moved.current,
                 _ => change.forward_path(),
             },
-            Self::CreatedFolder { path, .. }
+            Self::Access { path, .. }
+            | Self::CreatedFolder { path, .. }
             | Self::Copied { path, .. }
             | Self::RetainedOnly { path, .. }
             | Self::RemovedDirectory { path, .. } => path,
@@ -267,7 +285,9 @@ impl Change {
             | Self::SourceRemoved { original, .. }
             | Self::Trashed { original, .. }
             | Self::Restored { original, .. } => Some(original),
-            Self::RetainedOnly { path, .. } | Self::RemovedDirectory { path, .. } => Some(path),
+            Self::Access { path, .. }
+            | Self::RetainedOnly { path, .. }
+            | Self::RemovedDirectory { path, .. } => Some(path),
             Self::Copied {
                 path,
                 retained: Some(_),
@@ -295,6 +315,12 @@ impl Change {
     fn committed(&self) -> bool {
         match self {
             Self::DirectoryMerge { .. } => false,
+            Self::Access {
+                path,
+                identity,
+                before,
+                after,
+            } => access::reached(path, *identity, *before, *after),
             Self::CreatedFolder { path, identity, .. } | Self::Copied { path, identity, .. } => {
                 identity.matches(path)
             }
@@ -353,6 +379,12 @@ impl Change {
                     )
                     }
             }
+            Self::Access {
+                path,
+                identity,
+                before,
+                after,
+            } => access::reached(path, *identity, *after, *before),
             Self::CreatedFolder { path, .. }
             | Self::Copied {
                 path,
@@ -581,6 +613,10 @@ enum Pending {
         relocation: Option<undo::Relocation>,
         #[serde(default)]
         displaced: Option<Box<recovery::Record>>,
+        /// The returning item was not at its original name when this intent was
+        /// recorded, so finding it there after a crash proves the return ran.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        return_provable: bool,
     },
     /// Several new-file copies under one intent (ADR0180).
     CopyBatch {
@@ -849,6 +885,18 @@ impl OperationEngine {
                 };
                 (label, change, None)
             }
+            OperationRequest::SetAccess {
+                path,
+                identity,
+                mode,
+            } => {
+                validate_target(&path)?;
+                (
+                    format!("change permissions of {}", display_name(&path)),
+                    access::prepare(path, identity, mode)?,
+                    None,
+                )
+            }
             OperationRequest::CreateFile { .. } | OperationRequest::RenameBatch { .. } => {
                 unreachable!("handled before the history lock")
             }
@@ -879,6 +927,12 @@ impl OperationEngine {
                 change.clone(),
                 owned,
                 |stage| match &change {
+                    Change::Access {
+                        path,
+                        identity,
+                        before,
+                        after,
+                    } => access::apply(path, *identity, *before, *after),
                     Change::CreatedFolder { path, .. } => {
                         rename_no_replace(&stage.unwrap().payload(), path)
                     }
@@ -1270,6 +1324,7 @@ fn recover_pending(state: &mut Store, cancellation: &Cancellation) -> io::Result
             stage,
             relocation,
             displaced,
+            return_provable,
         } => {
             undo::recover_reverse(
                 state,
@@ -1279,6 +1334,7 @@ fn recover_pending(state: &mut Store, cancellation: &Cancellation) -> io::Result
                 stage.as_ref(),
                 relocation.as_ref(),
                 displaced.as_deref(),
+                return_provable,
                 cancellation,
             )?;
         }
@@ -1396,6 +1452,16 @@ fn actual_retained(change: &Change) -> Option<Retained> {
 
 fn refresh_retained(change: &mut Change) -> io::Result<()> {
     let retained = match change {
+        // The kernel decides which of the requested bits an item keeps.
+        Change::Access {
+            path,
+            identity,
+            after,
+            ..
+        } => {
+            *after = access::current(path, *identity)?;
+            return Ok(());
+        }
         Change::Rename {
             retained: Some(retained),
             ..
@@ -1605,6 +1671,7 @@ fn sync_change(change: &Change) -> io::Result<()> {
             sync_parent(destination)
         }
         Change::DirectoryMerge { change, .. } => sync_change(change),
+        Change::Access { path, .. } => access::sync(path),
         // New items only; a deferred span batches this barrier (ADR0165).
         Change::CreatedFolder { path, .. } | Change::Copied { path, .. } => {
             durability::sync_parent(path)
@@ -1723,6 +1790,17 @@ fn validate_change(change: &Change) -> io::Result<()> {
             validate_target(original)?;
             validate_target(current)?;
             info.validate(original)
+        }
+        Change::Access {
+            path,
+            before,
+            after,
+            ..
+        } => {
+            if (before | after) & !0o7777 != 0 {
+                return Err(invalid("invalid permission bits"));
+            }
+            validate_target(path)
         }
         Change::CreatedFolder { path, .. }
         | Change::Copied { path, .. }

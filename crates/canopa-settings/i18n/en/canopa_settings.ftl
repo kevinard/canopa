@@ -1270,6 +1270,8 @@ settings-error-idle-reload = Stasis rejected the reload; the previous file was r
 
 settings-shortcut-open-terminal = Open terminal
 settings-shortcut-open-applications = Open Applications
+settings-shortcut-quick-settings = Quick settings
+settings-shortcut-notification-center = Notification Center
 settings-shortcut-toggle-bar = Toggle bar auto-hide
 settings-shortcut-open-files = Open Files
 settings-shortcut-open-settings = Open Settings

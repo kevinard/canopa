@@ -518,6 +518,7 @@ files-undo-explain-unavailable-created-folder = Le dossier créé ne peut pas ê
 files-undo-explain-merge-remainder = Des éléments restent dans la destination fusionnée. Déplacer les éléments restants poursuit le retour en traitant les nouveaux conflits. Conserver les éléments restants les laisse ici et termine cette branche. Ignorer vous permet de décider plus tard.
 files-undo-explain-merge = Un dossier utilisé par cette fusion partielle a été déplacé, modifié ou ne peut pas être examiné. Rétablissez son emplacement d’origine ou son accès pour continuer. Terminer cette fusion laisse les fichiers en place et conserve les destinations précédentes enregistrées dans Récupération. Les éléments déjà rétablis restent où ils sont.
 files-undo-explain-changed-copy = Cet élément copié a changé depuis la copie. Déplacer l’élément modifié vers Récupération préserve son contenu plus récent avant d’annuler la copie. Conserver l’élément le laisse ici et termine son étape de copie ; Ignorer vous permet de décider plus tard.
+files-undo-explain-changed-access = Les droits d’accès de cet élément ont encore changé, ou l’élément a été remplacé ou est introuvable. Terminer l’étape laisse ses droits d’accès tels quels ; Ignorer vous permet de décider plus tard.
 files-undo-explain-changed-retained = La version enregistrée a changé. Examinez l’élément enregistré et l’élément actuel avant de choisir de l’utiliser. Conserver l’élément préserve l’élément actuel et termine cette étape, en gardant les versions protégées dans Récupération.
 files-undo-explain-changed-move = L’élément déplacé ou sa destination a changé. Rétablir l’élément ramène l’élément actuel examiné et préserve toute destination précédente enregistrée. Conserver l’élément laisse l’élément actuel en place et termine cette étape. Ignorer la garde pour plus tard.
 files-undo-explain-unavailable-move = L’élément déplacé ne peut pas être examiné. Rétablissez son emplacement ou son accès avant de continuer. Restaurer la destination précédente ne rétablit que cette version enregistrée, si elle est disponible. Terminer l’étape laisse l’élément déplacé intact et préserve les données protégées dans Récupération.
@@ -566,6 +567,7 @@ files-job-recover = Récupérer { $name }
 files-job-create-folder = Créer le dossier { $name }
 files-job-rename = Renommer { $source } en { $destination }
 files-job-create-file = Créer le document { $name }
+files-job-set-access = Modifier les droits d’accès de { $name }
 files-job-rename-batch = { $count ->
     [one] Renommer { $count } élément
    *[other] Renommer { $count } éléments
@@ -690,6 +692,7 @@ files-history-kept-undo-folder = Dossier de travail d’annulation interrompue c
 files-history-create-folder = création du dossier { $name }
 files-history-rename = renommage de { $source } en { $destination }
 files-history-create-file = création du fichier { $name }
+files-history-set-access = modification des droits d’accès de { $name }
 files-history-rename-batch = { $count ->
     [one] renommage de { $count } élément
    *[other] renommage de { $count } éléments

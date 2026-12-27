@@ -78,7 +78,8 @@ fn fields(change: &Change) -> Vec<(u8, PathBuf, Identity)> {
             }
             return fields(change);
         }
-        Change::CreatedFolder { path, identity, .. }
+        Change::Access { path, identity, .. }
+        | Change::CreatedFolder { path, identity, .. }
         | Change::Copied { path, identity, .. }
         | Change::RemovedDirectory { path, identity, .. } => {
             result.push((PRIMARY, path.clone(), *identity))

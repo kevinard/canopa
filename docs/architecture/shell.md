@@ -32,8 +32,9 @@ One `canopa-shell` process runs per session, started by
 on failure). The same executable is also:
 
 - an IPC client: `reload`, `--open-menu`, `--toggle-menu`, `--open-template`,
-  `--dmenu`, `--toggle-panel`, `--toggle-bar` and the device-key commands (`volume`, `microphone`,
-  `brightness`, `keyboard-backlight`, `media`) connect to the running instance;
+  `--dmenu`, `--toggle-panel`, `--toggle-provider`, `--toggle-bar` and the
+  device-key commands (`volume`, `microphone`, `brightness`, `keyboard-backlight`,
+  `media`) connect to the running instance;
 - `canopa-shell lock`, which execs `canopa-lock` (or `loginctl lock-session`), or
   with `--swaylock` Swaylock with the Shell's lock image;
 - `--check-config [--show-source]`, a validator that prints one JSON line;
@@ -96,9 +97,15 @@ menu it does not declare by name ([Shell ADR 0032](../shell/adr/0032-shell-block
 
 Reload (`src/app/configuration.rs`, [Shell ADR 0021](../shell/adr/0021-live-configuration-reload.md)):
 
-- A runtime polls the selected source's metadata every 250 ms off the UI thread
-  and accepts a change after two equal observations. `canopa-shell reload` (or
-  `--reload`) requests the same path and waits up to 10 s for the result.
+- A runtime sleeps on inotify until an entry on the way to the configuration or
+  its theme file changes (`src/file_events.rs`, `canopa_file::watch::entries`):
+  every directory and symbolic link along the path, so replacing any of them is
+  noticed. It then repeats discovery off the UI thread and accepts a change after
+  two equal metadata observations 250 ms apart. If the inotify budget is
+  exhausted it looks every 2 s instead. `canopa-shell reload` (or `--reload`)
+  requests the same path and waits up to 10 s for the result; it is also the way
+  to apply an edit made by another machine on a network filesystem, which inotify
+  does not report.
 - One candidate is prepared at a time on a blocking worker; newer requests
   coalesce. Read, parse or validation failure keeps the last good configuration.
 - Installation builds the new Module Runtime, then commits in one update.
@@ -443,8 +450,9 @@ reported through the notice service.
 - **Summary.** All `notifications` module instances share one
   `canopa-notify-client` `SummarySubscription` on Notify's control socket. It
   carries the attention count, DND state and reason, and the suppression state; the
-  Shell never reads notification history. On error it retries after one second and
-  replaces its state from a fresh snapshot.
+  Shell never reads notification history. While Notify is absent the
+  Shell waits for the socket to be created, with a retry that backs off from one
+  second to one minute, then replaces its state from a fresh snapshot.
 - **Center.** The built-in `notifications` provider is `canopa-notify
   panel-provider --protocol canopa-v5`. The Shell sizes it 480 logical pixels wide
   and full height. Center actions that ask for an activation token get one from
@@ -463,7 +471,7 @@ reported through the notice service.
 | Battery | `battery` module, `canopa-widgets` | UPower |
 | Volume | `volume` module | Pulse protocol, event-driven ([Shell ADR 0022](../shell/adr/0022-event-driven-volume-observation.md)) |
 | Media | `src/media.rs` exports `org.canopa.Shell.Media` at `/org/canopa/Shell/Media` | MPRIS 2 players |
-| Idle inhibitor | `idle-inhibitor` module | `zwp_idle_inhibit_manager_v1` per bar surface, or `canopa-idle toggle` with `backend "stasis"` ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
+| Idle inhibitor | `idle-inhibitor` module | `org.freedesktop.ScreenSaver.Inhibit` and `zwp_idle_inhibit_manager_v1` per bar surface, or `canopa-idle toggle` with `backend "stasis"` ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
 | Lock | Quick settings `session-lock` and `canopa-shell lock` run `canopa-lock`; `canopa-shell lock --swaylock` execs Swaylock | See [session.md](session.md) |
 
 Runtime diagnostics go through `tracing` to stderr (journal); `RUST_LOG` raises

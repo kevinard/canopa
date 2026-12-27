@@ -49,6 +49,10 @@ pub enum IpcRequest {
     ToggleMenu {
         name: String,
     },
+    /// Open a panel provider's panel, or close it if open.
+    ToggleProvider {
+        name: String,
+    },
     /// Open a configured workspace template.
     OpenTemplate {
         name: String,

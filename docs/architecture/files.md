@@ -215,7 +215,7 @@ the file selected and then its Quick Look, through the same activation owner.
 
 Every filesystem change goes through one queue, `OperationJobs`, which serializes
 work on the `OperationEngine`. This covers Copy, Move, Rename, bulk Rename, New
-Folder, New Document, Trash, Restore, Delete permanently, Empty Trash, archive jobs,
+Folder, New Document, Properties permission changes, Trash, Restore, Delete permanently, Empty Trash, archive jobs,
 Recovery copies and Undo. Device removal waits for this queue and for running
 custom actions through one global activity gate (`local_activity.rs`).
 
@@ -352,8 +352,9 @@ sources are never at risk and every outcome stays consistent.
 Keep both picks a numbered free name (`report (2).txt`); pasting into the same
 folder does too. "Apply to remaining" is separate for file and folder conflicts.
 The destination is rechecked after the answer, including in-place edits. Replace
-keeps the existing item in a private stage as a saved version for Undo. Every
-question focuses Cancel first, so Return never picks a destructive answer.
+keeps the existing item in a private stage as a saved version for Undo. A
+question focuses Keep both, or Skip without it, so Return never picks a
+destructive answer.
 
 ### Placement checks
 
@@ -394,6 +395,9 @@ not create. These rules apply to every operation:
    phase never repeats its call; an uncertain outcome is kept for Recovery. A
    failure that is proven not to have moved anything (held-descriptor proof after
    `EACCES`/`EPERM`) may be retried.
+   The return of a moved item needs no phase of its own: its intent records that the
+   item was absent from its original name, so finding it there proves the return
+   ([ADR 0169](../adr/0169-recognise-a-finished-move-return.md)).
 6. **Cleanup is empty-only.** Files never removes anything recursively on its own
    initiative. It removes only original empty roots through their original parent.
    Completed output belongs to the user and is never reopened or rewritten. A
@@ -418,8 +422,8 @@ expiry and garbage collection wait while either lane is pending.
   latest completed entry; Ctrl+Z waits for active work. History keeps the latest
   100 operations (`HISTORY_LIMIT`). There is no Redo.
 - Covered: Copy, Move, Rename, bulk Rename, New Folder, New Document, Trash,
-  Recovery copies, Merge and Replace. Not covered: permanent deletion, Empty Trash,
-  archive jobs, custom actions, Properties permission changes, mount and unmount.
+  permission changes, Recovery copies, Merge and Replace. Not covered: permanent deletion, Empty Trash,
+  archive jobs, custom actions, mount and unmount.
 - Undo is interactive. Whenever the current state differs from what the entry
   recorded, it asks instead of guessing, and every answer rechecks the observation
   it was shown:
@@ -432,6 +436,7 @@ expiry and garbage collection wait while either lane is pending.
 | A moved item or saved version cannot be inspected | Skip, Finish step, Restore previous destination (when available) | Unreadable is never treated as empty. |
 | A saved previous version changed | Use saved version, Keep item, Skip | Approving the version does not authorize overwriting the current occupant. |
 | A created folder now has contents, changed or vanished | Keep item, Skip (Finish step when unavailable) | Folders are removed only empty, by atomic `rmdir` of the owned identity. |
+| An item whose permissions Undo would restore got other permissions since, was replaced or vanished | Finish step, Skip | The later permissions were not set by this operation. |
 | A partial Merge folder moved or changed | Finish this Merge, Skip | Returned children stay; saved versions are protected. |
 | New items in a merged destination | Move remaining items, Keep remaining items, Skip | New contents are never silently added to the old snapshot. |
 
@@ -873,7 +878,6 @@ runs in the private desktop harness (`scripts/run-desktop-acceptance.py`,
 - Restart continuation needs Linux 6.8 or newer (`STATX_MNT_ID_UNIQUE`) and the same boot; otherwise interrupted work is review-only in Recovery.
 - A power loss during a batched Copy can drop up to about 1 s or 32 MiB of new copies.
 - Hard links are copied as separate files; `security.*` and `trusted.*` attributes are not copied.
-- Properties access changes and "Allow executing as a program" are applied directly by path and are not in Undo.
 - Permanent deletion, Empty Trash, archive jobs, mount and unmount are not undoable.
 - Network (GVFS) folders have no Trash, no live watching (polled every 10 s) and no thumbnails by default; browsing them needs GVFS FUSE.
 - Recent items cannot be removed or cleared from Files.

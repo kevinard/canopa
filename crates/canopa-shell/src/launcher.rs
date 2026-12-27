@@ -15,6 +15,7 @@ pub(crate) mod system;
 pub(crate) mod windows;
 
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU32;
 use std::{path::PathBuf, sync::Arc};
 
 pub(crate) use files::{FileIndex, build_index, search_files};
@@ -124,8 +125,14 @@ pub enum Action {
     Copy {
         text: String,
     },
+    /// Open with the default application, at a 1-based position if it is an
+    /// editor that takes one. A column needs a line.
     Open {
         path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<NonZeroU32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        column: Option<NonZeroU32>,
     },
     Launch {
         argv: Vec<String>,

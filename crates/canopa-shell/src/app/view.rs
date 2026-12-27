@@ -1399,17 +1399,13 @@ fn render_bar_model<'a>(
         padding.right += ui.border_width.px();
     }
     // Workspace pills explain themselves; their names are tooltips and labels.
-    let center: Vec<_> = model
-        .center
-        .into_iter()
-        .map(|entry| entry.element)
-        .collect();
+    let center = with_dividers(model.center, model.is_horizontal);
     let mut end = status_clusters(model.end, model.is_horizontal);
     if let Some(actions) = model.config_alert {
         end.insert(0, config_alert(actions, model.is_horizontal));
     }
     let content: Element<'_, Message> = container(zone_layout(
-        model.start.into_iter().map(|e| e.element).collect(),
+        with_dividers(model.start, model.is_horizontal),
         center,
         end,
         model.is_horizontal,
@@ -1482,6 +1478,22 @@ fn render_bar_model<'a>(
         .into()
 }
 
+/// A zone's modules, with the taskbar's divider between its two groups.
+fn with_dividers<'a>(
+    entries: Vec<super::render::ModuleRenderEntry<'a>>,
+    horizontal: bool,
+) -> Vec<Element<'a, Message>> {
+    entries
+        .into_iter()
+        .flat_map(|entry| {
+            let divider = entry
+                .divider_before
+                .then(|| crate::modules::taskbar::divider(horizontal));
+            divider.into_iter().chain([entry.element])
+        })
+        .collect()
+}
+
 /// Adjacent connectivity, sound and power indicators read as one status group
 /// on a soft shared surface; every indicator keeps its own target and label.
 fn status_clusters<'a>(
@@ -1538,6 +1550,9 @@ fn status_clusters<'a>(
             group.push(entry.element);
         } else {
             flush(&mut group, &mut out, &mut active);
+            if entry.divider_before {
+                out.push(crate::modules::taskbar::divider(horizontal));
+            }
             out.push(entry.element);
         }
     }

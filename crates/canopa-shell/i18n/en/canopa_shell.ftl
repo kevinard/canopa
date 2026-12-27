@@ -133,7 +133,7 @@ shell-notifications-banners-allowed = Banners are allowed
 shell-idle-help-off = Idle inhibitor off · Click to keep awake
 shell-idle-help-on = Idle inhibitor on · Click to allow idle
 shell-idle-help-pending = Updating idle inhibitor…
-shell-idle-help-unavailable = Idle inhibition unavailable · Requires a visible bar and compositor support
+shell-idle-help-unavailable = Idle inhibition unavailable · Requires compositor support
 # Stasis paused the session idle on its own (for example for media).
 shell-idle-inhibited = Inhibited
 shell-idle-keep-awake = Keep awake
