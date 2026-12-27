@@ -1507,6 +1507,9 @@ mod tests {
 
     #[test]
     fn french_calendar_starts_on_monday_with_french_names() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         use chrono::{NaiveDate, TimeZone, Weekday};
 
         let _french = crate::i18n_testing::select("fr", false);
@@ -1532,6 +1535,9 @@ mod tests {
 
     #[test]
     fn right_to_left_calendar_mirrors_weekdays_and_month_navigation() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         use chrono::Weekday;
 
         // The pseudo-locale is right to left with US English formats.

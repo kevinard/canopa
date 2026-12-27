@@ -230,8 +230,8 @@ fn a_killed_owned_directory_return_resumes_without_duplicates_and_retains_older_
     assert_eq!(fs::read(returned.join("a.txt")).unwrap(), b"older copied a");
     assert_eq!(fs::read(returned.join("z.txt")).unwrap(), b"older copied z");
     engine
-        .undo_interactive(None, &cancel, |_| {
-            panic!("older Copy owns the returned directory")
+        .undo_interactive(None, &cancel, |conflict| {
+            panic!("older Copy owns the returned directory: {conflict:?}")
         })
         .unwrap();
     assert!(!returned.exists());
@@ -246,7 +246,7 @@ fn a_killed_owned_directory_return_resumes_without_duplicates_and_retains_older_
 }
 
 #[test]
-#[ignore = "child fixture; killed after the actual owned return directory appears"]
+#[ignore = "child fixture; killed between two children of the owned return directory"]
 fn crash_moved_directory_destination_helper() {
     use std::time::{Duration, Instant};
     let root =
@@ -274,6 +274,10 @@ fn crash_moved_directory_destination_helper() {
     let original = root.join("original/project");
     let returned = original.with_file_name("project (2)");
     let witness = root.join("witness");
+    // A late child asks a question, so the crash always lands between two
+    // children. Kills inside one child's journal steps have their own tests.
+    let occupied = returned.join("item-0127.txt");
+    let blocker = occupied.clone();
     let watcher = std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !returned.is_dir() {
@@ -283,16 +287,21 @@ fn crash_moved_directory_destination_helper() {
             );
             std::thread::sleep(Duration::from_micros(50));
         }
-        let unreturned = fs::read_dir(current).unwrap().count();
-        fs::write(witness, unreturned.to_string()).unwrap();
-        rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::KILL)
-            .unwrap();
+        fs::write(blocker, b"in the way").unwrap();
     });
     let engine = OperationEngine::open(root.join("state/history")).unwrap();
     engine
         .undo_interactive(None, &Cancellation::default(), |question| {
-            assert_eq!(question.destination, original);
-            UndoChoice::KeepBoth
+            if question.destination == original {
+                return UndoChoice::KeepBoth;
+            }
+            assert_eq!(question.destination, occupied);
+            fs::remove_file(&occupied).unwrap();
+            let unreturned = fs::read_dir(&current).unwrap().count();
+            fs::write(&witness, unreturned.to_string()).unwrap();
+            rustix::process::kill_process(rustix::process::getpid(), rustix::process::Signal::KILL)
+                .unwrap();
+            unreachable!()
         })
         .unwrap();
     watcher.join().unwrap();
