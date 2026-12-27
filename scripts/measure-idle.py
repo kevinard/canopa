@@ -140,6 +140,10 @@ def measure(args, session):
     # Explicit legacy path keeps the fixture independent of discovery aliases.
     config = session.runtime / "shell.kdl"
     config.write_bytes(args.config.read_bytes())
+    # Banner cycles come from one application, faster than the burst cooldown allows.
+    notify_config = session.runtime / "config/canopa/config.kdl"
+    notify_config.parent.mkdir(parents=True, exist_ok=True)
+    notify_config.write_text("schema-version 1\nnotifications { cooldown enabled=#false; }\n")
     session.start_niri("prefer-no-csd\nanimations { off; }\nxwayland-satellite { off; }\n"
                        "hotkey-overlay { skip-at-startup; }\n")
     session.env.pop("ICED_BACKEND", None)
