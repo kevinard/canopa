@@ -107,6 +107,10 @@ A user-controlled global mode that suppresses notification banners without delet
 Banner suppression while an application is fullscreen on the focused output or while the screen is shared or recorded, from Niri's compositor state. Suppressed notifications are saved quietly; while sharing, every banner hides its content.
 _Avoid_: Do Not Disturb when the user did not turn it on
 
+**Burst Cooldown**:
+A runtime-only limit on how many notifications one App Identity may present within a short window. Later ones in the burst are silenced, not dropped.
+_Avoid_: Do Not Disturb, Notification Rule
+
 **App Preferences**:
 Per-App Identity sound and lock-screen visibility, beside the app's delivery Notification Rule. Configuration and UI-managed layers are separate; the UI layer wins.
 

@@ -12,6 +12,7 @@ mod configuration_intake;
 mod control_api;
 mod control_resources;
 mod control_spine;
+mod cooldown;
 mod dbus_contract;
 mod dbus_receipt;
 mod dbus_restart;
