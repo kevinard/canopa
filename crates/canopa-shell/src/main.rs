@@ -58,6 +58,7 @@ fn cli_mode_label(command: &cli::Command) -> &'static str {
         cli::Command::IpcCommand(_) => "ipc",
         cli::Command::OpenMenu(_) => "open-menu",
         cli::Command::ToggleMenu(_) => "toggle-menu",
+        cli::Command::ToggleProvider(_) => "toggle-provider",
         cli::Command::ToggleBar => "toggle-bar",
         cli::Command::OpenTemplate(_) => "open-template",
         cli::Command::Dmenu(_) => "dmenu",
@@ -115,10 +116,23 @@ fn main() {
             std::process::exit(1);
         }
         cli::Command::IpcCommand(cmd) => send_ipc_command(&cmd),
-        cli::Command::OpenMenu(name) => std::process::exit(run_menu_cli(name, false)),
-        cli::Command::ToggleMenu(name) => std::process::exit(run_menu_cli(name, true)),
+        cli::Command::OpenMenu(name) => std::process::exit(run_request_cli(
+            "open-menu",
+            ipc::protocol::IpcRequest::OpenMenu { name },
+        )),
+        cli::Command::ToggleMenu(name) => std::process::exit(run_request_cli(
+            "toggle-menu",
+            ipc::protocol::IpcRequest::ToggleMenu { name },
+        )),
+        cli::Command::ToggleProvider(name) => std::process::exit(run_request_cli(
+            "toggle-provider",
+            ipc::protocol::IpcRequest::ToggleProvider { name },
+        )),
         cli::Command::OpenTemplate(name) => std::process::exit(run_template_cli(name)),
-        cli::Command::ToggleBar => std::process::exit(run_toggle_bar_cli()),
+        cli::Command::ToggleBar => std::process::exit(run_request_cli(
+            "toggle-bar",
+            ipc::protocol::IpcRequest::ToggleBar,
+        )),
         cli::Command::Dmenu(options) => std::process::exit(run_dmenu_cli(options)),
         cli::Command::DeviceKey(request) => std::process::exit(run_device_key_cli(request)),
         cli::Command::Clipboard(command) => std::process::exit(run_clipboard_cli(command)),
@@ -326,14 +340,10 @@ fn shell_unreachable(error: &anyhow::Error) -> bool {
     })
 }
 
-fn run_menu_cli(name: String, toggle: bool) -> i32 {
-    use ipc::protocol::{IpcRequest, IpcResponse};
+/// Ask the running Shell for `request` and wait until it is accepted or refused.
+fn run_request_cli(operation: &str, request: ipc::protocol::IpcRequest) -> i32 {
+    use ipc::protocol::IpcResponse;
 
-    let (operation, request) = if toggle {
-        ("toggle-menu", IpcRequest::ToggleMenu { name })
-    } else {
-        ("open-menu", IpcRequest::OpenMenu { name })
-    };
     match send_framed_request(&request, Some(std::time::Duration::from_secs(2))) {
         Ok(IpcResponse::Accepted) => 0,
         Ok(IpcResponse::Rejected { reason }) => {
@@ -346,25 +356,6 @@ fn run_menu_cli(name: String, toggle: bool) -> i32 {
         }
         Err(error) => {
             eprintln!("canopa-shell: {operation} request failed: {error}");
-            1
-        }
-    }
-}
-
-fn run_toggle_bar_cli() -> i32 {
-    use ipc::protocol::{IpcRequest, IpcResponse};
-
-    match send_framed_request(
-        &IpcRequest::ToggleBar,
-        Some(std::time::Duration::from_secs(2)),
-    ) {
-        Ok(IpcResponse::Accepted) => 0,
-        Ok(_) => {
-            eprintln!("canopa-shell: unexpected toggle-bar response");
-            1
-        }
-        Err(error) => {
-            eprintln!("canopa-shell: toggle-bar request failed: {error}");
             1
         }
     }

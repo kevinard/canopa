@@ -108,6 +108,53 @@ fn open_menu_opens_named_menus_and_repeated_requests_keep_a_panel_open() {
     );
 }
 
+fn toggle_provider(app: &mut App, name: &str) -> IpcResponse {
+    let (tx, mut rx) = tokio::sync::oneshot::channel();
+    let _ = app.update(Message::Ipc(IpcEvent::ToggleProvider {
+        name: name.into(),
+        responder: ipc_responder(tx),
+    }));
+    rx.try_recv().expect("toggle-provider responds immediately")
+}
+
+#[test]
+fn toggle_provider_opens_closes_and_replaces_other_panels() {
+    let (mut app, _) = App::boot(config_with_menu(menu_with_two_entries()), vec![]);
+    assert!(matches!(
+        toggle_provider(&mut app, "notifications"),
+        IpcResponse::Rejected { reason } if reason.contains("no bar surface")
+    ));
+    app.surface_mut(iced::window::Id::unique());
+    app.set_external_panel_response_for_test(
+        "notifications",
+        Ok(crate::surface::panel::ExternalPanelDocument::Elements {
+            elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                text: "Ready".into(),
+            }],
+        }),
+    );
+    assert_eq!(open_menu(&mut app, "main"), IpcResponse::Accepted);
+
+    assert_eq!(
+        toggle_provider(&mut app, "notifications"),
+        IpcResponse::Accepted
+    );
+    assert!(matches!(
+        &app.foreground.active_panel_tree().unwrap().content,
+        PanelContent::ExternalProvider(active) if active.provider_name == "notifications"
+    ));
+    assert!(matches!(
+        toggle_provider(&mut app, "missing"),
+        IpcResponse::Rejected { reason } if reason.contains("unknown panel provider")
+    ));
+    assert!(app.foreground.has_active_panel());
+    assert_eq!(
+        toggle_provider(&mut app, "notifications"),
+        IpcResponse::Accepted
+    );
+    assert!(!app.foreground.has_active_panel());
+}
+
 #[test]
 fn open_menu_loads_installed_applications() {
     let mut app = app_with_installed_apps_menu(vec![installed_app("Alpha", "alpha.desktop")]);

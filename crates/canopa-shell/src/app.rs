@@ -314,6 +314,9 @@ impl App {
             messages::IpcEvent::ToggleMenu { name, responder } => {
                 self.handle_toggle_menu_request(name, responder)
             }
+            messages::IpcEvent::ToggleProvider { name, responder } => {
+                self.handle_toggle_provider_request(name, responder)
+            }
             messages::IpcEvent::OpenTemplate { name, responder } => {
                 let response = match self.open_template(&name) {
                     Ok(()) => crate::ipc::protocol::IpcResponse::Accepted,
