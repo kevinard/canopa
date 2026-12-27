@@ -10,6 +10,7 @@ pub mod default_apps;
 pub mod display;
 pub mod file_page;
 #[cfg(feature = "desktop")]
+pub mod gtk_interface;
 pub mod identify;
 pub mod input;
 pub mod instance;

@@ -185,7 +185,7 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | `canopa-lock.service` | `canopa-lock daemon` | Needs `/etc/pam.d/canopa-lock`; `KillMode=process` so an active lock survives a listener restart |
 | `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service`; needs `~/.config/canopa/stasis.rune` (and, on Arch, `/usr/bin/stasis`) |
 | `canopa-polkit.service` | `canopa-polkit` | `Type=notify` |
-| `canopa-display-profiles.service` | `canopa-settings watch-display-profiles` | Arch session only; follows display profiles and the lid-close choice |
+| `canopa-display-profiles.service` | `canopa-settings watch-display-profiles` | Arch session only; follows display profiles and the lid-close choice, and writes GTK's interface settings (ADR 0170) |
 | `xdg-desktop-portal-canopa.service` | `xdg-desktop-portal-canopa` | `Type=dbus`, started on demand; `ExecReload` sends SIGHUP |
 
 ### D-Bus names

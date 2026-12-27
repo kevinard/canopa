@@ -107,6 +107,19 @@ pub struct Personalization {
     pub accent: String,
 }
 
+/// Ask a running Settings portal to read its sources again.
+pub(crate) fn reload_portal() -> Result<()> {
+    crate::storage::command(
+        "systemctl",
+        &[
+            "--user".into(),
+            "try-reload-or-restart".into(),
+            "xdg-desktop-portal-canopa.service".into(),
+        ],
+    )
+    .map(drop)
+}
+
 impl crate::file_page::FileModel for Personalization {
     const DOCUMENT: crate::registry::Document = crate::registry::Document::Common;
 
@@ -131,16 +144,7 @@ impl crate::file_page::FileModel for Personalization {
         // The Settings portal owns its own explicit reload contract; a portal
         // that is not running reads the new file when it starts.
         let mut failed = Vec::new();
-        if crate::storage::command(
-            "systemctl",
-            &[
-                "--user".into(),
-                "try-reload-or-restart".into(),
-                "xdg-desktop-portal-canopa.service".into(),
-            ],
-        )
-        .is_err()
-        {
+        if reload_portal().is_err() {
             failed.push("xdg-desktop-portal-canopa");
         }
         // Likewise, only a running Notify daemon needs to reload.

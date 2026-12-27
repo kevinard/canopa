@@ -79,6 +79,7 @@ mod wallpaper_image;
 pub mod wallpaper_ui;
 #[cfg(feature = "desktop")]
 mod worker;
+use canopa_config::gtk;
 use canopa_theme::{Appearance, ColorScheme, Rgb};
 use std::collections::HashMap;
 use zbus::{
@@ -99,14 +100,39 @@ pub enum SettingsError {
 /// A complete read-only snapshot. Installation is serialized by the object server.
 pub struct Settings {
     appearance: Appearance,
+    gtk_sources: gtk::Sources,
+    gtk: Vec<(&'static str, gtk::Value)>,
 }
 
 impl Settings {
     pub fn new(appearance: Appearance) -> Self {
-        Self { appearance }
+        Self::with_gtk(appearance, gtk::Sources::default())
     }
 
-    fn values(&self) -> HashMap<&'static str, OwnedValue> {
+    /// Also publish GTK's interface settings from `gtk_sources`, which are
+    /// read again at each [`Self::install`].
+    pub fn with_gtk(appearance: Appearance, gtk_sources: gtk::Sources) -> Self {
+        Self {
+            gtk: gtk::interface(&appearance, &gtk_sources),
+            appearance,
+            gtk_sources,
+        }
+    }
+
+    fn all(&self) -> [(&'static str, HashMap<&'static str, OwnedValue>); 2] {
+        let gtk = self.gtk.iter().map(|(key, value)| {
+            let value = match value {
+                gtk::Value::Text(text) => Value::from(text.as_str())
+                    .try_into()
+                    .expect("text holds no descriptor"),
+                gtk::Value::Integer(number) => OwnedValue::from(*number),
+            };
+            (*key, value)
+        });
+        [(NAMESPACE, self.appearance()), (gtk::SCHEMA, gtk.collect())]
+    }
+
+    fn appearance(&self) -> HashMap<&'static str, OwnedValue> {
         let Rgb(r, g, b) = self.appearance.palette().accent;
         HashMap::from([
             (
@@ -145,16 +171,18 @@ impl Settings {
         appearance: Appearance,
         emitter: &SignalEmitter<'_>,
     ) -> zbus::Result<()> {
-        let old = self.values();
+        let old = self.all();
+        self.gtk = gtk::interface(&appearance, &self.gtk_sources);
         self.appearance = appearance;
-        let mut changed: Vec<_> = self
-            .values()
-            .into_iter()
-            .filter(|(key, value)| old.get(key) != Some(value))
-            .collect();
-        changed.sort_by_key(|(key, _)| *key);
-        for (key, value) in changed {
-            Self::setting_changed(emitter, NAMESPACE, key, value).await?;
+        for ((namespace, values), (_, old)) in self.all().into_iter().zip(old) {
+            let mut changed: Vec<_> = values
+                .into_iter()
+                .filter(|(key, value)| old.get(key) != Some(value))
+                .collect();
+            changed.sort_by_key(|(key, _)| *key);
+            for (key, value) in changed {
+                Self::setting_changed(emitter, namespace, key, value).await?;
+            }
         }
         Ok(())
     }
@@ -166,33 +194,31 @@ impl Settings {
         &self,
         namespaces: Vec<String>,
     ) -> HashMap<&'static str, HashMap<&'static str, OwnedValue>> {
-        let matches = namespaces.is_empty()
-            || namespaces.iter().any(|pattern| {
-                pattern.is_empty()
-                    || pattern == NAMESPACE
-                    || pattern == "*"
-                    || pattern.strip_suffix(".*").is_some_and(|prefix| {
-                        NAMESPACE
-                            .strip_prefix(prefix)
-                            .is_some_and(|rest| rest.starts_with('.'))
-                    })
-            });
-        if matches {
-            HashMap::from([(NAMESPACE, self.values())])
-        } else {
-            HashMap::new()
-        }
+        let matches = |namespace: &str| {
+            namespaces.is_empty()
+                || namespaces.iter().any(|pattern| {
+                    pattern.is_empty()
+                        || pattern == namespace
+                        || pattern == "*"
+                        || pattern.strip_suffix(".*").is_some_and(|prefix| {
+                            namespace
+                                .strip_prefix(prefix)
+                                .is_some_and(|rest| rest.starts_with('.'))
+                        })
+                })
+        };
+        self.all()
+            .into_iter()
+            .filter(|(namespace, _)| matches(namespace))
+            .collect()
     }
 
     fn read(&self, namespace: &str, key: &str) -> Result<OwnedValue, SettingsError> {
-        if namespace == NAMESPACE
-            && let Some(value) = self.values().remove(key)
-        {
-            return Ok(value);
-        }
-        Err(SettingsError::NotFound(
-            "Requested setting not found".into(),
-        ))
+        self.all()
+            .into_iter()
+            .find(|(known, _)| *known == namespace)
+            .and_then(|(_, mut values)| values.remove(key))
+            .ok_or_else(|| SettingsError::NotFound("Requested setting not found".into()))
     }
 
     #[zbus(property, name = "version")]

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 mod appearance;
 pub use appearance::{dimension, insets, ui_style};
+pub mod gtk;
 mod theme_source;
 pub use theme_source::{ThemeSource, capture_theme, theme_path};
 mod shared;
