@@ -27,7 +27,8 @@ impl Client {
     pub fn connect(path: PathBuf) -> Result<Self> {
         let metadata = std::fs::symlink_metadata(&path)?;
         ensure!(
-            metadata.file_type().is_socket() && metadata.uid() == unsafe { libc::geteuid() },
+            metadata.file_type().is_socket()
+                && metadata.uid() == rustix::process::geteuid().as_raw(),
             "invalid compositor socket"
         );
         Ok(Self {

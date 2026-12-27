@@ -57,6 +57,12 @@ use std::{
 };
 use tokio::sync::mpsc::UnboundedReceiver;
 
+/// What saving the Power page wrote; `None` for a part without edits.
+#[derive(Clone, Debug)]
+struct PowerSaved {
+    lid: Option<Snapshot>,
+    idle: Result<Option<Snapshot>, String>,
+}
 use crate::{
     Page,
     registry::{self, Apply, Kind},
@@ -202,7 +208,10 @@ enum Message {
     PowerKey(bool),
     PowerKeyStored(Result<Snapshot, String>),
     /// The lid choice saved, then the idle timeouts if they changed.
-    PowerStored(Result<(Snapshot, Result<Option<Snapshot>, String>), String>),
+    PowerStored(Result<PowerSaved, String>),
+    CloseRequested,
+    /// Answer whether to close and lose the drafts.
+    ConfirmClose(bool),
     #[cfg(debug_assertions)]
     LiveExample(crate::live::Event<crate::live::fake::Service>),
     #[cfg(debug_assertions)]
@@ -297,6 +306,8 @@ struct State {
     profile: String,
     idle_status: String,
     idle_available: bool,
+    /// The window was asked to close while pages hold unsaved edits.
+    closing: bool,
     trial: Option<TrialHandle>,
     remaining: u64,
     #[cfg(debug_assertions)]
@@ -509,14 +520,12 @@ impl State {
     }
 
     fn boot_with(paths: Paths) -> (Self, Task<Message>) {
-        let (input, input_error) = FileDraft::load(&paths);
-        let (personal, personal_error) = FileDraft::load(&paths);
-        // Unreadable idle policy shows the defaults without a notice, as before.
-        let (idle, _) = FileDraft::load(&paths);
-        let (power_choices, _) = FileDraft::load(&paths);
+        let input = FileDraft::load(&paths);
+        let personal = FileDraft::load(&paths);
+        let idle = FileDraft::load(&paths);
+        let power_choices = FileDraft::load(&paths);
         let compositor_motion = Self::load_motion(&paths);
         let window_layout = Self::load_window_layout(&paths);
-        let notice = personal_error.or(input_error).unwrap_or_default();
         let profile_task = profiles::Editor::load(&paths);
         let state = Self {
             paths,
@@ -535,7 +544,7 @@ impl State {
             window_layout,
             page: Page::Displays,
             search: String::new(),
-            notice,
+            notice: String::new(),
             busy: false,
             refreshing: true,
             identify: false,
@@ -580,6 +589,7 @@ impl State {
             profile: "none".into(),
             idle_status: fl!("settings-idle-connecting"),
             idle_available: false,
+            closing: false,
             trial: None,
             remaining: 0,
             #[cfg(debug_assertions)]
@@ -656,7 +666,9 @@ impl State {
             Message::LauncherStored(result) => {
                 self.busy = false;
                 match result {
-                    Ok(model) => {
+                    Ok(mut model) => {
+                        // The catalog may have changed while saving.
+                        model.catalog = std::mem::take(&mut self.launcher.catalog);
                         self.launcher = model;
                         self.notice = fl!("settings-launcher-saved");
                         if self.clipboard.as_ref().is_some_and(|editor| editor.dirty()) {
@@ -721,7 +733,7 @@ impl State {
                 }
             }
             Message::LauncherCatalog(Ok(catalog)) => self.launcher.catalog = catalog,
-            Message::LauncherRefresh if self.page == Page::Launcher && !self.busy => {
+            Message::LauncherRefresh if self.page == Page::Launcher => {
                 return task(
                     || {
                         Ok(canopa_launcher::Catalog::read(
@@ -776,6 +788,19 @@ impl State {
             Message::BackendChanged if !self.busy && !self.refreshing && self.trial.is_none() => {
                 self.refreshing = true;
                 return task(|| Client::discover()?.outputs(), Message::Outputs);
+            }
+            Message::CloseRequested => {
+                // Closing during a display test reverts it, as before.
+                if self.trial.is_some() || self.unsaved_pages().next().is_none() {
+                    return iced::exit();
+                }
+                self.closing = true;
+            }
+            Message::ConfirmClose(discard) => {
+                self.closing = false;
+                if discard {
+                    return iced::exit();
+                }
             }
             Message::DisplayProfiles(action) => return self.update_profiles(action),
             Message::WidgetLayouts(action) => self.update_widget_layouts(action),
@@ -1233,16 +1258,19 @@ impl State {
                         return file_save(Page::Personal, self.personal.save_job(&paths));
                     }
                     Page::Power => {
-                        let choices = self.power_choices.save_job(&paths);
+                        let choices = self
+                            .power_choices
+                            .dirty()
+                            .then(|| self.power_choices.save_job(&paths));
                         let idle = self.idle_dirty().then(|| self.idle.save_job(&paths));
                         return task(
                             move || {
-                                let saved = choices()?;
+                                let lid = choices.map(|job| job()).transpose()?;
                                 let idle = idle
                                     .map(|job| job())
                                     .transpose()
                                     .map_err(|error| format!("{error:#}"));
-                                Ok((saved, idle))
+                                Ok(PowerSaved { lid, idle })
                             },
                             Message::PowerStored,
                         );
@@ -1533,8 +1561,11 @@ impl State {
             Message::PowerStored(result) => {
                 self.busy = false;
                 match result {
-                    Ok((saved, idle)) => {
-                        self.power_choices.saved(saved);
+                    Ok(PowerSaved { lid, idle }) => {
+                        let lid_saved = lid.is_some();
+                        if let Some(saved) = lid {
+                            self.power_choices.saved(saved);
+                        }
                         self.notice = match idle {
                             Ok(Some(saved)) => {
                                 self.idle.saved(saved);
@@ -1545,7 +1576,10 @@ impl State {
                                 }
                             }
                             Ok(None) => fl!("settings-saved"),
-                            Err(error) => fl!("settings-lid-saved-idle-failed", error = error),
+                            Err(error) if lid_saved => {
+                                fl!("settings-lid-saved-idle-failed", error = error)
+                            }
+                            Err(error) => error,
                         };
                     }
                     Err(error) => self.notice = error,
@@ -1648,15 +1682,15 @@ impl State {
                 ])
             }
             Page::Input => {
-                self.notice = self.input.reload(&paths).unwrap_or_default();
+                self.input.reload(&paths);
                 Task::none()
             }
             Page::Personal | Page::Accessibility => {
-                self.notice = self.personal.reload(&paths).unwrap_or_default();
+                self.personal.reload(&paths);
                 self.compositor_motion = Self::load_motion(&paths);
                 self.window_layout = Self::load_window_layout(&paths);
                 if self.page == Page::Accessibility {
-                    let _ = self.input.reload(&paths);
+                    self.input.reload(&paths);
                 }
                 Task::none()
             }
@@ -1736,10 +1770,10 @@ impl State {
         }
     }
     fn subscription(&self) -> Subscription<Message> {
-        let mut subscriptions = Vec::new();
+        let mut subscriptions =
+            vec![iced::window::close_requests().map(|_| Message::CloseRequested)];
         if self.page == Page::Launcher {
-            subscriptions
-                .push(iced::time::every(Duration::from_secs(2)).map(|_| Message::LauncherRefresh));
+            subscriptions.push(Subscription::run(launcher_catalog));
         }
         if matches!(self.page, Page::Displays | Page::Widgets) || self.trial.is_some() {
             subscriptions.push(Subscription::run(niri_events));
@@ -1845,19 +1879,19 @@ impl State {
         let paths = self.paths.clone();
         match self.page {
             Page::Input => {
-                let _ = self.input.reload(&paths);
+                self.input.reload(&paths);
             }
             Page::Personal | Page::Accessibility => {
-                let _ = self.personal.reload(&paths);
+                self.personal.reload(&paths);
                 if self.page == Page::Accessibility {
-                    let _ = self.input.reload(&paths);
+                    self.input.reload(&paths);
                 }
                 self.compositor_motion = Self::load_motion(&paths);
                 self.window_layout = Self::load_window_layout(&paths);
             }
             Page::Power => {
-                let _ = self.idle.reload(&paths);
-                let _ = self.power_choices.reload(&paths);
+                self.idle.reload(&paths);
+                self.power_choices.reload(&paths);
             }
             _ => {}
         }
@@ -2053,6 +2087,11 @@ impl State {
             }
             _ => content,
         };
+        let content = match self.closing {
+            // Outside the scrolled page, so it shows wherever that stands.
+            true => column![self.close_question(), content].width(Length::Fill),
+            false => content,
+        };
         // Entering or leaving a Network subpage moves the focus to its way
         // back, or to the row it opened from.
         let network_focus = match self.page {
@@ -2066,10 +2105,15 @@ impl State {
                 rule::vertical(1).style(kit::divider).into(),
                 content.into(),
             ]),
-            self.trial.as_ref().map(|_| Message::Decision(false)),
+            if self.closing {
+                Some(Message::ConfirmClose(false))
+            } else {
+                self.trial.as_ref().map(|_| Message::Decision(false))
+            },
             format!(
-                "{:?}-{}-{}-{:?}",
+                "{:?}-{}-{}-{}-{:?}",
                 self.page,
+                self.closing,
                 self.trial.is_some(),
                 network_focus.0,
                 if self.page == Page::Displays {
@@ -2081,7 +2125,9 @@ impl State {
                     vec![]
                 }
             ),
-            if self.trial.is_some() {
+            if self.closing {
+                "settings-close-cancel".into()
+            } else if self.trial.is_some() {
                 "settings-button-revert".into()
             } else if !network_focus.1.is_empty() {
                 network_focus.1
@@ -2099,10 +2145,56 @@ impl State {
                 .style(|theme| container::background(canopa_ui::colors(theme).background)),
         )
     }
-    /// Whether the selected file-backed page can save its draft now.
+    /// Closing would lose the drafts of these pages; ask first.
+    fn close_question(&self) -> Element<'_, Message> {
+        let pages = self
+            .unsaved_pages()
+            .map(Page::title)
+            .collect::<Vec<_>>()
+            .join(", ");
+        semantic(
+            Node::alert_dialog(fl!("settings-close-title")).key("settings-close"),
+            container(
+                column![
+                    text(fl!("settings-close-title")).size(20),
+                    text(fl!("settings-close-pages", pages = pages)),
+                    row![
+                        self.action(
+                            "settings-close-cancel",
+                            fl!("settings-close-cancel"),
+                            Some(Message::ConfirmClose(false)),
+                            false
+                        ),
+                        self.action(
+                            "settings-close-discard",
+                            fl!("settings-close-discard"),
+                            Some(Message::ConfirmClose(true)),
+                            true
+                        )
+                    ]
+                    .spacing(12)
+                ]
+                .spacing(12),
+            )
+            .padding(16)
+            .width(Length::Fill)
+            .style(kit::note),
+        )
+    }
+    /// Pages holding unsaved edits. Accessibility edits the drafts of
+    /// Personalization and Keyboard & pointer, which are listed themselves.
+    fn unsaved_pages(&self) -> impl Iterator<Item = Page> + '_ {
+        registry::PAGES
+            .iter()
+            .map(|entry| entry.page)
+            .filter(|page| *page != Page::Accessibility && self.dirty(*page))
+    }
     /// Whether the selected file-backed page holds edits it has not saved.
     fn page_dirty(&self) -> bool {
-        match self.page {
+        self.dirty(self.page)
+    }
+    fn dirty(&self, page: Page) -> bool {
+        match page {
             Page::Displays => self.display_dirty,
             Page::Input => self.input.dirty(),
             Page::Personal => self.personal.dirty(),
@@ -2117,6 +2209,7 @@ impl State {
             _ => false,
         }
     }
+    /// Whether the selected file-backed page can save its draft now.
     fn can_save(&self) -> bool {
         self.page_dirty()
             && (self.page != Page::Launcher || self.launcher.loaded)
@@ -2632,7 +2725,34 @@ impl State {
         }
         body.into()
     }
+    /// Why the input include can't be edited. Outside the Canopa session the
+    /// pages already say that they need it.
+    fn input_problem(&self) -> Option<&str> {
+        self.input.problem().filter(|_| self.paths.active())
+    }
+    /// Shown in place of controls whose saved file can't be read, so that
+    /// placeholder values are never taken for the saved ones.
+    fn read_only(&self, problem: &str) -> Element<'_, Message> {
+        column![
+            kit::status_card(
+                kit::Notice::Warning,
+                fl!("settings-read-only"),
+                Some(problem.to_owned()),
+            ),
+            self.action(
+                "settings-read-only-retry",
+                fl!("settings-live-retry"),
+                (!self.busy && self.trial.is_none()).then_some(Message::ReloadSaved),
+                false,
+            ),
+        ]
+        .spacing(10)
+        .into()
+    }
     fn input_view(&self) -> Element<'_, Message> {
+        if let Some(problem) = self.input_problem() {
+            return self.read_only(problem);
+        }
         let value = &self.input.value;
         // A speed of zero is libinput's default; others are shown as an offset.
         let speed = |speed: f64| {
@@ -2838,7 +2958,13 @@ impl State {
             .chain(crate::input::CURSOR_SIZES[1..].iter().copied().map(Some))
             .map(|size| (size, cursor_label(size)))
             .collect();
-        let cursor_row = if self.paths.active() {
+        let cursor_row = if let Some(problem) = self.input_problem() {
+            kit::row(
+                fl!("settings-a11y-cursor-size-label"),
+                Some(problem.to_owned()),
+                space(),
+            )
+        } else if self.paths.active() {
             kit::row(
                 fl!("settings-a11y-cursor-size-label"),
                 None,
@@ -2917,8 +3043,12 @@ impl State {
                 None => kit::caption(fl!("settings-motion-needs-session")),
             },
         ]);
+        let seeing = match self.personal.problem() {
+            Some(problem) => self.read_only(problem),
+            None => settings_group(fl!("settings-a11y-seeing"), seeing),
+        };
         column![
-            settings_group(fl!("settings-a11y-seeing"), seeing),
+            seeing,
             settings_group(fl!("settings-a11y-motion"), motion),
             settings_group(
                 fl!("settings-a11y-screen-reader"),
@@ -3182,9 +3312,17 @@ impl State {
                 },
             ),
         ]);
+        let personal = match self.personal.problem() {
+            Some(problem) => self.read_only(problem),
+            None => column![
+                settings_group(fl!("settings-personal-appearance"), appearance),
+                settings_group(fl!("settings-personal-lock-screen"), lockscreen),
+            ]
+            .spacing(28)
+            .into(),
+        };
         column![
-            settings_group(fl!("settings-personal-appearance"), appearance),
-            settings_group(fl!("settings-personal-lock-screen"), lockscreen),
+            personal,
             settings_group(fl!("settings-window-layout"), self.window_layout_view()),
         ]
         .spacing(28)
@@ -4066,6 +4204,29 @@ fn idle_events() -> impl iced::futures::Stream<Item = Message> {
         },
     )
 }
+/// Follow the launcher's published catalog: once now, then on each change.
+fn launcher_catalog() -> impl iced::futures::Stream<Item = Message> {
+    use canopa_file::watch::{Target, Watcher};
+    use iced::futures::SinkExt;
+    iced::stream::channel(
+        1,
+        |mut sender: iced::futures::channel::mpsc::Sender<Message>| async move {
+            let watch = async {
+                let path = canopa_launcher::catalog_path()?;
+                let watcher = Watcher::new(vec![Target::File(path)])?;
+                // SAFETY: Watcher owns its inotify descriptor and never replaces it.
+                let mut file = unsafe { tokio::io::unix::AsyncFd::register(watcher) }
+                    .map_err(std::io::Error::from)?;
+                while sender.send(Message::LauncherRefresh).await.is_ok() {
+                    crate::profile_watch::file_changed(&mut file).await?;
+                }
+                Ok::<(), anyhow::Error>(())
+            };
+            // Without a watch the page keeps the catalog it loaded.
+            let _ = watch.await;
+        },
+    )
+}
 fn niri_events() -> impl iced::futures::Stream<Item = Message> {
     use iced::futures::SinkExt;
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
@@ -4155,7 +4316,6 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
     // The shared typography decides the family; headings reuse it at a heavier weight.
     let font = canopa_ui::font(
         &FileDraft::<Personalization>::load(&paths)
-            .0
             .value
             .values
             .appearance,
@@ -4202,6 +4362,8 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
     })
     .window(iced::window::Settings {
         size: iced::Size::new(1000., 780.),
+        // Unsaved edits are asked about first (`Message::CloseRequested`).
+        exit_on_close_request: false,
         // The navigation and page body scroll independently above the actions.
         // Narrow enough to share the screen with another window as a half-width column.
         min_size: Some(iced::Size::new(640., 480.)),
@@ -4425,6 +4587,43 @@ mod tests {
                 assert_eq!(registry::search("display")[0].page, Page::Displays);
             },
         );
+    }
+
+    #[test]
+    fn an_unreadable_file_is_read_only_and_says_why() {
+        let (root, mut state) = fresh();
+        let common = state.paths.common();
+        let target = root.path().join("dotfiles.kdl");
+        std::fs::rename(&common, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &common).unwrap();
+        std::fs::remove_file(state.paths.idle()).unwrap();
+        let _ = state.update(Message::Page(Page::Personal));
+        assert!(state.personal.problem().unwrap().contains("symbolic link"));
+        assert!(!state.page_dirty() && !state.can_save());
+        // The placeholder timeouts are no unsaved edit either.
+        let _ = state.update(Message::Page(Page::Power));
+        assert!(state.idle.problem().unwrap().contains("does not exist"));
+        assert!(!state.page_dirty());
+
+        std::fs::rename(&target, &common).unwrap();
+        let _ = state.update(Message::Page(Page::Personal));
+        assert_eq!(state.personal.problem(), None);
+    }
+
+    #[test]
+    fn closing_asks_while_any_page_holds_edits() {
+        let (_root, mut state) = fresh();
+        let _ = state.update(Message::CloseRequested);
+        assert!(!state.closing);
+        let _ = state.update(Message::Page(Page::Accessibility));
+        let _ = state.update(Message::HighContrast(true));
+        // The edited draft is Personalization's; other pages do not hide it.
+        let _ = state.update(Message::Page(Page::Sound));
+        assert_eq!(state.unsaved_pages().collect::<Vec<_>>(), [Page::Personal]);
+        let _ = state.update(Message::CloseRequested);
+        assert!(state.closing);
+        let _ = state.update(Message::ConfirmClose(false));
+        assert!(!state.closing && state.personal.dirty());
     }
 
     #[test]
