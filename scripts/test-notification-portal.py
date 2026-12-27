@@ -89,7 +89,8 @@ def verify(binary, frontend, session, scheme, scale, shell_binary):
     home.mkdir()
     config = session.runtime / 'config/canopa/config.kdl'
     config.parent.mkdir(parents=True)
-    config.write_text(f'schema-version 1\nappearance {{ color-scheme "{scheme}"; }}\nnotifications {{ sound enabled=#false; app "{APP}.Direct" lock-screen="content"; }}\n')
+    # One application sends every case here, faster than the burst cooldown allows.
+    config.write_text(f'schema-version 1\nappearance {{ color-scheme "{scheme}"; }}\nnotifications {{ sound enabled=#false; cooldown enabled=#false; app "{APP}.Direct" lock-screen="content"; }}\n')
     if shell_binary:
         with config.open('a') as stream:
             stream.write('shell {\nbar "test" { edge "top"; collapsed-width 44; modules { start "notifications"; }; }\nmodules { module "notifications"; }\n}\n')
