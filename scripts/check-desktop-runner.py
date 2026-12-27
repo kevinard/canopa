@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from native_compositor import select_niri
+from native_compositor import helper_program, select_niri
 
 
 def main():
@@ -70,9 +70,8 @@ def main():
                 print(result.stderr.strip(), file=sys.stderr)
         except (OSError, subprocess.TimeoutExpired) as error:
             failures.append(str(error))
-    for executable in ['at-spi-bus-launcher', 'at-spi2-registryd']:
-        if not any((root / executable).is_file() for root in
-                   map(Path, ['/usr/lib', '/usr/libexec', '/usr/lib/at-spi2-core'])):
+    for executable in ['at-spi-bus-launcher', 'at-spi2-registryd', 'gvfsd', 'gvfsd-dav', 'gvfsd-fuse']:
+        if not helper_program(executable):
             failures.append(executable)
     if failures:
         print('Runner prerequisites missing:\n' + '\n'.join(failures), file=sys.stderr)

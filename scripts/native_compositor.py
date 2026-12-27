@@ -85,3 +85,9 @@ def stage_niri(selection, output):
     snapshot = directory / "niri"
     snapshot.symlink_to(canonical)
     return {**selection, "snapshot": str(snapshot)}
+
+
+def helper_program(name):
+    """A desktop service installed outside PATH, or None."""
+    roots = map(Path, ("/usr/lib", "/usr/libexec", "/usr/lib/at-spi2-core", "/usr/lib/gvfs"))
+    return next((root / name for root in roots if (root / name).is_file()), None)

@@ -51,7 +51,8 @@ from the installed package.
    swayidle, wayland-utils, grim, Weston 15 or newer, Cage, wtype, wl-clipboard, Poppler tools, GTK4 ≥ 4.12,
    a C compiler, pkg-config, wayland-scanner, bubblewrap, Linux-PAM headers,
    GnuPG, FFmpeg, PipeWire with PipeWire-Pulse and WirePlumber, PulseAudio
-   utilities, desktop-file-utils, the AT-SPI bus launcher and registry, Python
+   utilities, desktop-file-utils, the AT-SPI bus launcher and registry,
+   GVFS with its WebDAV backend and FUSE daemon, Python
    Pillow and Python GI exposing Gio, Atspi and Gtk/Gdk 4.0, plus the
    development packages for ALSA, udev, Wayland, XKB, PulseAudio and polkit-agent.
 2. Check out the repository and check the machine:

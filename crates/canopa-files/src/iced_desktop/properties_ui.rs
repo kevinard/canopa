@@ -846,7 +846,7 @@ fn sections<'a>(
                                     .font(font)
                                     .size(size + 1.0),
                             )
-                            .on_press(change)
+                            .on_press(change.clone())
                             .padding([5, 12])
                             .style(|theme, status| {
                                 let mut style = canopa_ui::action_style(
@@ -862,10 +862,6 @@ fn sections<'a>(
                             // In the narrow panel the application itself is the
                             // button that changes it, so the facts keep one column.
                             details = details.push(if compact {
-                                let change = Message::Properties(Event::ChangeOpener(
-                                    owner,
-                                    item.filesystem.path.clone(),
-                                ));
                                 let chooser = iced::widget::button(
                                     row![
                                         text(opener.clone())
@@ -877,7 +873,7 @@ fn sections<'a>(
                                     .spacing(6)
                                     .align_y(iced::Alignment::Center),
                                 )
-                                .on_press(change)
+                                .on_press(change.clone())
                                 .padding([3, 8])
                                 .style(|theme, status| {
                                     let mut style = canopa_ui::action_style(
@@ -889,6 +885,12 @@ fn sections<'a>(
                                     style.border.radius = 7.0.into();
                                     style
                                 });
+                                let chooser = super::accessibility_ui::named_button(
+                                    "files-properties-change",
+                                    format!("{}: {opener}", fl!("files-properties-opens-with")),
+                                    Some(change),
+                                    chooser,
+                                );
                                 let _ = (opens, button);
                                 Element::from(
                                     row![
@@ -903,6 +905,11 @@ fn sections<'a>(
                                     .align_y(iced::Alignment::Center),
                                 )
                             } else {
+                                let button = super::accessibility_ui::button(
+                                    "files-properties-change",
+                                    Some(change),
+                                    button,
+                                );
                                 row![iced::widget::container(opens).width(Length::Fill), button]
                                     .align_y(iced::Alignment::Center)
                                     .into()
@@ -1032,10 +1039,10 @@ fn access_section<'a>(
         let current = (metadata.permissions >> shift) & 7;
         let value: Element<'a, Message> = if editable {
             let choices = levels(directory, current);
-            let selected = choices.iter().find(|level| level.bits == current).cloned();
+            let selected = choices.iter().position(|level| level.bits == current);
             let path = path.clone();
             let permissions = metadata.permissions;
-            let list = iced::widget::pick_list(choices, selected, move |level: Level| {
+            let choose = move |level: Level| {
                 let mode = (permissions & !(7 << shift)) | (level.bits << shift);
                 Message::Properties(Event::SetAccess(AccessChange {
                     owner,
@@ -1044,43 +1051,62 @@ fn access_section<'a>(
                     shown: permissions,
                     mode,
                 }))
-            })
-            .placeholder(permission_label(current))
-            .font(font)
-            .text_size(body_size)
-            .padding(iced::Padding {
-                top: 7.0,
-                bottom: 7.0,
-                left: 12.0,
-                right: 32.0,
-            })
-            .handle(iced::widget::pick_list::Handle::None)
-            .width(Length::Fill)
-            .style(move |theme, status| {
-                // Rounded like the other controls, with the accent on hover.
-                let mut style = iced::widget::pick_list::default(theme, status);
-                style.background = chrome::ink(appearance, canopa_theme::ColorRole::Raised).into();
-                style.border.radius = 10.0.into();
-                style.border.color = match status {
-                    iced::widget::pick_list::Status::Active => {
-                        chrome::ink(appearance, canopa_theme::ColorRole::Border).scale_alpha(0.6)
-                    }
-                    _ => chrome::ink(appearance, canopa_theme::ColorRole::Accent),
-                };
-                style
-            })
-            .menu_style(move |theme| {
-                let mut style = iced::widget::overlay::menu::default(theme);
-                style.border.radius = 10.0.into();
-                style.background = chrome::ink(appearance, canopa_theme::ColorRole::Raised).into();
-                style.selected_background =
-                    chrome::ink(appearance, canopa_theme::ColorRole::AccentSurface).into();
-                style.selected_text_color = chrome::ink(appearance, canopa_theme::ColorRole::Text);
-                style
-            });
+            };
+            let options = choices
+                .iter()
+                .map(|level| (level.to_string(), choose(level.clone())))
+                .collect();
+            let node = super::accessibility_ui::combo_box(
+                format!("files-properties-access-{shift}"),
+                who.clone(),
+                options,
+                selected,
+            )
+            // Access changes apply at once; a bare activation must not step
+            // through them.
+            .on_click(None);
+            let selected = selected.map(|index| choices[index].clone());
+            let list = iced::widget::pick_list(choices, selected, choose)
+                .placeholder(permission_label(current))
+                .font(font)
+                .text_size(body_size)
+                .padding(iced::Padding {
+                    top: 7.0,
+                    bottom: 7.0,
+                    left: 12.0,
+                    right: 32.0,
+                })
+                .handle(iced::widget::pick_list::Handle::None)
+                .width(Length::Fill)
+                .style(move |theme, status| {
+                    // Rounded like the other controls, with the accent on hover.
+                    let mut style = iced::widget::pick_list::default(theme, status);
+                    style.background =
+                        chrome::ink(appearance, canopa_theme::ColorRole::Raised).into();
+                    style.border.radius = 10.0.into();
+                    style.border.color = match status {
+                        iced::widget::pick_list::Status::Active => {
+                            chrome::ink(appearance, canopa_theme::ColorRole::Border)
+                                .scale_alpha(0.6)
+                        }
+                        _ => chrome::ink(appearance, canopa_theme::ColorRole::Accent),
+                    };
+                    style
+                })
+                .menu_style(move |theme| {
+                    let mut style = iced::widget::overlay::menu::default(theme);
+                    style.border.radius = 10.0.into();
+                    style.background =
+                        chrome::ink(appearance, canopa_theme::ColorRole::Raised).into();
+                    style.selected_background =
+                        chrome::ink(appearance, canopa_theme::ColorRole::AccentSurface).into();
+                    style.selected_text_color =
+                        chrome::ink(appearance, canopa_theme::ColorRole::Text);
+                    style
+                });
             // The same thin chevron as the app's other disclosures; it lets
             // clicks through to the list beneath it.
-            iced::widget::stack![
+            let list = iced::widget::stack![
                 list,
                 iced::widget::container(desktop.icons.chrome(chrome::Icon::Down, 14.0, 0.75))
                     .width(Length::Fill)
@@ -1091,8 +1117,8 @@ fn access_section<'a>(
                         right: 11.0,
                         ..Default::default()
                     }),
-            ]
-            .into()
+            ];
+            super::accessibility_ui::semantic(node, list)
         } else {
             text(permission_label(current))
                 .font(font)
@@ -1143,7 +1169,10 @@ fn access_section<'a>(
     }
     // Numeric modes and identities are for those who ask for them.
     let toggle = Message::Properties(Event::ToggleAdvanced(owner));
-    access = access.push(
+    access = access.push(super::accessibility_ui::disclosure(
+        "files-properties-advanced",
+        advanced,
+        toggle.clone(),
         canopa_ui::styled_action(
             // A disclosure: its chevron turns down while the details show.
             row![
@@ -1171,7 +1200,7 @@ fn access_section<'a>(
         )
         .padding([3, 0])
         .width(Length::Fill),
-    );
+    ));
     if advanced {
         access = access.push(
             text(fl!(
@@ -1207,7 +1236,10 @@ fn access_disclosure<'a>(
     let mut bold = canopa_ui::font(appearance);
     bold.weight = iced::font::Weight::Semibold;
     let toggle = Message::Properties(Event::TogglePanelAccess(window));
-    column![
+    column![super::accessibility_ui::disclosure(
+        "files-properties-access",
+        open,
+        toggle.clone(),
         canopa_ui::styled_action(
             row![
                 text(fl!("files-properties-access"))
@@ -1232,7 +1264,7 @@ fn access_disclosure<'a>(
         )
         .padding([2, 0])
         .width(Length::Fill)
-    ]
+    )]
 }
 
 /// The item's picture and name, as both the window and the panel open.

@@ -583,33 +583,12 @@ fn choice<'a>(
         .iter()
         .map(|item| (item.1.clone(), Message::Picker(edit(item.0))))
         .collect();
-    let next = current.map_or(0, |index| (index + 1) % options.len().max(1));
-    let previous = current
-        .and_then(|index| index.checked_sub(1))
-        .unwrap_or(options.len().saturating_sub(1));
-    let action = |index| {
-        options
-            .get(index)
-            .map(|(_, message): &(String, Message)| message.clone())
-    };
-    let next = action(next);
-    let node = Node::combo_box(
+    let node = super::accessibility_ui::combo_box(
+        format!("files-picker-{label}"),
         label.clone(),
-        selected.as_ref().map_or("", |item| item.1.as_str()),
-    )
-    .disabled(values.is_empty())
-    .on_click(next.clone())
-    .on_increment(next)
-    .on_decrement(action(previous))
-    .on_set_value(move |value| {
-        let canopa_ui::accessibility::Value::Text(label) = value else {
-            return None;
-        };
-        options
-            .iter()
-            .find(|item| item.0 == label)
-            .map(|item| item.1.clone())
-    });
+        options,
+        current,
+    );
     row![
         text(label.clone()).size(14),
         semantic(

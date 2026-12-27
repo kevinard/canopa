@@ -203,6 +203,22 @@ pub(super) fn named_button<'a>(
     )
 }
 
+/// A button named by its drawn heading that shows or hides what follows it.
+pub(super) fn disclosure<'a>(
+    key: impl Into<String>,
+    open: bool,
+    message: Message,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    semantic(
+        Node::new(Role::Button)
+            .key(key)
+            .expanded(open)
+            .on_click(Some(message)),
+        content,
+    )
+}
+
 /// A check box named by its drawn label; clicking sends `message`.
 pub(super) fn check_box<'a>(
     key: impl Into<String>,
@@ -218,6 +234,40 @@ pub(super) fn check_box<'a>(
             .on_click(message),
         content,
     )
+}
+
+/// A pick list over `options`, each with the message choosing it sends. Iced's
+/// own list takes only the pointer: here the default action takes the next
+/// option, and a value names one.
+pub(super) fn combo_box(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    options: Vec<(String, Message)>,
+    current: Option<usize>,
+) -> Node<Message> {
+    let count = options.len().max(1);
+    let message = |index: usize| options.get(index).map(|(_, message)| message.clone());
+    let next = message(current.map_or(0, |index| (index + 1) % count));
+    let previous = message(current.map_or(count - 1, |index| (index + count - 1) % count));
+    let value = current
+        .and_then(|index| options.get(index))
+        .map(|(label, _)| label.clone())
+        .unwrap_or_default();
+    Node::combo_box(label, value)
+        .key(key)
+        .disabled(options.is_empty())
+        .on_click(next.clone())
+        .on_increment(next)
+        .on_decrement(previous)
+        .on_set_value(move |value| {
+            let canopa_ui::accessibility::Value::Text(label) = value else {
+                return None;
+            };
+            options
+                .iter()
+                .find(|option| option.0 == label)
+                .map(|option| option.1.clone())
+        })
 }
 
 pub(super) fn radio<'a>(
