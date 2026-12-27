@@ -208,7 +208,7 @@ flock prevents a second listener. It:
   attach, readiness (`ensure`) and `status`;
 - spawns lockers as children, sharing one locker between concurrent requests, and
   restarts a locker that exits without unlocking after confirming the lock (750 ms
-  delay, at most five times per 60 s);
+  delay, at most five times per 60 s) unless another locker took over;
 - reconnects to logind without stopping the locker, and reports readiness with
   `sd_notify` after subscribing, binding the socket and taking the inhibitor.
 
@@ -423,8 +423,10 @@ itself starts on demand. Stopping or upgrading the listener cannot unlock the sc
 and the sleep delay inhibitor is released only after a confirmed lock, so suspend never
 shows the desktop on resume. The listener also restarts a locker that crashed while
 locked, within a budget, because ext-session-lock otherwise leaves a locked screen
-with no prompt. Each restart first reads `LockedHint`: once another locker (a direct
-`canopa-lock` run) has unlocked the session, recovery ends instead of locking it again.
+with no prompt. Recovery ends as soon as another locker (a direct `canopa-lock` run)
+has taken over, so it never locks the session again after that one unlocks it: each
+restart first reads `LockedHint`, and a restarted locker that the compositor refuses
+exits with status 3.
 
 **PAM in an isolated worker.** Each attempt runs in a child process. Blocking PAM
 modules (fingerprint, tokens) cannot freeze the UI, cancellation can kill the whole
