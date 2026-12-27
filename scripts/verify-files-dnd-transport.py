@@ -340,10 +340,10 @@ def main():
         try:
             verify(probe, session, args.scale, result["checks"], args.cancel_control, args.gtk_receiver, args.compositor, args.after_drop)
             if args.after_drop:
-                # Recorded, not asserted: needs Smithay `canopa/dnd-shared-offers` (kevinard/smithay#6).
                 # The second source is destroyed by its owner, so only the earlier one can hear this.
-                result["earlier_source_cancelled_early"] = bool(re.search(
-                    r"wl_data_source#\d+\.cancelled\(\)", (output / "cancel-control-gtk.log").read_text()))
+                assert not re.search(r"wl_data_source#\d+\.cancelled\(\)", (output / "cancel-control-gtk.log").read_text()), \
+                    "the earlier source was told its accepted drop was cancelled"
+                result["checks"].append("the earlier source is not told that its drop was cancelled")
             result["status"] = "passed"
         except BaseException as error:
             result["error"] = str(error)

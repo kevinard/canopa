@@ -410,9 +410,6 @@ harnesses need those toolkits or prepared stores. Builds go through
 ## Known limitations
 
 - The `files-dnd-cancel-*` cases fail on stock Niri; use the pinned fork.
-- `files-dnd-cancel-after-drop` reports `earlier_source_cancelled_early: true` on
-  the pinned fork: the next drag into Files sends `cancelled` to a source whose
-  drop is still being received (kevinard/smithay#6 fixes it).
 - Print harnesses need a caller-provided disposable CUPS scheduler and queue; no script sets one up.
 - The Flatpak harnesses need an existing fixture-owned Flatpak store and runtime; no script creates one.
 - `test-lockscreen-device.py` needs a physical FIDO device and is never run automatically.

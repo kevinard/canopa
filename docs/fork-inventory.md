@@ -24,7 +24,7 @@ exists), **Drop** (no longer needed).
 | iced_runtime | 0.14.1 | 4 files, +632 | same | Public API for the above |
 | exwlshellev, iced_exwlshell | master 996f60f (waycrate, 0.21.4) | four topics | Shell, Notify, Settings labels | Upstream idle inhibition, token binding, RedrawAll; keep the iced-fork replies while those actions exist |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
-| Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 15 files, +196/−21 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
+| Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 16 files, +261/−23 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
 | CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
 
@@ -146,6 +146,7 @@ private sockets.
 | Change | Why | Upstream | Verdict |
 | --- | --- | --- | --- |
 | Smithay: `is_alive()` on Pointer/TouchGrab; DnD grabs cancel when their `wl_data_source` is destroyed; dead grab unset on source destruction | GTK `drag_cancel` still produced a Drop on release in Niri (Sway is correct); broke Files cancellation (ADR 0024) | Not in Smithay master; #1968 is related but different | **Upstream to Smithay** |
+| Smithay: destroying a drag offer after the drop cancels the source only if the client answered on that offer or it was the last one held (kevinard/smithay#6) | A client with several data devices, such as Files, dropped an ignored offer and the source was told `cancelled` while Files still copied from it | Not in Smithay `54cf9c10` | **Upstream to Smithay** |
 | Niri `pw_utils.rs` (+13): reset damage trackers and cursor state on each PipeWire `Streaming` transition | Static windows never delivered a frame after pipewiresrc's pause/resume (ADR 0043) | Still `is_active = true; redraw()` on main | **Upstream to Niri** |
 | Smithay keyboard `release_source` forwards a key-up only for forwarded presses and re-advertises modifiers | Consumed keys leaked lone key-ups on source disconnect (ADR 0065) | Not upstream | **Upstream to Smithay** |
 | Pointer button ownership (`pointer_buttons.rs`, suppressed-button API, `VirtualPointerDevice::is_alive`) | Overlapping virtual pointers duplicated presses; one source's loss released another's buttons; mid-drag loss became a drop | Not upstream | **Upstream to Niri/Smithay** |
@@ -231,7 +232,7 @@ keep it as an experimental extra.
 1. **Drop now:** iced_winit W7 and the rustfmt-only Niri hunk (accesskit_unix
    was already dropped for upstream 0.24.1).
 2. **Upstream small bug fixes (days each):** Smithay drag-source lifetime,
-   `release_source`; Niri screencast resume, creator lifetime
+   shared drag offers, `release_source`; Niri screencast resume, creator lifetime
    (#3258), cast-target pinning, pointer button ownership; the four
    xdg-desktop-portal patches; the five CUPS fixes; reis `read_chunk`;
    iced_winit event batching.

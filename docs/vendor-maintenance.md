@@ -198,6 +198,7 @@ The topics that make up the pin, each a tracking PR in the fork:
 | `canopa/fixes` | `canopa/base` | The general bug fixes; the feature topics below stack on it |
 | `canopa/screencast-resume` | `canopa/fixes` | Static ScreenCast frames after a consumer pauses and resumes |
 | `canopa/dnd-source-lifetime` (with Smithay `canopa/dnd-source-lifetime`) | `canopa/fixes` | Drag cancellation when the source is destroyed (Files drag and drop) |
+| `canopa/dnd-shared-offers` (#33, with Smithay `canopa/dnd-shared-offers`, kevinard/smithay#6) | `canopa/base` | A drag source is not told `cancelled` while Files still copies from it |
 | `canopa/remote-input-keyboard`, `canopa/remote-input-pointer`, `canopa/remote-input-touch` | `canopa/fixes` | Session-owned RemoteDesktop keyboard, pointer and touch input |
 | `canopa/input-capture`, `canopa/input-capture-keyboard` | `canopa/fixes` | Compositor-owned InputCapture pointer and keyboard leases |
 | `canopa/window-parent-ipc` (#15) | `canopa/base` | IPC `Window.parent_id`; no longer read since the Shell takes parents from the wlr protocol |

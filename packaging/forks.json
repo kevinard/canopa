@@ -1,15 +1,15 @@
 {
   "niri": {
-    "description": "Canopa compositor: Niri with Canopa's drag-source, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent and canopa-niri-v1 Shell protocol changes",
+    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent and canopa-niri-v1 Shell protocol changes",
     "repository": "https://github.com/kevinard/niri",
     "upstream": "https://github.com/niri-wm/niri",
     "branch": "canopa/main",
-    "commit": "6db15b7150183e114663141418c9e44c0880e0b5",
+    "commit": "620f1f1953b86d83f5030b986f7b07f4659a8a94",
     "base": "0e0d706c3bb7efec978ae4d16190a1c85755dbea",
-    "archive": "niri-6db15b7150183e114663141418c9e44c0880e0b5.tar.gz",
-    "url": "https://codeload.github.com/kevinard/niri/tar.gz/6db15b7150183e114663141418c9e44c0880e0b5",
-    "archive_sha256": "a694a8fb0b39a73fa377c0a971ec7930f556b94783bbef37b83251fcb1314154",
-    "archive_root": "niri-6db15b7150183e114663141418c9e44c0880e0b5",
+    "archive": "niri-620f1f1953b86d83f5030b986f7b07f4659a8a94.tar.gz",
+    "url": "https://codeload.github.com/kevinard/niri/tar.gz/620f1f1953b86d83f5030b986f7b07f4659a8a94",
+    "archive_sha256": "2d214aff9650b3d186f39e076fe696dbd3dc01e2b5542bb60f5b464bdb02524e",
+    "archive_root": "niri-620f1f1953b86d83f5030b986f7b07f4659a8a94",
     "license": "GPL-3.0-or-later",
     "notices": {
       "LICENSE": "e57f1c320b8cf8798a7d2ff83a6f9e06a33a03585f6e065fea97f1d86db84052"
@@ -19,7 +19,7 @@
         "repository": "https://github.com/kevinard/smithay",
         "upstream": "https://github.com/Smithay/smithay",
         "branch": "canopa/main",
-        "commit": "50c9a795189b41c3c021c753b68262c5c50a042e",
+        "commit": "61ee35c67655ac4d7f3d9baf57acf29a23a9f97a",
         "base": "54cf9c10fe214066f2e69f43784aafde0d921682",
         "packages": ["smithay", "smithay-drm-extras"],
         "license": "MIT",
