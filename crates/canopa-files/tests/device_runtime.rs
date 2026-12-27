@@ -530,7 +530,13 @@ fn exercise(root: &Path) {
             .then_some(())
     });
     assert!(requests.mounted_root(mounting).is_err());
-    assert_eq!(requests.root(device(&runtime).token).unwrap(), payload);
+    // A later observation may still replace the token read from the catalog.
+    wait(|| {
+        requests
+            .root(device(&runtime).token)
+            .is_ok_and(|root| root == payload)
+            .then_some(())
+    });
     assert_ne!(device(&runtime).id(), mounted_id);
     assert_eq!(fs::read(payload.join("notes.txt")).unwrap(), original);
     println!(

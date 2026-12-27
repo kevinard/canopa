@@ -34,6 +34,7 @@ impl Job {
             Phase::WaitingForDevice => fl!("files-phase-waiting-for-device"),
             Phase::Running => fl!("files-phase-running"),
             Phase::Cancelling => fl!("files-device-cancelling"),
+            Phase::Interrupted => fl!("files-action-interrupted"),
             Phase::Finished => self.state.completion_status().map_or_else(
                 || fl!("files-jobs-cancelled-before-start"),
                 |status| status.description(),
@@ -91,6 +92,8 @@ pub(super) enum Event {
     Poll,
     Admitted(Option<Result<u64, String>>),
     Cancel(u64),
+    RunAgain(u64),
+    Dismiss(u64),
     Output(u64),
     OutputPage(u64, bool),
     CopyOutput(u64),
@@ -106,6 +109,8 @@ enum Control {
     Newest,
     Older,
     Cancel(u64),
+    RunAgain(u64),
+    Dismiss(u64),
     Output(u64),
     PreviousOutput(u64),
     NextOutput(u64),
@@ -185,7 +190,7 @@ impl Jobs {
             || self
                 .entries
                 .values()
-                .any(|job| job.state.phase != Phase::Finished)
+                .any(|job| job.state.phase.is_unfinished())
     }
     pub fn holds_application(&self) -> bool {
         self.admissions > 0
@@ -199,10 +204,14 @@ impl Jobs {
             .as_ref()
             .map(|error| fl!("files-custom-actions-error", error = error.clone()))
             .or_else(|| {
-                self.entries.last_key_value().map(|(_, job)| {
+                // A result from an earlier session is old news; an interrupted
+                // command still needs a look.
+                let news =
+                    |job: &&Job| !job.state.restored || job.state.phase == Phase::Interrupted;
+                self.entries.values().rfind(news).map(|job| {
                     fl!(
                         "files-operation-announcement",
-                        operation = job.state.title.clone(),
+                        operation = job.state.request.action.name.clone(),
                         status = job.status()
                     )
                 })
@@ -265,12 +274,15 @@ impl Jobs {
             controls.push(Control::Older);
         }
         for (id, job) in self.page() {
-            controls.push(if job.state.phase == Phase::Finished {
-                Control::Output(id)
-            } else {
-                Control::Cancel(id)
+            controls.push(match job.state.phase {
+                Phase::Finished => Control::Output(id),
+                Phase::Interrupted => Control::RunAgain(id),
+                _ => Control::Cancel(id),
             });
             controls.push(Control::OpenFolder(id));
+            if !job.state.phase.is_unfinished() {
+                controls.push(Control::Dismiss(id));
+            }
             if job.output.is_some() {
                 if job.output_page > 0 {
                     controls.push(Control::PreviousOutput(id));
@@ -302,6 +314,13 @@ impl Desktop {
             .jobs
             .service()
             .and_then(|service| service.submit(request));
+        self.await_admission(admission)
+    }
+
+    fn await_admission(
+        &mut self,
+        admission: io::Result<iced::futures::channel::oneshot::Receiver<Result<u64, String>>>,
+    ) -> Task<Message> {
         match admission {
             Ok(receiver) => {
                 self.jobs.admissions += 1;
@@ -332,7 +351,7 @@ impl Desktop {
         match event {
             Event::OpenFolder(id) => {
                 if let Some(job) = self.jobs.entries.get(&id) {
-                    return self.new_window(vec![job.state.directory.clone()]);
+                    return self.new_window(vec![job.state.request.directory.clone()]);
                 }
             }
             Event::Poll => return self.sync_command_jobs(),
@@ -348,6 +367,21 @@ impl Desktop {
             Event::Cancel(id) => {
                 if let Some(service) = &self.jobs.service
                     && let Err(error) = service.cancel(id)
+                {
+                    let _ = self.command_admission_error(&error.to_string());
+                }
+                return self.sync_command_jobs();
+            }
+            Event::RunAgain(id) => {
+                let admission = self
+                    .jobs
+                    .service()
+                    .and_then(|service| service.run_again(id));
+                return self.await_admission(admission);
+            }
+            Event::Dismiss(id) => {
+                if let Some(service) = &self.jobs.service
+                    && let Err(error) = service.dismiss(id)
                 {
                     let _ = self.command_admission_error(&error.to_string());
                 }
@@ -600,7 +634,8 @@ fn contents(desktop: &Desktop, width: f32) -> Element<'_, Message> {
         }
     }
     for (id, job) in page {
-        let folder = super::question_dialog::display_location(&desktop.home, &job.state.directory);
+        let folder =
+            super::question_dialog::display_location(&desktop.home, &job.state.request.directory);
         let identity = row![
             container(desktop.icons.chrome(chrome::Icon::Terminal, 18.0, 0.9))
                 .padding(8)
@@ -609,12 +644,12 @@ fn contents(desktop: &Desktop, width: f32) -> Element<'_, Message> {
                     canopa_theme::ColorRole::AccentSurface
                 )),
             column![
-                chrome::section_title(appearance, job.state.title.clone())
+                chrome::section_title(appearance, job.state.request.action.name.clone())
                     .wrapping(text::Wrapping::WordOrGlyph),
                 text(fl!(
                     "files-command-job-folder",
                     folder = folder,
-                    count = job.state.count
+                    count = job.state.request.paths.len()
                 ))
                 .size(small)
                 .font(font)
@@ -635,8 +670,8 @@ fn contents(desktop: &Desktop, width: f32) -> Element<'_, Message> {
         ]
         .spacing(10)
         .align_y(iced::Alignment::Center);
-        let primary = if job.state.phase == Phase::Finished {
-            action(
+        let primary = match job.state.phase {
+            Phase::Finished => action(
                 if job.output.is_some() {
                     fl!("files-hide-output")
                 } else {
@@ -644,14 +679,25 @@ fn contents(desktop: &Desktop, width: f32) -> Element<'_, Message> {
                 },
                 Control::Output(id),
                 Some(Message::Job(Event::Output(id))),
-            )
-        } else {
-            action(
+            ),
+            Phase::Interrupted => action(
+                fl!("files-action-run-again"),
+                Control::RunAgain(id),
+                Some(Message::Job(Event::RunAgain(id))),
+            ),
+            _ => action(
                 fl!("files-cancel"),
                 Control::Cancel(id),
                 Some(Message::Job(Event::Cancel(id))),
-            )
+            ),
         };
+        let dismiss = (!job.state.phase.is_unfinished()).then(|| {
+            action(
+                fl!("files-action-dismiss"),
+                Control::Dismiss(id),
+                Some(Message::Job(Event::Dismiss(id))),
+            )
+        });
         let mut content = column![
             identity,
             row![
@@ -660,8 +706,9 @@ fn contents(desktop: &Desktop, width: f32) -> Element<'_, Message> {
                     fl!("files-open-folder"),
                     Control::OpenFolder(id),
                     Some(Message::Job(Event::OpenFolder(id))),
-                )
+                ),
             ]
+            .push(dismiss)
             .spacing(8)
             .wrap(),
         ]

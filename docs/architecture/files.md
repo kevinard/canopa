@@ -72,7 +72,7 @@ Paths are relative to `crates/canopa-files/src/`.
 | `preview.rs`, `preview/`, `syntax.rs`, `playback.rs`, `playback/` | Quick Look preparation (image, PDF, text with highlighting, folder, binary) and the GStreamer playback worker. |
 | `thumbnails.rs` | freedesktop thumbnail cache, in-process image decoding and Bubblewrap-confined external thumbnailers. |
 | `opening.rs`, `mounts.rs` | What activating a file means (browse, open, run, launch) and the mount facts that decide program trust. |
-| `actions.rs`, `process.rs`, `action_jobs.rs`, `local_actions.rs` | Custom-action catalog, argument expansion, process groups, and the bounded action queue. |
+| `actions.rs`, `process.rs`, `action_jobs.rs`, `action_log.rs`, `local_actions.rs` | Custom-action catalog, argument expansion, process groups, the bounded action queue and its saved requests. |
 | `btrfs.rs` | Optional btrfs facts and fast paths: detection, whole-file clones, shared-extent proofs (ADR 0152). |
 | `operations.rs`, `operations/` | `OperationEngine`: serialized filesystem mutations, the SQLite journal and history (`operations/store/`), transfers (`operations/transfer/`), Undo (`operations/undo/`), Recovery, Trash, deletion, copy backend, fingerprints. |
 | `operation_jobs.rs`, `operation_jobs/` | `OperationJobs`: the shared operation queue, questions, progress, clipboard and drag preparation, Retry/Continue, archives, attention. |
@@ -649,14 +649,22 @@ invokes on a selection. They never run automatically.
   paths, `%n`/`%N` to basenames, `%d` to the current folder, `%%` to a percent sign;
   `%F` and `%N` must be a whole argument.
 - Each invocation captures the action, the selected paths, the working folder and
-  its canonical path, plus a storage snapshot. Before running, the worker checks that
-  the folder still resolves to the same place and that the folder, each entry and
-  its referent are still on the captured storage.
+  its canonical path, the device, inode and creation time of each entry, plus a
+  storage snapshot. Before running, the worker checks that the folder still resolves
+  to the same place, that the folder, each entry and its referent are still on the
+  captured storage, and that no entry was replaced. An edited file is still the same
+  entry.
 - Commands run in their own process group; Cancel sends SIGTERM, then SIGKILL after
   250 ms. At most 4 run at once, with 1,024 admitted slots, 100 finished summaries
   and 64 KiB of output per stream.
-- Commands own their effects: they create no Undo entries and are never replayed
-  after a restart.
+- Each request is one file in `custom-actions/` in the state directory, saved before
+  its command can start and rewritten with its result. If saving fails, the command
+  does not run. On the next start, a request without a result is *Interrupted*:
+  whether it had started is unknown, so it runs again only when the user asks, on
+  what its paths name then. Interrupted requests stay until they are run again or
+  dismissed, and take admission slots until then. Files from a newer format are left
+  alone.
+- Commands own their effects: they create no Undo entries and are never replayed.
 
 ## Preferences and configuration
 
@@ -867,8 +875,7 @@ runs in the private desktop harness (`scripts/run-desktop-acceptance.py`,
 - There is no Redo.
 - Undo keeps only the latest 100 operations; protected Recovery data outlives them.
 - The frontend and the operation engine share one process; a UI crash stops running transfers until Recovery on the next start.
-- Custom-action requests and results are kept in memory only; quitting or a crash loses queued actions and their summaries.
-- Custom actions check paths against the captured storage but do not pin the selected entries; a file replaced at the same path on the same storage is used.
+- Custom actions check just before the command starts that no selected entry was replaced; one replaced after that check is used.
 - Undo of an ordinary Move is not proven crash-safe if Files is killed right after the return and the original name is recreated before restart.
 - Restart continuation needs Linux 6.8 or newer (`STATX_MNT_ID_UNIQUE`) and the same boot; otherwise interrupted work is review-only in Recovery.
 - A power loss during a batched Copy can drop up to about 1 s or 32 MiB of new copies.

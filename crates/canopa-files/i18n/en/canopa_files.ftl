@@ -876,6 +876,11 @@ files-copy-all-output = Copy all output
 ## Custom action commands
 
 files-action-folder-changed = The action's original folder changed. Return to that folder and invoke the action again.
+files-action-item-replaced = { $name } was replaced or removed after it was selected. Select it and run the action again.
+files-action-not-saved = Could not save this request, so it was not run: { $error }
+files-action-interrupted = Interrupted · may not have finished
+files-action-run-again = Run again
+files-action-dismiss = Dismiss
 files-action-command-terminated = Command terminated
 files-action-runtime-stopped = The custom-action runtime has stopped.
 files-action-queue-full = The custom-action queue is unavailable or full. Try again.

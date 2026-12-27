@@ -200,7 +200,7 @@ Other Files verifiers:
 
 | Script | Covers |
 | --- | --- |
-| `verify-files-features.py` | One feature per `--case`: `watch`, `deletion`, `open-with`, `archives`, `creation`, `recent`, `thumbnails`, `search-filters`, `network`, `live-preferences`. Finds controls by role and name in the accessibility tree and checks results on disk. |
+| `verify-files-features.py` | One feature per `--case`: `watch`, `deletion`, `open-with`, `archives`, `creation`, `recent`, `thumbnails`, `search-filters`, `network`, `live-preferences`, `custom-actions`, `interrupted-actions`. Finds controls by role and name in the accessibility tree and checks results on disk. |
 | `verify-files-dnd-transport.py` | Iced drag transport against the independent GTK peer `files-dnd-transport-peer.py`. Needs the `drag_transport` example next to `--binary` (`bash scripts/cargo.sh build -p canopa-files --example drag_transport`). `--cancel-control` repeats cancellation with a GTK source; `--gtk-receiver` uses GTK on both sides; `--compositor sway` is allowed only with both, at scale 1. |
 | `verify-files-clipboard.py` | File clipboard service against independent `wl-copy`/`wl-paste` peers |
 | `verify-file-device-catalog.py` | Headless device catalog against the private GIO provider (`--drives` adds Stop/Eject) |

@@ -1,7 +1,7 @@
 """Actual Iced action editing and command invocation in an isolated desktop.
 
 All commands and output belong to the private session; no user paths or bus.
-This slice does not establish durable restart continuation or icon acceptance.
+Restart behavior and conditions are cases of `verify-files-features.py`; icons are not covered.
 """
 import json
 import os
@@ -151,7 +151,7 @@ def verify(session, fixture, browser, config, scheme, scale):
         return frame.crop((0, round(260 * scale), round(320 * scale), round(450 * scale))).tobytes() != before_output.crop((0, round(260 * scale), round(320 * scale), round(450 * scale))).tobytes()
     session.wait_for(output_painted, "command output paints", timeout=30)
     (session.output / "output-paint-seconds.json").write_text(json.dumps(time.monotonic() - started))
-    key("Tab", 3)  # Open folder, Next page, Copy all output.
+    key("Tab", 4)  # Open folder, Dismiss, Next page, Copy all output.
     session.capture("actions-focus-copy-all.png")
     key("Return")
     captured = session.run(["wl-paste", "--no-newline"])
