@@ -332,4 +332,3 @@ constraints; four fixed controls are checked against IPP and the PPD.
 - A helper launch can block when the child must close an inherited application descriptor on a stalled filesystem before `execve`; other portal calls can wait behind it.
 - Converter descendants, runtime disposal and power loss are outside the worker retirement guarantees.
 - The private recovery directory does not protect against another process running as the same user.
-- The Print, authentication, recovery and printer-job dialogs publish no accessibility tree.

@@ -406,6 +406,8 @@ Views describe controls declaratively: `semantic(Node, element)` wraps a widget
 with a role, stable key, name, value, states, relations and the messages for
 click, increment, decrement, expand, collapse and set-value. The wrapper shares
 the wrapped widget's tree state, so it never resets focus, scrolling or drafts.
+A view embedded with another message type goes through `accessibility::map`; a
+plain `Element::map` hides its nodes.
 One `Collect` widget operation reads the nodes, the text drawn inside them, the
 focused widget and each node's bounds; an unnamed slider, pick list, field or
 switch is named by the text drawn just before it. `Bridge` publishes one AT-SPI

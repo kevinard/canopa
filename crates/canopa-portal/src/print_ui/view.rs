@@ -1,4 +1,5 @@
 use super::*;
+use crate::accessibility_ui::{self as a11y, Node, semantic};
 use crate::dialog_ui;
 use crate::print::{
     Orientation, Pages,
@@ -33,19 +34,39 @@ fn choice<T>(value: T, label: impl Into<String>) -> Choice<T> {
         label: label.into(),
     }
 }
+/// A pick list and its options for assistive technologies.
+fn combo<'a, T: Clone + PartialEq + 'a>(
+    key: impl Into<String>,
+    label: String,
+    options: Vec<Choice<T>>,
+    current: Option<usize>,
+    placeholder: Option<String>,
+    message: impl Fn(Choice<T>) -> Message + 'a,
+) -> Element<'a, Message> {
+    let selected = current.map(|index| options[index].clone());
+    let requests = options
+        .iter()
+        .map(|option| (option.label.clone(), message(option.clone())))
+        .collect();
+    let mut list = pick_list(options, selected, message).width(Length::Fill);
+    if let Some(placeholder) = placeholder {
+        list = list.placeholder(placeholder);
+    }
+    a11y::combo_box(key, label, requests, current, list)
+}
 fn select<'a, T: Clone + PartialEq + 'a>(
+    key: impl Into<String>,
     label: String,
     options: Vec<Choice<T>>,
     value: &T,
     edit: impl Fn(Choice<T>) -> Edit + 'static,
 ) -> Element<'a, Message> {
-    let selected = options
-        .iter()
-        .find(|option| &option.value == value)
-        .cloned();
+    let current = options.iter().position(|option| &option.value == value);
     column![
-        text(label).size(14),
-        pick_list(options, selected, move |choice| Message::Edit(edit(choice))).width(Length::Fill)
+        text(label.clone()).size(14),
+        combo(key, label, options, current, None, move |choice| {
+            Message::Edit(edit(choice))
+        })
     ]
     .spacing(4)
     .width(Length::Fill)
@@ -55,38 +76,83 @@ fn field<'a>(
     label: String,
     value: &'a str,
     id: &'static str,
-    edit: impl Fn(String) -> Edit + 'static,
+    edit: impl Fn(String) -> Edit + Clone + Send + Sync + 'static,
 ) -> Element<'a, Message> {
+    let request = edit.clone();
     column![
         dialog_ui::section(label.clone()),
-        text_input(&label, value)
-            .id(id)
-            .style(dialog_ui::field)
-            .padding([7, 10])
-            .on_input(move |value| Message::Edit(edit(value)))
+        semantic(
+            Node::text_input(label.clone(), value)
+                .key(format!("{id}-field"))
+                .on_text(move |value| Message::Edit(request(value))),
+            text_input(&label, value)
+                .id(id)
+                .style(dialog_ui::field)
+                .padding([7, 10])
+                .on_input(move |value| Message::Edit(edit(value)))
+        )
     ]
     .spacing(4)
     .width(Length::Fill)
     .into()
+}
+fn toggle<'a>(
+    key: &'static str,
+    label: String,
+    value: bool,
+    edit: fn(bool) -> Edit,
+) -> Element<'a, Message> {
+    a11y::check_box(
+        key,
+        label.clone(),
+        value,
+        Some(Message::Edit(edit(!value))),
+        checkbox(value)
+            .label(label)
+            .on_toggle(move |value| Message::Edit(edit(value)))
+            .style(canopa_ui::checkbox_style),
+    )
+}
+/// A compact button beside the setting it acts on.
+fn button<'a>(key: &'static str, label: String, message: Option<Message>) -> Element<'a, Message> {
+    a11y::button(
+        key,
+        label.clone(),
+        message.clone(),
+        canopa_ui::action(text(label), message, canopa_ui::Action::Normal, false),
+    )
+}
+/// An error shown beside the settings; announced when it appears.
+fn problem<'a>(error: &'a str) -> Element<'a, Message> {
+    semantic(Node::alert(error).key("print-error"), text(error).size(14))
+}
+fn status<'a>(key: &'static str, label: String) -> Element<'a, Message> {
+    semantic(
+        Node::status(label.clone()).key(key),
+        text(label).style(canopa_ui::muted),
+    )
 }
 
 pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
     match &dialog.screen {
         Screen::Picker(generation, picker) => {
             let generation = *generation;
-            return picker
-                .view()
-                .map(move |message| Message::Picker(generation, message));
+            return a11y::map(picker.view(), move |message| {
+                Message::Picker(generation, message)
+            });
         }
         Screen::Preparing(_) => {
             return container(
                 column![
-                    text(fl!("portal-print-preparing-picker")),
-                    canopa_ui::action(
-                        text(canopa_ui::direction::back_label()),
-                        Some(Message::Back),
-                        canopa_ui::Action::Normal,
-                        false
+                    semantic(
+                        Node::status(fl!("portal-print-preparing-picker"))
+                            .key("print-picker-status"),
+                        text(fl!("portal-print-preparing-picker"))
+                    ),
+                    button(
+                        "print-back",
+                        canopa_ui::direction::back_label(),
+                        Some(Message::Back)
                     )
                 ]
                 .spacing(16),
@@ -122,17 +188,22 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
     }
     let selected = choices
         .iter()
-        .find(|choice| Some(&choice.value) == dialog.target.as_ref())
-        .cloned();
-    let destination = pick_list(choices, selected, Message::Destination)
-        .placeholder(fl!("portal-print-choose-destination"))
-        .width(Length::Fill);
+        .position(|choice| Some(&choice.value) == dialog.target.as_ref());
+    let destination = combo(
+        "print-destination",
+        fl!("portal-print-destination"),
+        choices,
+        selected,
+        Some(fl!("portal-print-choose-destination")),
+        Message::Destination,
+    );
+    let title = if request.context.title.is_empty() {
+        fl!("portal-print-title")
+    } else {
+        request.context.title.clone()
+    };
     let mut content = column![
-        dialog_ui::heading(if request.context.title.is_empty() {
-            fl!("portal-print-title")
-        } else {
-            request.context.title.clone()
-        }),
+        semantic(Node::heading(&title, 1), dialog_ui::heading(title.clone())),
         dialog_ui::detail(fl!(
             "portal-requested-by",
             requester = dialog.requester.as_str()
@@ -147,43 +218,41 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
         && dialog.printers.is_empty()
     {
         let mut actions = vec![
-            dialog_ui::action(
-                text(fl!("portal-cancel")),
+            dialog_ui::labelled(
+                "print-cancel",
+                fl!("portal-cancel"),
                 Some(Message::Cancel),
                 canopa_ui::Action::Quiet,
-                false,
-            )
-            .into(),
-            dialog_ui::action(
-                text(fl!("portal-print-retry")),
+            ),
+            dialog_ui::labelled(
+                "print-refresh",
+                fl!("portal-print-retry"),
                 Some(Message::Refresh),
                 canopa_ui::Action::Normal,
-                false,
-            )
-            .into(),
+            ),
         ];
         let formats = dialog.request.formats();
         if !formats.is_empty() {
-            actions.push(
-                dialog_ui::action(
-                    text(if formats.as_slice() == [crate::print::Format::Pdf] {
-                        fl!("portal-print-save-pdf")
-                    } else {
-                        fl!("portal-print-to-file")
-                    }),
-                    Some(Message::Destination(choice(
-                        DestinationChoice::File,
-                        fl!("portal-print-to-file"),
-                    ))),
-                    canopa_ui::Action::Primary,
-                    false,
-                )
-                .into(),
-            );
+            actions.push(dialog_ui::labelled(
+                "print-to-file",
+                if formats.as_slice() == [crate::print::Format::Pdf] {
+                    fl!("portal-print-save-pdf")
+                } else {
+                    fl!("portal-print-to-file")
+                },
+                Some(Message::Destination(choice(
+                    DestinationChoice::File,
+                    fl!("portal-print-to-file"),
+                ))),
+                canopa_ui::Action::Primary,
+            ));
         }
         let guidance = column![
-            text(fl!("portal-print-printers-unavailable")).size(18),
-            text(error).size(14),
+            semantic(
+                Node::heading(fl!("portal-print-printers-unavailable"), 2),
+                text(fl!("portal-print-printers-unavailable")).size(18)
+            ),
+            problem(error),
         ]
         .spacing(10);
         content = content.push(
@@ -220,25 +289,26 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
         .push(canopa_ui::direction::row(destination_heading).align_y(iced::Center))
         .push(
             canopa_ui::direction::row([
-                destination.into(),
-                canopa_ui::action(
-                    text(fl!("portal-print-refresh")),
+                destination,
+                button(
+                    "print-refresh",
+                    fl!("portal-print-refresh"),
                     Some(Message::Refresh),
-                    canopa_ui::Action::Normal,
-                    false,
-                )
-                .into(),
+                ),
             ])
             .spacing(8)
             .align_y(iced::Center),
         );
     if let Some(notice) = dialog.notice.clone() {
-        content = content.push(text(notice).size(14).style(canopa_ui::muted));
+        content = content.push(semantic(
+            Node::status(notice.clone()).key("print-notice"),
+            text(notice).size(14).style(canopa_ui::muted),
+        ));
     }
     if dialog.loading && dialog.capabilities.is_none() {
-        content = content.push(text(fl!("portal-print-loading")).style(canopa_ui::muted));
+        content = content.push(status("print-status", fl!("portal-print-loading")));
     } else if dialog.printers.is_empty() && dialog.target.is_none() && dialog.error.is_none() {
-        content = content.push(text(fl!("portal-print-no-printers")).style(canopa_ui::muted));
+        content = content.push(status("print-status", fl!("portal-print-no-printers")));
     }
     if let Some(printer) = printer {
         if !printer.location.is_empty() {
@@ -264,6 +334,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                 .collect();
             if let Some(format) = draft.format {
                 content = content.push(select(
+                    "print-format",
                     fl!("portal-print-file-format"),
                     formats,
                     &format,
@@ -281,27 +352,28 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                     )
                     .width(Length::Fill)
                     .into(),
-                    canopa_ui::action(
-                        text(fl!("portal-print-choose-file")),
+                    button(
+                        "print-choose-file",
+                        fl!("portal-print-choose-file"),
                         Some(Message::ChooseFile),
-                        canopa_ui::Action::Normal,
-                        false,
-                    )
-                    .into(),
+                    ),
                 ])
                 .spacing(12)
                 .align_y(iced::Center),
             );
         }
         if dialog.target.is_some() {
-            content = content.push(
+            content = content.push(semantic(
+                Node::tab_list(fl!("portal-print-title")).key("print-tabs"),
                 canopa_ui::direction::row([
-                    dialog_ui::tab(
+                    dialog_ui::semantic_tab(
+                        "print-document-tab",
                         fl!("portal-print-document-tab"),
                         dialog.section == Section::Document,
                         Some(Message::Section(Section::Document)),
                     ),
-                    dialog_ui::tab(
+                    dialog_ui::semantic_tab(
+                        "print-paper-tab",
                         if dialog.target == Some(DestinationChoice::File) {
                             fl!("portal-print-paper-tab")
                         } else {
@@ -312,7 +384,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                     ),
                 ])
                 .spacing(8),
-            );
+            ));
         }
         let mut options = column![].spacing(6).width(Length::Fill);
         if dialog.section == Section::Paper {
@@ -352,12 +424,12 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                     )
                 }));
                 if caps.custom_media {
-                    options = options.push(
-                        checkbox(draft.custom)
-                            .label(fl!("portal-print-custom-paper"))
-                            .on_toggle(|value| Message::Edit(Edit::Custom(value)))
-                            .style(canopa_ui::checkbox_style),
-                    );
+                    options = options.push(toggle(
+                        "print-custom-paper",
+                        fl!("portal-print-custom-paper"),
+                        draft.custom,
+                        Edit::Custom,
+                    ));
                 }
                 if draft.custom {
                     options = options
@@ -378,11 +450,10 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                             ]
                             .spacing(12),
                         )
-                        .push(canopa_ui::action(
-                            text(fl!("portal-print-check-paper")),
+                        .push(button(
+                            "print-check",
+                            fl!("portal-print-check-paper"),
                             dialog.custom_size().map(|_| Message::CheckCustomMedia),
-                            canopa_ui::Action::Normal,
-                            false,
                         ));
                     if let Some(media) = &draft.device.custom_media
                         && dialog.checked.is_some()
@@ -406,10 +477,11 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                         );
                     }
                     if let Some(error) = &dialog.error {
-                        options = options.push(text(error).size(14));
+                        options = options.push(problem(error));
                     }
                 } else {
                     options = options.push(select(
+                        "print-media",
                         fl!("portal-print-paper"),
                         media,
                         &draft.device.media,
@@ -419,12 +491,14 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                 options = options.push(
                     row![
                         select(
+                            "print-sides",
                             fl!("portal-print-sides"),
                             sides,
                             &draft.device.sides,
                             Edit::Sides
                         ),
                         select(
+                            "print-color",
                             fl!("portal-print-color"),
                             colors,
                             &draft.device.color,
@@ -446,6 +520,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                         );
                         (!control.choices.is_empty()).then(|| {
                             select(
+                                format!("print-setting-{field:?}"),
                                 field.label(),
                                 choices,
                                 draft.device.settings.get(field),
@@ -460,17 +535,16 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                     options = options.push(canopa_ui::direction::row([first, second]).spacing(12));
                 }
                 if !draft.custom && dialog.checked.is_none() {
-                    options = options.push(canopa_ui::action(
-                        text(fl!("portal-print-check-settings")),
+                    options = options.push(button(
+                        "print-check",
+                        fl!("portal-print-check-settings"),
                         Some(Message::CheckCustomMedia),
-                        canopa_ui::Action::Normal,
-                        false,
                     ));
                 }
                 if !draft.custom
                     && let Some(error) = &dialog.error
                 {
-                    options = options.push(text(error).size(14));
+                    options = options.push(problem(error));
                 }
             }
             if dialog.target == Some(DestinationChoice::File) {
@@ -485,20 +559,22 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                     .ok()
                     .zip(draft.geometry[1].parse::<f64>().ok())
                     .and_then(|(w, h)| {
-                        papers
-                            .iter()
-                            .find(|paper| {
-                                (f64::from(paper.value.0) / 10. - w).abs() < 0.001
-                                    && (f64::from(paper.value.1) / 10. - h).abs() < 0.001
-                            })
-                            .cloned()
+                        papers.iter().position(|paper| {
+                            (f64::from(paper.value.0) / 10. - w).abs() < 0.001
+                                && (f64::from(paper.value.1) / 10. - h).abs() < 0.001
+                        })
                     });
                 options = options.push(
                     column![
                         text(fl!("portal-print-paper")).size(14),
-                        pick_list(papers, paper, |choice| Message::Edit(Edit::Paper(choice)))
-                            .placeholder(fl!("portal-print-custom-size"))
-                            .width(Length::Fill)
+                        combo(
+                            "print-paper",
+                            fl!("portal-print-paper"),
+                            papers,
+                            paper,
+                            Some(fl!("portal-print-custom-size")),
+                            |choice| Message::Edit(Edit::Paper(choice)),
+                        )
                     ]
                     .spacing(4),
                 );
@@ -569,12 +645,14 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
             options = options.push(
                 canopa_ui::direction::row([
                     select(
+                        "print-pages",
                         fl!("portal-print-pages"),
                         pages,
                         &draft.layout.pages,
                         Edit::Pages,
                     ),
                     select(
+                        "print-orientation",
                         fl!("portal-print-orientation"),
                         vec![
                             choice(Orientation::Portrait, fl!("portal-print-portrait")),
@@ -622,20 +700,25 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                 )
                 .push(
                     row![
-                        checkbox(draft.layout.collate)
-                            .label(fl!("portal-print-collate"))
-                            .on_toggle(|value| Message::Edit(Edit::Collate(value)))
-                            .style(canopa_ui::checkbox_style),
-                        checkbox(draft.layout.reverse)
-                            .label(fl!("portal-print-reverse"))
-                            .on_toggle(|value| Message::Edit(Edit::Reverse(value)))
-                            .style(canopa_ui::checkbox_style)
+                        toggle(
+                            "print-collate",
+                            fl!("portal-print-collate"),
+                            draft.layout.collate,
+                            Edit::Collate
+                        ),
+                        toggle(
+                            "print-reverse",
+                            fl!("portal-print-reverse"),
+                            draft.layout.reverse,
+                            Edit::Reverse
+                        )
                     ]
                     .spacing(20),
                 )
                 .push(
                     row![
                         select(
+                            "print-page-set",
                             fl!("portal-print-page-set"),
                             vec![
                                 choice("all".to_owned(), fl!("portal-print-page-set-all")),
@@ -646,6 +729,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                             Edit::PageSet
                         ),
                         select(
+                            "print-pages-per-sheet",
                             fl!("portal-print-pages-per-sheet"),
                             (1..=16)
                                 .map(|value| choice(
@@ -661,6 +745,7 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                 );
             if draft.layout.number_up > 1 {
                 options = options.push(select(
+                    "print-arrangement",
                     fl!("portal-print-arrangement"),
                     [
                         "lrtb", "lrbt", "rltb", "rlbt", "tblr", "tbrl", "btlr", "btrl",
@@ -698,7 +783,10 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
     if let Some(error) = &dialog.error
         && dialog.capabilities.is_none()
     {
-        content = content.push(text(error).size(14).style(text::danger));
+        content = content.push(semantic(
+            Node::alert(error).key("print-error"),
+            text(error).size(14).style(text::danger),
+        ));
     }
     if dialog.target.is_some()
         && !dialog.loading
@@ -709,37 +797,42 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
             )
             .is_err()
     {
-        content = content.push(text(fl!("portal-print-check-values")).size(14));
+        content = content.push(semantic(
+            Node::status(fl!("portal-print-check-values")).key("print-check-values"),
+            text(fl!("portal-print-check-values")).size(14),
+        ));
     }
     let label = if matches!(dialog.request.purpose, Purpose::Prepare) {
         request.accept_label.clone()
     } else {
         fl!("portal-print-accept")
     };
+    let ready = dialog.grant().is_some();
+    let progress = if dialog.loading && dialog.capabilities.is_some() {
+        fl!("portal-print-checking-printer")
+    } else if dialog.target == Some(DestinationChoice::File) && draft.path.is_none() {
+        fl!("portal-print-awaiting-destination")
+    } else if ready {
+        fl!("portal-screencast-confirm-keys")
+    } else {
+        String::new()
+    };
     let actions = canopa_ui::direction::row([
-        dialog_ui::detail(if dialog.loading && dialog.capabilities.is_some() {
-            fl!("portal-print-checking-printer")
-        } else if dialog.target == Some(DestinationChoice::File) && draft.path.is_none() {
-            fl!("portal-print-awaiting-destination")
-        } else {
-            String::new()
-        })
-        .width(Length::Fill)
-        .into(),
-        dialog_ui::action(
-            text(fl!("portal-cancel")),
+        semantic(
+            Node::status(progress.clone()).key("print-progress"),
+            dialog_ui::detail(progress).width(Length::Fill),
+        ),
+        dialog_ui::labelled(
+            "print-cancel",
+            fl!("portal-cancel"),
             Some(Message::Cancel),
             canopa_ui::Action::Normal,
-            false,
-        )
-        .into(),
-        dialog_ui::action(
-            text(label),
-            dialog.grant().map(|_| Message::Approve(dialog.generation)),
-            canopa_ui::Action::Primary,
-            false,
-        )
-        .into(),
+        ),
+        dialog_ui::confirm(
+            "print-accept",
+            label,
+            ready.then_some(Message::Approve(dialog.generation)),
+        ),
     ])
     .spacing(8)
     .align_y(iced::Center);

@@ -255,6 +255,11 @@ impl Dialog {
     /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
         if let Message::Accessibility(event) = message {
+            if let (canopa_ui::accessibility::Event::Focus(_), View::Picker(_, picker)) =
+                (&event, &mut self.view)
+            {
+                picker.leave_list();
+            }
             return a11y::update(&mut self.accessibility, event);
         }
         let task = self.apply(message);
@@ -556,9 +561,9 @@ impl Dialog {
         match &self.view {
             View::Picker(generation, picker) => {
                 let generation = *generation;
-                return picker
-                    .view()
-                    .map(move |message| Message::Picker(generation, message));
+                return a11y::map(picker.view(), move |message| {
+                    Message::Picker(generation, message)
+                });
             }
             View::PreparingPicker(_) => {
                 return container(

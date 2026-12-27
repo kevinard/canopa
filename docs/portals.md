@@ -623,8 +623,6 @@ After changing routing, restart the frontend with
 - Print is opt-in: start the backend with `--experimental-print`; Print otherwise goes to GTK.
 - Parent windows are supported only for Wayland (`wayland:` handles); X11 parents open an independent dialog.
 - Niri has no `xdg-dialog-v1`, so the modal hint has no effect.
-- The print dialogs publish no AT-SPI accessibility tree.
-- Choosing a picture inside the Account dialog is not exposed to assistive technologies.
 - The file chooser has no previews, remote locations or content-based type detection.
 - Dynamic launcher icons cannot be edited, and Canopa has no trusted-installer policy.
 - Background observation relies on numeric process IDs reported by Niri.

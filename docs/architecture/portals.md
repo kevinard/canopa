@@ -140,10 +140,10 @@ opened with.
   Request information that can exceed the viewport scrolls independently of the
   decision controls. The FileChooser and its embedded variants use Files'
   breadcrumb and file-row widgets, browser chrome and glyphs.
-- **Accessibility.** FileChooser, AppChooser, Access, Background,
-  DynamicLauncher and Wallpaper dialogs publish an AT-SPI tree through the
-  `canopa-ui` bridge. Nothing is collected while no assistive technology
-  listens.
+- **Accessibility.** Every dialog publishes an AT-SPI tree through the
+  `canopa-ui` bridge, including the file picker embedded in Account, Print and
+  Print Recovery (`accessibility::map` converts its messages). Nothing is
+  collected while no assistive technology listens.
 - **Safety defaults.** No dialog accepts on open or on an unhandled initial
   Enter. Escape, window close, `Request.Close` and caller loss always take the
   non-accepting path.
@@ -544,8 +544,6 @@ into a base file the user chooses and treats `none` as a veto, not a fallback.
 - Print is opt-in: start the backend with `--experimental-print`.
 - Only `wayland:` parent handles are supported; X11 parents give an independent window.
 - Niri lacks `xdg-dialog-v1`, so the modal hint has no effect there.
-- Account and Screenshot dialogs have no AT-SPI tree.
-- The Screenshot final review has no keyboard confirmation.
 - Background observation relies on Niri's numeric connection PIDs, not a compositor-issued process handle.
 - Background resolves only Flatpak identities; other sandbox formats make observation fail.
 - DynamicLauncher icons are read-only and `RequestInstallToken` is always denied.
