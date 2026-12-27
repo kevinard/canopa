@@ -388,6 +388,8 @@ async fn native_quick_settings_toggles_and_power_confirmation_focus_cancel_first
         bridge.close(&key);
         bridge.open(confirmation.clone(), "Power off?", Some(panel));
         bridge.set_window_focused(&confirmation, true);
+        // Nothing is published for a window that is not being read yet.
+        while !matches!(next(&bridge).await, Event::Activated) {}
     }
     publish(&app, panel, &mut bridge, &renderer);
     let window = testing::named(&connection, "Power off?").await;
