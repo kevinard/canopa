@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,23 @@ from native_compositor import select_niri, sha256, stage_niri
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/desktop-fixture/acceptance.json"
+
+# Prerequisites that are not commands on PATH; every other `requires` name is.
+SPECIAL = {"drag_transport", "niri-fork", "stasis"}
+
+
+def missing(requires, files, stasis, niri):
+    """The prerequisites of a case that this machine lacks."""
+    def available(name):
+        if name == "drag_transport":
+            return (files.resolve().parent / "examples/drag_transport").is_file()
+        if name == "stasis":
+            return os.access(stasis, os.X_OK)
+        if name == "niri-fork":
+            # build-niri.py stamps the full commit; distributions a short one.
+            return bool(niri and re.search(r"\([0-9a-f]{40}\)", niri["version"]))
+        return shutil.which(name) is not None
+    return [name for name in requires if not available(name)]
 
 
 def scenarios():
@@ -30,6 +48,10 @@ def scenarios():
             raise ValueError(f"Invalid scenario arguments: {name}")
         if "{artifacts}" not in args:
             raise ValueError(f"Scenario must retain artifacts: {name}")
+        requires = case.get("requires", [])
+        if not isinstance(requires, list) or not all(
+                isinstance(need, str) and (need in SPECIAL or re.fullmatch(r"[a-z0-9-]+", need)) for need in requires):
+            raise ValueError(f"Invalid scenario prerequisites: {name}")
         for arg in args:
             arg.format(shell="shell", notify="notify", files="files", session="session", greeter="greeter", polkit="polkit", pinentry="pinentry", stasis="stasis", artifacts="artifacts")
         ids.add(name)
@@ -58,6 +80,8 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--case", action="append", choices=[case["id"] for case in cases],
                         help="Select a scenario; repeat to select several. Default: entire matrix.")
+    parser.add_argument("--require-all", action="store_true",
+                        help="Refuse to start when a selected scenario lacks a prerequisite, instead of skipping it")
     parser.add_argument("--list", action="store_true", help="Validate and print the matrix; no desktop.")
     args = parser.parse_args()
     if args.list:
@@ -70,9 +94,14 @@ def main():
         niri = select_niri(args.niri, args.niri_sha256)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
+    selected = [case for case in cases if not args.case or case["id"] in args.case]
+    skipped = {case["id"]: absent for case in selected
+               if (absent := missing(case.get("requires", []), args.files, args.stasis, niri))}
+    if skipped and args.require_all:
+        parser.error("missing prerequisites: " + "; ".join(
+            f"{name} needs {', '.join(absent)}" for name, absent in skipped.items()))
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    selected = [case for case in cases if not args.case or case["id"] in args.case]
     results = []
     summary = {"manifest": str(MANIFEST), "selected": [case["id"] for case in selected],
                "niri": niri, "results": results, "status": "interrupted"}
@@ -87,6 +116,10 @@ def main():
             # that start Niri directly consequently use the same frozen binary.
             env["PATH"] = str(Path(niri["snapshot"]).parent) + os.pathsep + env.get("PATH", os.defpath)
         for case in selected:
+            if absent := skipped.get(case["id"]):
+                results.append({"id": case["id"], "status": "skipped", "missing": absent})
+                print(f'{case["id"]}: skipped (missing {", ".join(absent)})', flush=True)
+                continue
             paths = {"shell": str(args.shell.resolve()), "notify": str(args.notify.resolve()),
                      "files": str(args.files.resolve()), "greeter": str(args.greeter.resolve()), "polkit": str(args.polkit.resolve()), "pinentry": str(args.pinentry.resolve()), "session": str(args.session_bin_dir.resolve()),
                      "stasis": str(args.stasis.resolve()), "artifacts": str(output / case["id"])}
@@ -105,13 +138,17 @@ def main():
             if sha256(Path(niri["snapshot"])) != niri["sha256"]:
                 raise ValueError("The preserved Niri executable changed during acceptance")
             niri["snapshot_unchanged"] = True
-        summary["status"] = "failed" if any(result["status"] != "passed" for result in results) else "passed"
+        statuses = {result["status"] for result in results}
+        summary["status"] = "failed" if "failed" in statuses else "incomplete" if "skipped" in statuses else "passed"
+        print(f'Desktop acceptance {summary["status"]}: ' + ", ".join(
+            f'{sum(result["status"] == status for result in results)} {status}'
+            for status in ("passed", "failed", "skipped")))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         summary.update(status="failed", error=str(error))
         print(f"Desktop acceptance failed: {error}", file=sys.stderr)
     finally:
         (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    return int(summary["status"] != "passed")
+    return int(summary["status"] not in ("passed", "incomplete"))
 
 
 if __name__ == "__main__":

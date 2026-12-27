@@ -129,7 +129,8 @@ directory that must not exist yet.
   runs every scenario in `scripts/desktop-fixture/acceptance.json` (or `--case ID`
   for one; `--list` to list them). It needs `--niri PATH --niri-sha256 HEX` and a
   `--stasis PATH`; binaries default to `target/debug/`. Every `scripts/verify-*.py`
-  must appear in the manifest. CI runs it in [Desktop acceptance](ci.md).
+  must appear in the manifest. Cases that need a tool this machine lacks are
+  reported as skipped (`--require-all` refuses instead). CI runs it in [Desktop acceptance](ci.md).
 - **Per-feature verifiers**: `scripts/verify-*.py` (Shell, launcher, Files,
   greeter, lock, polkit, pinentry, Settings, idle…), run by the matrix or alone.
 - **Portal harnesses**: `scripts/test-*-portal.py`, `test-print-*.py`,
