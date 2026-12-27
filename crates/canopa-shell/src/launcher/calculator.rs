@@ -457,6 +457,9 @@ mod tests {
 
     #[test]
     fn results_are_shown_in_the_locales_digits() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let english = crate::i18n_testing::english();
         assert_eq!(super::display("3600000 J"), "3,600,000 J");
         assert_eq!(super::display("2.4384 m"), "2.4384 m");

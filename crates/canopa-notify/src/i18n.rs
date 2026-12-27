@@ -37,6 +37,9 @@ pub(crate) mod tests {
 
     #[test]
     fn notify_labels_follow_the_language() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let (label, hidden) = {
             let _french = French::select();
             (

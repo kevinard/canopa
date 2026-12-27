@@ -1916,6 +1916,9 @@ pub(super) mod tests {
 
     #[test]
     fn rtl_twelve_hour_clock_puts_the_small_period_before_the_digits() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let _rtl = crate::i18n::Selected::new("en", true);
         let (settings, view) = fixture();
         let width = view.clock_width("11:59 PM", 100., true).ceil();
@@ -1987,6 +1990,9 @@ pub(super) mod tests {
     }
     #[test]
     fn battery_charge_changes_the_fill_and_rtl_mirrors_response_carets() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let (settings, mut view) = fixture();
         let mut assets = Assets::default();
         let count = |handle| {
