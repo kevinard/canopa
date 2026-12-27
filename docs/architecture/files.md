@@ -145,6 +145,41 @@ The volume helper is the same executable re-run as
 `/proc/self/exe --internal-volume-monitor`, because GIO's volume monitor needs its
 own main context. It speaks bounded, versioned frames over a pipe and exits on EOF.
 
+### Startup and idle budgets
+
+Budgets for a release build, warm page cache and no other load:
+
+| Measure | Budget | Measured |
+| --- | --- | --- |
+| Launch to the first frame | 400 ms | 165 ms median, 267 ms slowest of 16 |
+| Next window of the running owner, from the launcher command to its first frame | 250 ms | 108 ms median, 149 ms slowest of 16 |
+| Idle CPU, with and without windows | 1 % of one core | 0 % over 5 s |
+| Idle memory after closing six windows | 300 MiB | 217 MiB |
+| Idle memory of `--daemon` before any window | 40 MiB | 24 MiB |
+
+Measured in December 2026 on an Intel i7-1250U with Linux 7.3 and 949 installed
+font faces, in a private Niri session with software rendering and a folder of 200
+files. Memory is RSS and includes shared libraries; it follows the largest number
+of windows that were open together (355 MiB after 17), not how many were opened.
+
+Files scans every installed font before it creates its first window. That is
+quick from the page cache and most of the launch from disk: with the program,
+libraries and fonts evicted, the first frame takes 673 ms (median), 544 ms of it
+before the display connection. The Shell scans the same fonts at login, so Files
+normally finds them cached. With twice as many busy processes as processors as
+well, the slowest of 16 cold launches took 2.7 s, and 4.3 s in a debug build.
+
+`scripts/verify-files-latency.py` measures all of this from the client's Wayland
+protocol log. The `files-latency` acceptance case applies looser budgets, because
+it usually runs a debug build:
+
+```sh
+bash scripts/cargo.sh build --release --locked -p canopa-files
+python3 scripts/verify-files-latency.py --binary target/release/canopa-files \
+  --output target/files-latency --attempts 16 --first-window-ms 400 \
+  --next-window-ms 250 --idle-cpu-percent 1
+```
+
 ### Picker mode
 
 The FileChooser portal starts `canopa-files` as a dedicated helper for each

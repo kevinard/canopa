@@ -1366,6 +1366,11 @@
       ]
     },
     {
+      "id": "files-latency",
+      "script": "verify-files-latency.py",
+      "args": ["--binary", "{files}", "--first-window-ms", "1000", "--next-window-ms", "800", "--idle-cpu-percent", "2", "--idle-rss-mib", "350", "--output", "{artifacts}"]
+    },
+    {
       "id": "files-window-navigation-dark",
       "script": "verify-files.py",
       "args": [
