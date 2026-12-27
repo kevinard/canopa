@@ -19,6 +19,15 @@ to a soon-to-be-replaced inode. File bytes are read only to prepare candidates,
 through the shared bounded reader and the shell's existing complete validator.
 There is no new watcher dependency or shared settings service.
 
+Amended 2026-12-26: the runtime no longer polls, because four wakeups a second for
+the whole session cost more than reloads are worth. It sleeps on inotify through
+the workspace's own `canopa_file::watch`, still without a new dependency. The
+objection above, a watcher attached to an inode about to be replaced, is met by
+watching the parent directory entry of every component and link along each
+candidate path and installing those watches again after each observation. Events
+only say when to look: discovery is still repeated and two equal observations are
+still required.
+
 Only one candidate preparation runs at a time, on a blocking worker. Requests
 arriving during preparation coalesce into one subsequent preparation; the earlier
 candidate is discarded before installation. IPC callers wait for the newest result,

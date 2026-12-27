@@ -37,6 +37,7 @@ impl Return {
             stage: None,
             relocation,
             displaced,
+            ..
         } = self.origin.as_ref()
         else {
             return Err(attention());

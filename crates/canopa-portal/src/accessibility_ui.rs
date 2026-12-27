@@ -1,6 +1,8 @@
 //! AT-SPI semantics for the portal's Iced dialogs through the shared
 //! canopa-ui bridge. Each helper process shows one dialog window and keeps one
 //! bridge for it; while no assistive technology listens nothing is collected.
+#[cfg(all(test, feature = "accessibility-testing"))]
+pub(crate) mod native;
 use canopa_ui::accessibility::Bridge;
 pub(crate) use canopa_ui::accessibility::{Node, Value, semantic};
 use iced::{Element, Task, window};

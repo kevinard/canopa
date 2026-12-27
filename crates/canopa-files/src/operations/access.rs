@@ -143,6 +143,7 @@ mod tests {
                                 stage: None,
                                 relocation: None,
                                 displaced: None,
+                                return_provable: false,
                             })
                             .unwrap();
                     } else {

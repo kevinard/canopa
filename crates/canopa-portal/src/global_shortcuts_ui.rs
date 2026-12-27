@@ -1,4 +1,5 @@
 //! Explicit per-action consent and editable triggers in the shared Iced theme.
+use crate::accessibility_ui::{self as a11y, Node, semantic};
 use crate::dialog_ui;
 use crate::global_shortcuts::{
     self, Binding,
@@ -11,6 +12,15 @@ use iced::{
 };
 use std::io::Write;
 use tokio::sync::watch;
+
+/// The AT-SPI window of the shortcut question and its title.
+const WINDOW_KEY: &str = "global-shortcuts";
+fn window_title() -> String {
+    fl!(
+        "portal-window-title",
+        title = fl!("portal-shortcuts-window")
+    )
+}
 
 struct Draft {
     id: String,
@@ -39,6 +49,7 @@ struct Dialog {
     error: Option<String>,
     failed: Vec<String>,
     completed: bool,
+    accessibility: Option<a11y::Accessibility<Message>>,
 }
 #[derive(Clone, Debug)]
 enum Message {
@@ -55,7 +66,15 @@ enum Message {
     Apply,
     Cancel,
     Event(Event),
+    Accessibility(canopa_ui::accessibility::Event<Message>),
 }
+
+impl canopa_ui::accessibility::Message for Message {
+    fn accessibility(event: canopa_ui::accessibility::Event<Self>) -> Self {
+        Self::Accessibility(event)
+    }
+}
+
 fn label(value: &str) -> String {
     value
         .chars()
@@ -90,7 +109,7 @@ fn normalize(value: &str) -> String {
 }
 impl Dialog {
     fn subscription(&self) -> Subscription<Message> {
-        iced::event::listen_with(|event, status, _| {
+        let input = iced::event::listen_with(|event, status, _| {
             let escape = matches!(
                 &event,
                 Event::Keyboard(keyboard::Event::KeyPressed {
@@ -99,7 +118,11 @@ impl Dialog {
                 })
             );
             (escape || status == iced::event::Status::Ignored).then_some(Message::Event(event))
-        })
+        });
+        match &self.accessibility {
+            Some(state) => Subscription::batch([input, state.bridge.subscription()]),
+            None => input,
+        }
     }
     fn new(request: Request, theme: Theme) -> Self {
         let rows = request
@@ -133,6 +156,7 @@ impl Dialog {
             error: None,
             failed: Vec::new(),
             completed: false,
+            accessibility: None,
         }
     }
     fn write(&self, decision: &Decision) -> anyhow::Result<()> {
@@ -199,13 +223,31 @@ impl Dialog {
             _ => {}
         }
     }
+    /// Handle a message, then refresh the accessibility tree if one is read.
     fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Accessibility(event) = message {
+            return a11y::update(&mut self.accessibility, event);
+        }
+        let task = self.apply(message);
+        a11y::refresh(&mut self.accessibility, task)
+    }
+    fn exit(&mut self) -> Task<Message> {
+        self.completed = true;
+        if let Some(state) = &mut self.accessibility {
+            state.close();
+        }
+        iced::exit()
+    }
+    fn apply(&mut self, message: Message) -> Task<Message> {
         if self.completed {
             return Task::none();
         }
         match message {
             Message::Opened => {
                 if let Some(id) = self.window {
+                    if let Some(state) = &mut self.accessibility {
+                        state.opened(&window_title(), id);
+                    }
                     return window::inhibit_keyboard_shortcuts(id).map(Message::Inhibitor);
                 }
             }
@@ -294,8 +336,7 @@ impl Dialog {
                     })
                     .is_err()
                 {
-                    self.completed = true;
-                    return iced::exit();
+                    return self.exit();
                 }
                 self.busy = true;
                 self.error = None;
@@ -304,34 +345,41 @@ impl Dialog {
             Message::Cancel | Message::Event(Event::Window(window::Event::CloseRequested)) => {
                 self.stop_recording();
                 let _ = self.write(&Decision::Cancel);
-                self.completed = true;
-                return iced::exit();
+                return self.exit();
             }
             Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             })) => {
-                return self.update(if self.recording.is_some() {
+                return self.apply(if self.recording.is_some() {
                     Message::StopRecording
                 } else {
                     Message::Cancel
                 });
             }
+            Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            })) if dialog_ui::confirms(&key, modifiers) => return self.apply(Message::Apply),
             _ => {}
         }
         Task::none()
     }
     fn view(&self, _: window::Id) -> Element<'_, Message> {
+        let question = if self.request.configuring {
+            fl!("portal-shortcuts-configure")
+        } else {
+            fl!("portal-shortcuts-question")
+        };
+        let requester = fl!(
+            "portal-requested-by",
+            requester = self.name.as_deref().unwrap_or(&self.request.app_id)
+        );
         let mut body = column![
-            dialog_ui::heading(if self.request.configuring {
-                fl!("portal-shortcuts-configure")
-            } else {
-                fl!("portal-shortcuts-question")
-            }),
-            dialog_ui::detail(fl!(
-                "portal-requested-by",
-                requester = self.name.as_deref().unwrap_or(&self.request.app_id)
-            )),
+            semantic(
+                Node::heading(question.clone(), 1),
+                dialog_ui::heading(question.clone())
+            ),
+            dialog_ui::detail(requester.clone()),
             text(fl!("portal-shortcuts-explanation")).size(14)
         ]
         .spacing(12);
@@ -347,6 +395,15 @@ impl Dialog {
                 .recording
                 .as_ref()
                 .filter(|recording| recording.row == index);
+            let editable = !self.busy && self.recording.is_none();
+            let key = format!("shortcut-{}", draft.id.escape_default());
+            let toggle = a11y::check_box(
+                format!("{key}-enabled"),
+                &draft.description,
+                draft.enabled,
+                editable.then_some(Message::Enabled(index, !draft.enabled)),
+                toggle,
+            );
             let trigger: Element<'_, Message> = if self.recording.is_some() {
                 container(text(if draft.trigger.is_empty() {
                     fl!("portal-shortcuts-none-chosen")
@@ -363,28 +420,43 @@ impl Dialog {
                 if !self.busy {
                     input = input.on_input(move |value| Message::Trigger(index, value));
                 }
-                input.width(Length::Fill).into()
+                semantic(
+                    Node::text_input(fl!("portal-shortcuts-keys"), &draft.trigger)
+                        .key(format!("{key}-trigger"))
+                        .placeholder(fl!("portal-shortcuts-none-chosen"))
+                        .invalid(self.failed.contains(&draft.id))
+                        .disabled(!editable)
+                        .on_text(move |value| Message::Trigger(index, value)),
+                    input.width(Length::Fill),
+                )
             };
             let can_record = !self.busy
                 && self.recording.is_none()
                 && self.inhibition == Some(window::keyboard_shortcuts::Status::Active);
-            let record = dialog_ui::action(
-                text(if active.is_some() {
-                    fl!("portal-shortcuts-cancel-recording")
-                } else {
-                    fl!("portal-shortcuts-record")
-                }),
-                if active.is_some() {
-                    Some(Message::StopRecording)
-                } else {
-                    can_record.then_some(Message::Record(index))
-                },
-                canopa_ui::Action::Normal,
-                false,
+            let record_label = if active.is_some() {
+                fl!("portal-shortcuts-cancel-recording")
+            } else {
+                fl!("portal-shortcuts-record")
+            };
+            let record_message = if active.is_some() {
+                Some(Message::StopRecording)
+            } else {
+                can_record.then_some(Message::Record(index))
+            };
+            let record = a11y::button(
+                format!("{key}-record"),
+                &record_label,
+                record_message.clone(),
+                dialog_ui::action(
+                    text(record_label.clone()),
+                    record_message,
+                    canopa_ui::Action::Normal,
+                    false,
+                ),
             );
             let mut item = column![
                 toggle,
-                canopa_ui::direction::row([trigger, record.into()])
+                canopa_ui::direction::row([trigger, record])
                     .align_y(iced::Center)
                     .spacing(8),
             ]
@@ -398,21 +470,31 @@ impl Dialog {
                     S::Collecting => fl!("portal-shortcuts-release-to-finish"),
                     _ => fl!("portal-shortcuts-finishing"),
                 };
-                item = item.push(text(prompt).size(13));
+                item = item.push(semantic(
+                    Node::status(&prompt).key(format!("{key}-recording")),
+                    text(prompt.clone()).size(13),
+                ));
             }
             if self.failed.contains(&draft.id) {
-                item = item.push(text(fl!("portal-shortcuts-unavailable")).size(13));
+                item = item.push(semantic(
+                    Node::alert(fl!("portal-shortcuts-unavailable")).key(format!("{key}-failed")),
+                    text(fl!("portal-shortcuts-unavailable")).size(13),
+                ));
             }
-            actions = actions.push(container(item).padding(12).width(Length::Fill).style(
-                move |theme| {
-                    let mut card = dialog_ui::card(theme);
-                    if draft.enabled {
-                        let colors = canopa_ui::colors(theme);
-                        card.background = Some(colors.accent.scale_alpha(0.11).into());
-                        card.border.color = colors.accent.scale_alpha(0.75);
-                    }
-                    card
-                },
+            actions = actions.push(semantic(
+                Node::group(&draft.description).key(key),
+                container(item)
+                    .padding(12)
+                    .width(Length::Fill)
+                    .style(move |theme| {
+                        let mut card = dialog_ui::card(theme);
+                        if draft.enabled {
+                            let colors = canopa_ui::colors(theme);
+                            card.background = Some(colors.accent.scale_alpha(0.11).into());
+                            card.border.color = colors.accent.scale_alpha(0.75);
+                        }
+                        card
+                    }),
             ));
         }
         if self.rows.is_empty() {
@@ -429,55 +511,81 @@ impl Dialog {
                 .style(canopa_ui::muted),
         );
         if let Some(error) = &self.error {
-            body = body.push(text(label(error)).size(14));
+            body = body.push(semantic(
+                Node::alert(label(error)).key("shortcuts-error"),
+                text(label(error)).size(14),
+            ));
         }
         let enabled = self.rows.iter().filter(|row| row.enabled).count();
+        let scope = if self.request.configuring {
+            fl!("portal-shortcuts-edit-scope")
+        } else if enabled == 0 {
+            fl!("portal-shortcuts-no-selection")
+        } else {
+            fl!("portal-shortcuts-selected-count", count = enabled)
+        };
+        let cancel = (!self.busy).then_some(Message::Cancel);
+        let apply = (!self.busy && self.recording.is_none()).then_some(Message::Apply);
+        let apply_label = if self.busy {
+            fl!("portal-shortcuts-applying")
+        } else if self.request.configuring {
+            fl!("portal-shortcuts-save")
+        } else if enabled != 0 {
+            fl!("portal-shortcuts-allow-count", count = enabled)
+        } else {
+            fl!("portal-shortcuts-allow-none")
+        };
         let actions = canopa_ui::direction::row([
-            dialog_ui::detail(if self.request.configuring {
-                fl!("portal-shortcuts-edit-scope")
-            } else if enabled == 0 {
-                fl!("portal-shortcuts-no-selection")
-            } else {
-                fl!("portal-shortcuts-selected-count", count = enabled)
-            })
-            .size(13)
-            .width(Length::Fill)
-            .into(),
-            dialog_ui::action(
-                text(fl!("portal-cancel")),
-                (!self.busy).then_some(Message::Cancel),
-                canopa_ui::Action::Normal,
-                false,
-            )
-            .into(),
-            dialog_ui::action(
-                text(if self.busy {
-                    fl!("portal-shortcuts-applying")
-                } else if self.request.configuring {
-                    fl!("portal-shortcuts-save")
-                } else if enabled != 0 {
-                    fl!("portal-shortcuts-allow-count", count = enabled)
-                } else {
-                    fl!("portal-shortcuts-allow-none")
-                }),
-                (!self.busy && self.recording.is_none()).then_some(Message::Apply),
-                if self.request.configuring || self.rows.iter().any(|row| row.enabled) {
-                    canopa_ui::Action::Primary
-                } else {
-                    canopa_ui::Action::Normal
-                },
-                false,
-            )
-            .into(),
+            semantic(
+                Node::status(&scope).key("shortcuts-scope"),
+                dialog_ui::detail(scope.clone())
+                    .size(13)
+                    .width(Length::Fill),
+            ),
+            a11y::button(
+                "shortcuts-cancel",
+                fl!("portal-cancel"),
+                cancel.clone(),
+                dialog_ui::action(
+                    text(fl!("portal-cancel")),
+                    cancel,
+                    canopa_ui::Action::Normal,
+                    false,
+                ),
+            ),
+            semantic(
+                Node::button(&apply_label)
+                    .key("shortcuts-apply")
+                    .shortcut("Ctrl+Enter")
+                    .disabled(apply.is_none())
+                    .on_click(apply.clone()),
+                dialog_ui::action(
+                    text(apply_label.clone()),
+                    apply,
+                    if self.request.configuring || self.rows.iter().any(|row| row.enabled) {
+                        canopa_ui::Action::Primary
+                    } else {
+                        canopa_ui::Action::Normal
+                    },
+                    false,
+                ),
+            ),
         ])
         .align_y(iced::Center)
         .spacing(8);
-        dialog_ui::frame(
-            container(body)
-                .padding([20, 24])
-                .width(Length::Fill)
-                .height(Length::Fill),
-            actions,
+        a11y::dialog_window(
+            WINDOW_KEY,
+            window_title(),
+            Node::alert_dialog(question)
+                .key("shortcuts-dialog")
+                .description(requester),
+            dialog_ui::frame(
+                container(body)
+                    .padding([20, 24])
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                actions,
+            ),
         )
     }
 }
@@ -544,6 +652,10 @@ pub fn run(
                 });
             let mut dialog = Dialog::new(request.clone(), theme.clone());
             dialog.window = Some(id);
+            dialog.accessibility = Some(a11y::Accessibility::new(
+                "canopa-global-shortcuts",
+                WINDOW_KEY,
+            ));
             (
                 dialog,
                 Task::batch([
@@ -556,12 +668,7 @@ pub fn run(
         Dialog::update,
         Dialog::view,
     )
-    .title(|_: &Dialog, _| {
-        fl!(
-            "portal-window-title",
-            title = fl!("portal-shortcuts-window")
-        )
-    })
+    .title(|_: &Dialog, _| window_title())
     .theme(|dialog: &Dialog, _| dialog.theme.clone())
     .subscription(Dialog::subscription)
     .default_font(font)
@@ -704,5 +811,34 @@ mod tests {
         assert!(dialog.rows[0].enabled);
         assert!(!dialog.completed);
         assert!(dialog.error.is_none());
+    }
+
+    #[cfg(feature = "accessibility-testing")]
+    #[tokio::test]
+    async fn native_actions_are_named_and_apply_sends_the_input_message() {
+        if !canopa_ui::accessibility::testing::isolated(
+            "global_shortcuts_ui::tests::native_actions_are_named_and_apply_sends_the_input_message",
+        ) {
+            return;
+        }
+        use canopa_ui::accessibility::testing::atspi;
+        let theme = canopa_ui::theme(canopa_theme::Appearance::default());
+        let mut dialog = Dialog::new(request(false), theme);
+        let mut native =
+            a11y::native::Native::open(WINDOW_KEY, &window_title(), Size::new(680., 460.)).await;
+        native.publish(dialog.view(window::Id::unique())).await;
+        let message = native.click("Record", "check box").await;
+        assert!(matches!(message, Message::Enabled(0, true)));
+        let _ = dialog.update(message);
+        native.publish(dialog.view(window::Id::unique())).await;
+        native
+            .find("Record", "check box")
+            .await
+            .wait_for_state(atspi::STATE_CHECKED)
+            .await;
+        let allow = fl!("portal-shortcuts-allow-count", count = 1);
+        let message = native.click(&allow, "push button").await;
+        assert!(matches!(message, Message::Apply));
+        native.close().await;
     }
 }

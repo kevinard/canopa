@@ -1,5 +1,7 @@
 //! Serialized candidate preparation and installation for both reload entry points.
+use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use canopa_config::{Request, SourceInfo};
@@ -9,6 +11,7 @@ use super::messages::IpcResponder;
 use super::{App, Message};
 use crate::config::Config;
 use crate::config::notice::{ConfigNotice, Fallback};
+use crate::file_events::FileEvents;
 use crate::ipc::protocol::IpcResponse;
 use crate::notice::NoticeSlot;
 
@@ -54,9 +57,11 @@ impl ConfigurationRuntime {
     }
 }
 
-// Poll metadata, not source text. Resolving discovery every time also observes a
-// newly created common file, directory replacement, and symlink target changes.
-// Two equal observations debounce saves; all filesystem work stays off the UI.
+const SETTLE: Duration = Duration::from_millis(250);
+
+// Compare metadata, not source text. Resolving discovery every time also observes
+// a newly created common file, directory replacement, and symlink target changes.
+// All filesystem work stays off the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Observation {
     selected: Result<Request, canopa_config::Diagnostic>,
@@ -121,36 +126,78 @@ fn observe_after(request: &Request, previous: Option<&Observation>) -> Observati
     }
 }
 
+/// Every entry whose change can alter what `observe_after` reads.
+fn watched(request: &Request, observation: &Observation) -> BTreeSet<PathBuf> {
+    request
+        .candidates(canopa_config::Component::Shell)
+        .iter()
+        .chain(&observation.theme)
+        .flat_map(|path| canopa_file::watch::entries(path))
+        .collect()
+}
+
+/// The last reported observation, and the events that say when to look again.
+struct Watch {
+    request: Request,
+    files: FileEvents,
+    reported: Option<Observation>,
+}
+
+impl Watch {
+    /// Wait for a change that has settled. The first call returns once the
+    /// source is stable, which covers edits made since startup read it.
+    async fn changed(&mut self) {
+        loop {
+            if self.reported.is_some() {
+                self.files.changed().await;
+            }
+            let observation = self.settle().await;
+            if self.reported.as_ref() != Some(&observation) {
+                self.reported = Some(observation);
+                return;
+            }
+        }
+    }
+
+    /// Two equal observations debounce a save. Watches are installed between
+    /// them, so a change after the second one is always an event.
+    async fn settle(&mut self) -> Observation {
+        let mut previous = None;
+        loop {
+            let request = self.request.clone();
+            let prior = previous.clone().or_else(|| self.reported.clone());
+            let observed = tokio::task::spawn_blocking(move || {
+                let observation = observe_after(&request, prior.as_ref());
+                let entries = watched(&request, &observation);
+                (observation, entries)
+            })
+            .await;
+            if let Ok((observation, entries)) = observed {
+                if previous.as_ref() == Some(&observation) {
+                    return observation;
+                }
+                self.files.watch(entries);
+                previous = Some(observation);
+            }
+            tokio::time::sleep(SETTLE).await;
+        }
+    }
+}
+
 fn watch(request: Request) -> Subscription<Event> {
     // The serialized selection is stable subscription identity, including its format.
     Subscription::run_with(
         serde_json::to_string(&request).expect("configuration request"),
         |key| {
-            let request: Request = serde_json::from_str(key).expect("configuration request");
-            iced::futures::stream::unfold(
-                (request, None, None),
-                |(request, mut previous, mut emitted)| async move {
-                    loop {
-                        tokio::time::sleep(Duration::from_millis(250)).await;
-                        let selection = request.clone();
-                        let prior = previous.clone();
-                        let Ok(observation) = tokio::task::spawn_blocking(move || {
-                            observe_after(&selection, prior.as_ref())
-                        })
-                        .await
-                        else {
-                            continue;
-                        };
-                        if previous.as_ref() == Some(&observation)
-                            && emitted.as_ref() != Some(&observation)
-                        {
-                            emitted = Some(observation);
-                            return Some((Event::Changed, (request, previous, emitted)));
-                        }
-                        previous = Some(observation);
-                    }
-                },
-            )
+            let watch = Watch {
+                request: serde_json::from_str(key).expect("configuration request"),
+                files: FileEvents::new(None),
+                reported: None,
+            };
+            iced::futures::stream::unfold(watch, |mut watch| async move {
+                watch.changed().await;
+                Some((Event::Changed, watch))
+            })
         },
     )
 }

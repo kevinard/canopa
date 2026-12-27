@@ -94,6 +94,7 @@ pub(super) fn resolve(
                     stage: None,
                     relocation: None,
                     displaced: Some(Box::new(record.clone())),
+                    return_provable: false,
                 },
                 &prepared,
             )?;

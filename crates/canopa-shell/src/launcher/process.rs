@@ -213,7 +213,8 @@ fn decode(bytes: &[u8]) -> Result<Batch, String> {
             match &named.action {
                 Action::OpenUrl { url } if canopa_launcher::valid_url(url) => {}
                 Action::Copy { text } if text.len() <= 16 * 1024 => {}
-                Action::Open { path } if path.is_absolute() => {}
+                Action::Open { path, line, column }
+                    if path.is_absolute() && (line.is_some() || column.is_none()) => {}
                 Action::Launch { argv }
                     if !argv.is_empty()
                         && !argv[0].trim().is_empty()
@@ -316,6 +317,40 @@ mod tests {
             .unwrap()
             .push(good["results"][0].clone());
         assert!(decode(&encode(&bad)).is_err());
+    }
+
+    #[test]
+    fn open_actions_take_an_optional_one_based_position() {
+        let open = |position: &str| {
+            decode(
+                format!(
+                    r#"{{"protocol_version":1,"results":[{{"id":"a","label":"A","actions":[{{"label":"Open","action":{{"type":"open","path":"/a b:1"{position}}}}}]}}]}}
+"#
+                )
+                .as_bytes(),
+            )
+            .map(|batch| match batch.results[0].actions[0].action.clone() {
+                Action::Open { path, line, column } => {
+                    assert_eq!(path, std::path::Path::new("/a b:1"));
+                    (line.map(u32::from), column.map(u32::from))
+                }
+                action => panic!("{action:?}"),
+            })
+        };
+        assert_eq!(open("").unwrap(), (None, None));
+        assert_eq!(open(r#","line":12"#).unwrap(), (Some(12), None));
+        assert_eq!(
+            open(r#","line":12,"column":3"#).unwrap(),
+            (Some(12), Some(3))
+        );
+        for invalid in [
+            r#","column":3"#,
+            r#","line":0"#,
+            r#","line":1,"column":0"#,
+            r#","line":-1"#,
+        ] {
+            assert!(open(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[tokio::test]

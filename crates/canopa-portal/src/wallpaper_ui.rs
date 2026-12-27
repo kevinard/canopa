@@ -200,6 +200,9 @@ impl Dialog {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
                     return self.apply(Message::Cancel);
                 }
+                if dialog_ui::confirms(&key, modifiers) {
+                    return self.apply(Message::Apply);
+                }
                 if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
                     return if modifiers.shift() {
                         iced::widget::operation::focus_previous()
@@ -252,28 +255,27 @@ impl Dialog {
         ]
         .spacing(14)
         .width(Length::Fill);
-        let action = |key: &'static str, label: String, message: Message, style| {
-            a11y::button(
-                key,
-                label.clone(),
-                Some(message.clone()),
-                dialog_ui::action(text(label), Some(message), style, false),
-            )
-        };
-        let actions = dialog_ui::footer([
-            action(
-                "wallpaper-cancel",
-                fl!("portal-cancel"),
-                Message::Cancel,
-                canopa_ui::Action::Normal,
-            ),
-            action(
-                "wallpaper-apply",
-                fl!("portal-wallpaper-apply"),
-                Message::Apply,
-                canopa_ui::Action::Primary,
-            ),
-        ]);
+        let actions = dialog_ui::confirm_footer(
+            true,
+            [
+                a11y::button(
+                    "wallpaper-cancel",
+                    fl!("portal-cancel"),
+                    Some(Message::Cancel),
+                    dialog_ui::action(
+                        text(fl!("portal-cancel")),
+                        Some(Message::Cancel),
+                        canopa_ui::Action::Normal,
+                        false,
+                    ),
+                ),
+                dialog_ui::confirm(
+                    "wallpaper-apply",
+                    fl!("portal-wallpaper-apply"),
+                    Some(Message::Apply),
+                ),
+            ],
+        );
         a11y::dialog_window(
             WINDOW_KEY,
             window_title(),

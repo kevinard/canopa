@@ -17,6 +17,8 @@ pub enum Command {
     IpcCommand(String),
     OpenMenu(String),
     ToggleMenu(String),
+    /// `--toggle-provider NAME`: open a provider's panel, or close it if open.
+    ToggleProvider(String),
     /// `--toggle-bar`: switch bars between staying on screen and hiding.
     ToggleBar,
     /// `--open-template NAME`: open a configured workspace template.
@@ -124,7 +126,8 @@ Commands:
   --toggle-menu NAME           Open a named menu, or close it if open
   --open-menu NAME             Open a named menu
   --open-template NAME         Open a workspace template
-  --toggle-panel               Toggle the bar's panel
+  --toggle-panel               Toggle the bar's panel (Quick settings)
+  --toggle-provider NAME       Open a provider's panel, or close it if open
   --toggle-bar                 Switch bars between staying and hiding automatically
   volume|microphone|brightness|keyboard-backlight|media ACTION [STEP]
                                Device keys
@@ -189,7 +192,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
             "--help" | "-h" => help = true,
             arg if matches!(
                 arg.split('=').next(),
-                Some("--open-menu" | "--toggle-menu" | "--open-template")
+                Some("--open-menu" | "--toggle-menu" | "--toggle-provider" | "--open-template")
             ) =>
             {
                 if special_mode.is_some() {
@@ -198,10 +201,10 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                 let (flag, inline_name) = arg
                     .split_once('=')
                     .map_or((arg, None), |(flag, name)| (flag, Some(name)));
-                let what = if flag == "--open-template" {
-                    "template"
-                } else {
-                    "menu"
+                let what = match flag {
+                    "--open-template" => "template",
+                    "--toggle-provider" => "provider",
+                    _ => "menu",
                 };
                 let Some(name) = inline_name.map(str::to_owned).or_else(|| args.next()) else {
                     return Command::UsageError(format!("{flag} requires a {what} name"));
@@ -211,6 +214,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                 }
                 special_mode = Some(match flag {
                     "--toggle-menu" => Command::ToggleMenu(name),
+                    "--toggle-provider" => Command::ToggleProvider(name),
                     "--open-template" => Command::OpenTemplate(name),
                     _ => Command::OpenMenu(name),
                 });
@@ -347,6 +351,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
             command,
             Command::OpenMenu(_)
                 | Command::ToggleMenu(_)
+                | Command::ToggleProvider(_)
                 | Command::ToggleBar
                 | Command::OpenTemplate(_)
                 | Command::Reload
@@ -583,6 +588,24 @@ mod tests {
             parse_args(["--dmenu", "volume"].map(str::to_string)),
             Command::Dmenu(_)
         ));
+    }
+
+    #[test]
+    fn toggle_provider_takes_one_provider_name() {
+        for args in [
+            vec!["--toggle-provider", "notifications"],
+            vec!["--toggle-provider=notifications"],
+        ] {
+            assert!(matches!(
+                parse_args(args.into_iter().map(str::to_owned)),
+                Command::ToggleProvider(name) if name == "notifications"
+            ));
+        }
+        assert!(matches!(
+            parse_args(["--toggle-provider".to_string()]),
+            Command::UsageError(message) if message.contains("provider name")
+        ));
+        assert!(USAGE.contains("--toggle-provider"));
     }
 
     #[test]

@@ -146,6 +146,9 @@ screenshot-path "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
 binds {
     Mod+Return { spawn "xdg-terminal-exec"; }
     Mod+Space { spawn "canopa-shell" "--toggle-menu" "Applications"; }
+    // Quick settings and the Notification Center.
+    Mod+A { spawn "canopa-shell" "--toggle-panel"; }
+    Mod+N { spawn "canopa-shell" "--toggle-provider" "notifications"; }
     Mod+B { spawn "canopa-shell" "--toggle-bar"; }
     // Shows or hides the window bar when Settings sets it to show on demand.
     Mod+Shift+B { toggle-window-bar; }

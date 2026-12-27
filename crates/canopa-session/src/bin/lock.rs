@@ -58,7 +58,11 @@ fn main() {
     canopa_i18n::init();
     if let Err(error) = run() {
         eprintln!("canopa-lock: {error:#}");
-        std::process::exit(1);
+        std::process::exit(if error.is::<canopa_session::logind::Refused>() {
+            canopa_session::logind::REFUSED_EXIT
+        } else {
+            1
+        });
     }
 }
 fn run() -> Result<()> {
