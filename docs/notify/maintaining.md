@@ -68,8 +68,29 @@ python3 scripts/stress-configuration.py --test-binary /path/to/integration-HASH 
 ```
 
 Each run uses a private session bus and records its test log and Linux CPU, memory
-and I/O pressure. SIGTERM and Ctrl-C stop its own workers and keep partial results.
-Run it after other builds finish; a concurrent build is a separate stress scenario.
+and I/O pressure, and the free disk and temporary space. SIGTERM and Ctrl-C stop
+its own workers and keep partial results.
+
+`--suite legacy_import` selects another test module and can be repeated.
+`--load-command COMMAND` repeats a shell command during the runs, to test under a
+real build. Do not rebuild Notify itself there: the suite runs its executable.
+
+The script sets `CANOPA_NOTIFY_STARTUP_TRACE`, which makes debug builds of
+`canopa-notify` append each startup phase to `run-N.phases` as they reach it, so
+a process killed at a deadline still shows where it was. `results.json` lists the
+seconds every process took to reach each phase from the previous one, and the last
+phase it reached:
+
+| Phase | Reached when |
+| --- | --- |
+| `main` | The executable is loaded |
+| `socket-bound` | The control socket is bound, ownership is held |
+| `services-connected` | The bus name and, in service mode, the renderer are ready |
+| `legacy-history-checked` | A legacy history is imported or not needed |
+| `configuration-loaded` | The configuration is read and applied |
+| `history-opened` | The database is open and migrated |
+| `ready` | The daemon answers its control socket |
+| `control-finished` | A `ctl` command has its reply |
 
 ## Lint policy
 

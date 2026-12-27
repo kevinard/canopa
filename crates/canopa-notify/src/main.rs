@@ -2,7 +2,7 @@
 use anyhow::Context;
 #[cfg(all(feature = "gui", feature = "audio"))]
 use canopa_notify::RodioSoundPresenter;
-use canopa_notify::{BannerInteraction, Daemon, DaemonOptions, NotifyControl};
+use canopa_notify::{BannerInteraction, Daemon, DaemonOptions, NotifyControl, startup_trace};
 #[cfg(feature = "gui")]
 use canopa_notify::{IcedLayerShellBannerPresenter, WaylandActivationTokenProvider};
 use clap::{Parser, Subcommand};
@@ -247,6 +247,7 @@ fn check_config(args: CheckConfigArgs) -> anyhow::Result<()> {
 }
 
 fn main() {
+    startup_trace::process_started();
     canopa_i18n::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -266,7 +267,11 @@ async fn run() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::CheckConfig(args) => check_config(args),
         Command::Daemon(args) => run_daemon(args).await,
-        Command::Ctl(args) => run_ctl(args).await,
+        Command::Ctl(args) => {
+            let result = run_ctl(args).await;
+            startup_trace::phase("control-finished");
+            result
+        }
         Command::PanelProvider(args) => run_panel_provider(args),
     }
 }
@@ -285,6 +290,7 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
     };
 
     let ownership = startup::StartupOwnership::acquire(&paths)?;
+    startup_trace::phase("socket-bound");
     // Refuse another daemon's session before opening history, which performs restart
     // recovery. The name itself is requested once the interface can answer: D-Bus
     // holds a notification that activated Notify until then.
@@ -305,7 +311,9 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
             canopa_notify::PortalNotificationLinkOpener::connect_to_session().await,
         );
     }
+    startup_trace::phase("services-connected");
     paths.import_legacy_history().await?;
+    startup_trace::phase("legacy-history-checked");
     startup.options = startup
         .options
         .with_configuration_source(configuration_request(args.config, args.canopa_config));
@@ -346,6 +354,7 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
         }
     };
     tokio::pin!(shutdown);
+    startup_trace::phase("ready");
 
     loop {
         tokio::select! {
