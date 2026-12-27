@@ -2377,6 +2377,9 @@ mod tests {
 
     #[test]
     fn french_scope_keywords_work_beside_english_ones() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let mut config = Config {
             extensions: vec![launcher::Extension {
                 id: "custom:Projects".into(),
