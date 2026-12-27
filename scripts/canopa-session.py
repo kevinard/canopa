@@ -18,6 +18,30 @@ COMPOSITOR = Path("/usr/lib/canopa/niri")
 # Qt's xdgdesktopportal platform theme (ADR 0154). A theme the user already
 # chose (qt6ct, kvantum, …) is kept.
 QT_PLATFORM_THEME = "xdgdesktopportal"
+# Starts Notify for a notification sent before it is ready or while it restarts.
+NOTIFICATIONS = Path("/usr/share/canopa/dbus-1/services/org.freedesktop.Notifications.service")
+
+
+def activate_notifications(enabled):
+    """Offer NOTIFICATIONS to D-Bus for this session only.
+
+    The runtime directory is searched before the installed services, so Notify wins
+    over another notification daemon's activation file, and other desktops never see
+    it. The session works without it.
+    """
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime or not NOTIFICATIONS.is_file():
+        return
+    link = Path(runtime) / "dbus-1/services" / NOTIFICATIONS.name
+    try:
+        link.unlink(missing_ok=True)
+        if enabled:
+            link.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            link.symlink_to(NOTIFICATIONS)
+        subprocess.run(["busctl", "--user", "--quiet", "call", "org.freedesktop.DBus",
+                        "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReloadConfig"], check=False)
+    except OSError as error:
+        print(f"canopa-session: notification activation: {error}", file=sys.stderr)
 
 
 def main():
@@ -81,6 +105,7 @@ def main():
             subprocess.run(["systemctl", "--user", "reset-failed", *failed_units], check=True)
         if interrupted:
             return 128 + interrupted[0]
+        activate_notifications(True)
         started = True
         waiter = subprocess.Popen(command, env=env)
         def observe_exit():
@@ -103,6 +128,8 @@ def main():
             os.read(wake_read, 4096)
     finally:
         try:
+            # First, so that a notification sent while stopping cannot restart Notify.
+            activate_notifications(False)
             if started:
                 cleanup(["systemctl", "--user", "start", "--job-mode=replace-irreversibly", "canopa-shutdown.target"])
             if waiter is not None and waiter.poll() is None:

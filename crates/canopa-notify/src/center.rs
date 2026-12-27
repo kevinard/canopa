@@ -107,13 +107,13 @@ pub(crate) struct CenterProjection {
     category_permissions: HashMap<(String, String), AppPermissionControl>,
     instance: [u8; 16],
     icon_settings: BannerIconSettings,
-    replies: std::collections::HashSet<(crate::InternalNotificationId, i64)>,
+    replies: HashMap<(crate::InternalNotificationId, i64), String>,
 }
 
 impl CenterProjection {
     pub(crate) fn with_replies(
         mut self,
-        replies: std::collections::HashSet<(crate::InternalNotificationId, i64)>,
+        replies: HashMap<(crate::InternalNotificationId, i64), String>,
     ) -> Self {
         self.replies = replies;
         self
@@ -175,11 +175,13 @@ impl CenterProjection {
                     .or_default()
                     .insert(category.clone());
             }
+            // "Reply…" stands in for the reply action, which needs its text.
+            let reply = replies.get(&(thread.id, thread.revision));
             let actions = if thread.status == NotificationStatus::Active {
                 notification
                     .actions
                     .iter()
-                    .filter(|action| action.key != "default")
+                    .filter(|action| action.key != "default" && Some(&action.key) != reply)
                     .cloned()
                     .collect()
             } else {
@@ -205,8 +207,7 @@ impl CenterProjection {
                             .actions
                             .iter()
                             .any(|action| action.key == "default"),
-                    can_reply: thread.status == NotificationStatus::Active
-                        && replies.contains(&(thread.id, thread.revision)),
+                    can_reply: thread.status == NotificationStatus::Active && reply.is_some(),
                     summary: notification.summary,
                     body: notification.body,
                     body_content: notification.body_content,

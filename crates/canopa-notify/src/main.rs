@@ -291,10 +291,17 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
 
     let ownership = startup::StartupOwnership::acquire(&paths)?;
     startup_trace::phase("socket-bound");
-    // Establish ownership before opening history: opening performs restart recovery.
-    let bus_connection = if let Some(bus_name) = bus_name {
-        let builder = zbus::connection::Builder::session()?.name(bus_name)?;
-        Some(builder.build().await?)
+    // Refuse another daemon's session before opening history, which performs restart
+    // recovery. The name itself is requested once the interface can answer: D-Bus
+    // holds a notification that activated Notify until then.
+    let bus = if let Some(bus_name) = bus_name {
+        let connection = zbus::connection::Builder::session()?.build().await?;
+        let owned = zbus::fdo::DBusProxy::new(&connection)
+            .await?
+            .name_has_owner(bus_name.as_str().try_into()?)
+            .await?;
+        anyhow::ensure!(!owned, "another notification daemon owns {bus_name}");
+        Some((connection, bus_name))
     } else {
         None
     };
@@ -325,11 +332,10 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
         paths.socket.display()
     );
 
-    let notifications = if let Some(connection) = &bus_connection {
+    let notifications = if let Some((connection, bus_name)) = &bus {
         let notifications = attach_notification_server(connection.clone(), daemon.clone()).await?;
+        connection.request_name(bus_name.as_str()).await?;
         if args.service {
-            // Portal activation must see an installed interface/properties when
-            // this secondary service name appears, after history and UI startup.
             connection
                 .request_name(notification_server::PORTAL_BUS_NAME)
                 .await?;
@@ -379,7 +385,7 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
     })
     .await
     .map_err(|_| anyhow::anyhow!("notification daemon shutdown timed out"))??;
-    if let Some(connection) = bus_connection {
+    if let Some((connection, _)) = bus {
         tokio::time::timeout(std::time::Duration::from_secs(1), connection.close())
             .await
             .map_err(|_| anyhow::anyhow!("notification bus close timed out"))??;

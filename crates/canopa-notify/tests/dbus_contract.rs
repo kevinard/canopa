@@ -180,6 +180,8 @@ async fn introspection_matches_the_complete_notifications_1_3_wire_contract() {
             ("ActionInvoked", vec!["u", "s"]),
             ("ActivationToken", vec!["u", "s"]),
             ("NotificationClosed", vec!["u", "u"]),
+            // KDE's inline reply extension.
+            ("NotificationReplied", vec!["u", "s"]),
         ])
     );
     assert!(

@@ -598,15 +598,18 @@ impl NotificationRuntime {
             .cloned()
     }
 
-    pub(crate) fn reply_revisions(
+    /// The reply action of each revision that accepts replies.
+    pub(crate) fn reply_actions(
         &self,
-    ) -> std::collections::HashSet<(InternalNotificationId, i64)> {
+    ) -> std::collections::HashMap<(InternalNotificationId, i64), String> {
         self.thread_hints
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, hints)| hints.reply.is_some())
-            .map(|(id, hints)| (*id, hints.revision))
+            .filter_map(|(id, hints)| {
+                let reply = hints.reply.as_ref()?;
+                Some(((*id, hints.revision), reply.action_key.clone()))
+            })
             .collect()
     }
 
@@ -1689,6 +1692,10 @@ impl NotificationRuntime {
         self.activation_token_capable
     }
 
+    pub(crate) fn supports_replies(&self) -> bool {
+        !self.headless
+    }
+
     pub(crate) fn supports_sound(&self) -> bool {
         !self.headless && self.sound_presenter.supports_sound()
     }
@@ -1735,7 +1742,7 @@ impl NotificationRuntime {
             self.center_instance,
             self.presentation.icon_settings(),
         )
-        .with_replies(self.reply_revisions())
+        .with_replies(self.reply_actions())
         .project(threads))
     }
 
@@ -1770,7 +1777,7 @@ impl NotificationRuntime {
                 self.center_instance,
                 self.presentation.icon_settings(),
             )
-            .with_replies(self.reply_revisions()),
+            .with_replies(self.reply_actions()),
             *self.cleared_through.lock().unwrap(),
         ))
     }

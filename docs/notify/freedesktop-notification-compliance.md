@@ -25,7 +25,7 @@ service mode.
 | `GetServerInformation` | Implemented | `Canopa Notify`, `Canopa`, the package version and spec version `1.3`. |
 | `NotificationClosed` | Implemented | Reasons for expired, dismissed, sender-closed and undefined terminal states. A no-op or policy-dropped new request returns a nonzero ID and then emits reason `4`; a dropped replacement leaves the existing notification as it was. |
 | `ActionInvoked` | Implemented | Action keys are opaque and case-sensitive. |
-| `ActivationToken` | Implemented | Emitted before `ActionInvoked` when a user interaction obtains a Wayland activation token. |
+| `ActivationToken` | Implemented | Emitted before `ActionInvoked` or `NotificationReplied` when a user interaction obtains a Wayland activation token. |
 
 ## Requirements and implementation
 
@@ -83,7 +83,7 @@ This is the complete capability vocabulary of the 1.3 specification. Runtime
 | `image-path` | Implemented | Local static images are rendered when resolvable; files are recognized by content. |
 | `image_path` | Compatibility alias | Deprecated spelling is decoded. |
 | `resident` | Implemented | Invoking an action keeps a resident notification active. |
-| `sound-file`, `sound-name` | Implemented | Shown notifications play the file or themed sound; `sound-file` wins. Missing or undecodable sounds may use the default; a theme's disable marker and unsafe or exhausted lookups play nothing. |
+| `sound-file`, `sound-name` | Implemented | Shown notifications play the file or themed sound; `sound-file` wins. A replacement of a live notification plays a sound only when it carries one of these hints. Missing or undecodable sounds may use the default; a theme's disable marker and unsafe or exhausted lookups play nothing. |
 | `suppress-sound` | Implemented | Suppresses default, named and file sounds for the request. |
 | `transient` | Implemented | Presentation, actions, timeouts, sound and sender lifecycle without entering persisted history. Live transient items appear in the Center until they end or the daemon restarts. A thread's first request fixes its retention. |
 | `urgency` | Implemented | `0`, `1`, `2` map to low, normal and critical. Any D-Bus integer width is accepted (`notify-send -h int:urgency:2`); other values mean normal. |
@@ -100,7 +100,7 @@ These are widely implemented but not part of the 1.3 specification.
 | Extension | Kind | Status | Reason |
 | --- | --- | --- | --- |
 | `activation-token` | Capability | Advertised at runtime | Wayland clients probe this unnamespaced name. Advertised only while the daemon can request tokens. The standard `ActivationToken` signal works independently of it. |
-| `inline-reply` | Capability | Not advertised | Inline reply is offered through the Notification portal's `im.reply-with-text` button purpose, not through this interface. |
+| `inline-reply` | Capability, action key and signal | Advertised except in headless mode | KDE's extension. An action with the key `inline-reply` opens the same reply field as the portal's `im.reply-with-text`; an empty label becomes **Reply**. The text is sent once in `NotificationReplied(u id, s text)`, without `ActionInvoked`. The hint `x-kde-reply-placeholder-text` is shown in the empty field; the `x-kde-reply-submit-button-*` hints are ignored. |
 | `value` | Hint | Implemented | De-facto progress hint; any integer width is accepted and shown as Notification Progress. |
 
 ## Canopa extensions
@@ -117,8 +117,8 @@ the `x-canopa-` prefix.
   part of the specification.
 - Clients using `activation-token` or `value` must tolerate servers that omit or
   ignore them.
-- Inline reply is portal behaviour, not an `org.freedesktop.Notifications`
-  capability.
+- Clients should offer an `inline-reply` action only when the capability is
+  advertised.
 
 ## Rules for changes
 

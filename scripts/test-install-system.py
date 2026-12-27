@@ -102,6 +102,12 @@ class SystemInstallTests(unittest.TestCase):
         self.assertIn('Name=org.freedesktop.FileManager1\n', activation)
         self.assertIn('Exec=/usr/bin/canopa-files --daemon\n', activation)
         self.assertTrue((destination / 'usr/share/applications/org.canopa.Files.desktop').is_file())
+        service = session.NOTIFICATIONS.name
+        self.assertFalse((destination / 'usr/share/dbus-1/services' / service).exists())
+        activation = (destination / str(session.NOTIFICATIONS).lstrip('/')).read_text()
+        self.assertIn('Name=org.freedesktop.Notifications\n', activation)
+        self.assertIn('Exec=/usr/bin/canopa-notify daemon --service\n', activation)
+        self.assertIn('SystemdService=canopa-notify.service\n', activation)
         settings = (destination / 'usr/share/dbus-1/services/org.canopa.Settings.service').read_text()
         self.assertIn('Name=org.canopa.Settings\n', settings)
         self.assertIn('Exec=/usr/bin/canopa-settings\n', settings)
@@ -246,14 +252,16 @@ class SystemInstallTests(unittest.TestCase):
     def invoke_session(self, *, active=False, status=0, print_command=False, failed_unit=''):
         tools = self.root / 'tools'
         tools.mkdir()
-        for name in ('systemctl', 'dbus-update-activation-environment', 'canopa-settings'):
+        for name in ('systemctl', 'busctl', 'dbus-update-activation-environment', 'canopa-settings'):
             path = tools / name; path.write_text(STUB); path.chmod(0o755)
         calls = self.root / 'calls.jsonl'
-        environment = {'PATH': str(tools) + os.pathsep + os.environ['PATH'], 'XDG_CONFIG_HOME': str(self.root / 'config'),
+        # Never write into the runtime directory of the session running the tests.
+        environment = {'XDG_RUNTIME_DIR': str(self.root / 'runtime'), 'PATH': str(tools) + os.pathsep + os.environ['PATH'], 'XDG_CONFIG_HOME': str(self.root / 'config'),
                        'CANOPA_TEST_CALLS': str(calls), 'CANOPA_TEST_START_STATUS': str(status),
                        'CANOPA_TEST_FAILED_UNIT': failed_unit}
         if active: environment['CANOPA_TEST_ACTIVE'] = '1'
         with mock.patch.dict(os.environ, environment), mock.patch.object(session, 'COMPOSITOR', self.bin / 'canopa-shell'), \
+                mock.patch.object(session, 'NOTIFICATIONS', ROOT / 'packaging/notifications' / session.NOTIFICATIONS.name), \
                 mock.patch.object(sys, 'argv', ['canopa-session', *(['--print-command'] if print_command else [])]), contextlib.redirect_stdout(io.StringIO()) as output:
             try: result = session.main()
             except RuntimeError as error: result = str(error)
@@ -346,15 +354,18 @@ class SystemInstallTests(unittest.TestCase):
     def test_terminated_session_launcher_stops_its_session_and_clears_environment(self):
         tools = self.root / 'tools'
         tools.mkdir()
-        for name in ('systemctl', 'dbus-update-activation-environment', 'canopa-settings'):
+        for name in ('systemctl', 'busctl', 'dbus-update-activation-environment', 'canopa-settings'):
             path = tools / name; path.write_text(STUB); path.chmod(0o755)
         calls = self.root / 'calls.jsonl'
         env = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH'],
                'XDG_CONFIG_HOME': str(self.root / 'config'), 'CANOPA_TEST_CALLS': str(calls),
-               'CANOPA_TEST_WAIT': '1'}
+               'CANOPA_TEST_WAIT': '1', 'XDG_RUNTIME_DIR': str(self.root / 'runtime')}
+        link = self.root / 'runtime/dbus-1/services' / session.NOTIFICATIONS.name
+        activation = ROOT / 'packaging/notifications' / link.name
         wrapper = (f"import importlib.util,sys;spec=importlib.util.spec_from_file_location('session', {str(ROOT / 'scripts/canopa-session.py')!r});"
                    f"module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);"
-                   f"module.COMPOSITOR=__import__('pathlib').Path({str(self.bin / 'canopa-shell')!r});sys.argv=['canopa-session'];sys.exit(module.main())")
+                   f"module.COMPOSITOR=__import__('pathlib').Path({str(self.bin / 'canopa-shell')!r});"
+                   f"module.NOTIFICATIONS=__import__('pathlib').Path({str(activation)!r});sys.argv=['canopa-session'];sys.exit(module.main())")
         for interruption in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             with self.subTest(signal=interruption):
                 calls.unlink(missing_ok=True)
@@ -367,10 +378,14 @@ class SystemInstallTests(unittest.TestCase):
                             break
                         time.sleep(.02)
                     else: self.fail('private session did not reach its compositor wait')
+                    self.assertEqual(link.resolve(), activation)
                     process.send_signal(interruption)
                     self.assertEqual(process.wait(timeout=5), 128 + interruption)
                     events = [json.loads(line) for line in calls.read_text().splitlines()]
-                    self.assertTrue(any('canopa-shutdown.target' in event['args'] for event in events))
+                    self.assertFalse(link.is_symlink())
+                    self.assertEqual([event['program'] for event in events
+                                      if event['program'] == 'busctl' or 'canopa-shutdown.target' in event['args']],
+                                     ['busctl', 'busctl', 'systemctl'])
                     self.assertIn('unset-environment', events[-2]['args'])
                     self.assertEqual(events[-1]['program'], 'dbus-update-activation-environment')
                 finally:
