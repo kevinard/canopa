@@ -228,23 +228,34 @@ pub fn spawn_command_with_timeout_fire_and_forget(
     let mut child = std_command(spec).process_group(0).spawn()?;
     let group = ProcessGroup::new(Some(child.id()));
     std::thread::spawn(move || {
-        let _group = group;
-        let deadline = std::time::Instant::now() + timeout;
-        loop {
-            match child.try_wait() {
-                Ok(Some(_)) => return,
-                Ok(None) if std::time::Instant::now() >= deadline => {
-                    _group.terminate();
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return;
-                }
-                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
-                Err(_) => return,
-            }
+        // Dropping the group on any return also ends what the command left behind.
+        let group = group;
+        wait_for_exit(&child, timeout);
+        if let Ok(None) = child.try_wait() {
+            group.terminate();
+            let _ = child.kill();
+            let _ = child.wait();
         }
     });
     Ok(SpawnResult::Spawned)
+}
+
+/// Sleep until `child` exits or `timeout` passes, whichever comes first. Without
+/// a pidfd (no free descriptor) this sleeps for the whole timeout.
+fn wait_for_exit(child: &std::process::Child, timeout: std::time::Duration) {
+    use rustix::{
+        event::{PollFd, PollFlags, poll},
+        process::{Pid, PidfdFlags, pidfd_open},
+    };
+    let deadline = std::time::Instant::now() + timeout;
+    let remaining = || deadline.saturating_duration_since(std::time::Instant::now());
+    let Ok(exit) = pidfd_open(Pid::from_child(child), PidfdFlags::empty()) else {
+        return std::thread::sleep(remaining());
+    };
+    let mut exit = [PollFd::new(&exit, PollFlags::IN)];
+    while let Ok(timeout) = remaining().try_into()
+        && poll(&mut exit, Some(&timeout)) == Err(rustix::io::Errno::INTR)
+    {}
 }
 
 pub(crate) mod app_scope;

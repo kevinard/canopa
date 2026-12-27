@@ -85,6 +85,10 @@ impl App {
                     .completed(window, requested, available);
                 Task::none()
             }
+            ModuleRuntimeEvent::IdleSessionHold(hold) => {
+                self.data_sources.idle_inhibitor.session_answered(hold);
+                Task::none()
+            }
             ModuleRuntimeEvent::Module(id, event) => self.handle_module_event(id, event),
             ModuleRuntimeEvent::Detail { target, message } => {
                 self.handle_module_detail_message(target, message)

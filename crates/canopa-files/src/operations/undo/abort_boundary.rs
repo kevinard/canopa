@@ -6,6 +6,7 @@ pub(in crate::operations) mod copy_boundary;
 pub(in crate::operations) mod direct_displacement_boundary;
 pub(in crate::operations) mod displaced_boundary;
 pub(in crate::operations) mod disposal_boundary;
+pub(in crate::operations) mod incoming_return_boundary;
 pub(in crate::operations) mod move_return_boundary;
 pub(in crate::operations) mod saved_copy_boundary;
 use crate::{

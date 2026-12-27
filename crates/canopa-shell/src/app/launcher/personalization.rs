@@ -17,7 +17,7 @@ pub(super) fn saved_target(action: &Action) -> Option<SavedTarget> {
             application: Some(id),
             ..
         } => Some(SavedTarget::Application { id: id.clone() }),
-        Action::Open { path } => Some(SavedTarget::file(path)),
+        Action::Open { path, .. } => Some(SavedTarget::file(path)),
         Action::OpenUrl { url } => Some(SavedTarget::Url { url: url.clone() }),
         Action::Provider { name } => Some(SavedTarget::Control { name: name.clone() }),
         Action::Launch { argv } => Some(SavedTarget::Command { argv: argv.clone() }),
@@ -29,6 +29,8 @@ fn action(target: &SavedTarget) -> Action {
         SavedTarget::Application { id } => Action::Application { id: id.clone() },
         SavedTarget::File { .. } => Action::Open {
             path: target.path().unwrap(),
+            line: None,
+            column: None,
         },
         SavedTarget::Url { url } => Action::OpenUrl { url: url.clone() },
         SavedTarget::Control { name } => Action::Provider { name: name.clone() },
@@ -473,7 +475,7 @@ mod tests {
         let row = first(&session);
         assert_eq!(row.result.label, "work");
         assert!(
-            matches!(&row.result.actions[0].action,Action::Open{path} if SavedTarget::file(path)==target)
+            matches!(&row.result.actions[0].action,Action::Open{path,..} if SavedTarget::file(path)==target)
         );
         assert!(
             row.result

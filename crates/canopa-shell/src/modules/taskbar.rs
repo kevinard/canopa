@@ -28,8 +28,8 @@ pub(crate) struct TaskbarEntry {
     pub layout_order: Vec<u64>,
     pub focused: bool,
     pub urgent: bool,
-    /// The first running application after the pinned ones: a short divider
-    /// sets the two groups apart.
+    /// The first running application after the pinned ones: the bar draws a
+    /// short divider before it to set the two groups apart.
     pub after_pinned: bool,
 }
 
@@ -288,9 +288,10 @@ fn layout_key<'a>(
 
 /// Groups `windows` by application. Pinned applications keep their configured
 /// order; others follow in screen order of their leftmost window, so the
-/// taskbar reads like the strip.
+/// taskbar reads like the strip. `divider` marks where that second group starts.
 pub(crate) fn entries(
     pinned: &[String],
+    divider: bool,
     windows: &[&niri_ipc::Window],
     workspaces: &[niri_ipc::Workspace],
     focused_window: Option<u64>,
@@ -364,7 +365,8 @@ pub(crate) fn entries(
             (std::cmp::Reverse(stamp), *id)
         });
     }
-    if let Some(first) = entries.iter().position(|entry| !entry.pinned)
+    if divider
+        && let Some(first) = entries.iter().position(|entry| !entry.pinned)
         && first > 0
     {
         entries[first].after_pinned = true;
@@ -568,33 +570,7 @@ impl TaskbarItemModule {
             .align_x(align_x)
             .align_y(align_y);
         let key = self.entry.key.clone();
-        let mut cell = iced::widget::stack![icon, indicator];
-        // Running applications start after a short divider below the pinned ones.
-        if self.entry.after_pinned {
-            let rule = iced::widget::container(iced::widget::Space::new())
-                .width(if horizontal { 1.5 } else { 22.0 })
-                .height(if horizontal { 22.0 } else { 1.5 })
-                .style(|_| {
-                    iced::widget::container::Style::default()
-                        .background(crate::theme::palette().text.scale_alpha(0.32))
-                        .border(iced::Border::default().rounded(1))
-                });
-            cell = cell.push(
-                iced::widget::container(rule)
-                    .width(iced::Length::Fill)
-                    .height(CELL)
-                    .align_x(if horizontal {
-                        Alignment::Start
-                    } else {
-                        Alignment::Center
-                    })
-                    .align_y(if horizontal {
-                        Alignment::Center
-                    } else {
-                        Alignment::Start
-                    }),
-            );
-        }
+        let cell = iced::widget::stack![icon, indicator];
         let cell: iced::Element<'static, crate::app::Message> = if horizontal {
             iced::widget::container(cell).width(CELL).into()
         } else {
@@ -603,6 +579,26 @@ impl TaskbarItemModule {
         iced::widget::mouse_area(cell)
             .on_middle_press(crate::app::Message::Taskbar(TaskbarEvent::Launch { key }))
             .into()
+    }
+}
+
+/// The rule between pinned and other running applications, a bar item of its
+/// own: the bar's gap keeps it equally far from the icons on both sides, and it
+/// takes no hover, click or accessible node.
+pub(crate) fn divider(horizontal: bool) -> iced::Element<'static, crate::app::Message> {
+    let rule = iced::widget::container(iced::widget::Space::new())
+        .width(if horizontal { 1.5 } else { 22.0 })
+        .height(if horizontal { 22.0 } else { 1.5 })
+        .style(|_| {
+            iced::widget::container::Style::default()
+                .background(crate::theme::palette().text.scale_alpha(0.32))
+                .border(iced::Border::default().rounded(1))
+        });
+    let rule = iced::widget::container(rule);
+    if horizontal {
+        rule.center_y(iced::Length::Fill).into()
+    } else {
+        rule.center_x(iced::Length::Fill).into()
     }
 }
 
@@ -859,16 +855,13 @@ mod tests {
             window(9, "foot", 5),
         ];
         let refs: Vec<_> = windows.iter().collect();
-        let entries = entries(
-            &[
-                "org.gnome.Nautilus.desktop".into(),
-                "missing.desktop".into(),
-            ],
-            &refs,
-            &[],
-            Some(9),
-            &apps,
-        );
+        let pinned = [
+            "org.gnome.Nautilus.desktop".into(),
+            "missing.desktop".into(),
+        ];
+        let without_divider = entries(&pinned, false, &refs, &[], Some(9), &apps);
+        assert!(without_divider.iter().all(|entry| !entry.after_pinned));
+        let entries = entries(&pinned, true, &refs, &[], Some(9), &apps);
         let keys: Vec<_> = entries.iter().map(|entry| entry.key.as_str()).collect();
         assert_eq!(
             keys,
@@ -893,7 +886,7 @@ mod tests {
     fn unknown_app_ids_still_get_an_entry_without_a_launcher() {
         let windows = [window(1, "org.example.Unknown", 0)];
         let refs: Vec<_> = windows.iter().collect();
-        let entries = entries(&[], &refs, &[], None, &[]);
+        let entries = entries(&[], true, &refs, &[], None, &[]);
         assert_eq!(entries[0].key, "org.example.Unknown");
         assert_eq!(entries[0].desktop_id, None);
     }
@@ -965,7 +958,7 @@ mod tests {
         ];
         let refs: Vec<_> = windows.iter().collect();
 
-        let entries = entries(&[], &refs, &workspaces, Some(5), &apps);
+        let entries = entries(&[], true, &refs, &workspaces, Some(5), &apps);
 
         let keys: Vec<_> = entries.iter().map(|entry| entry.key.as_str()).collect();
         assert_eq!(
@@ -1092,7 +1085,14 @@ mod tests {
         ];
         let refs: Vec<_> = windows.iter().collect();
 
-        let entries = entries(&[], &refs, &[workspace(11, "eDP-1", 1)], Some(3), &apps);
+        let entries = entries(
+            &[],
+            true,
+            &refs,
+            &[workspace(11, "eDP-1", 1)],
+            Some(3),
+            &apps,
+        );
 
         let files = &entries[0];
         assert_eq!(files.layout_order, [1, 2]);

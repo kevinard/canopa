@@ -104,6 +104,21 @@ impl Request {
             Self::Defaults => Ok(Self::Defaults),
         }
     }
+
+    /// Every path `resolve` consults, present or not. Watching these observes
+    /// each change of the selection, including a shared file created later.
+    pub fn candidates(&self, component: Component) -> Vec<PathBuf> {
+        match self {
+            Self::Discover => config_home()
+                .map(|base| candidates_in(&base, component))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(path, _)| path)
+                .collect(),
+            Self::File { path, .. } => std::path::absolute(path).into_iter().collect(),
+            Self::Defaults => Vec::new(),
+        }
+    }
 }
 
 /// Empty or relative XDG_CONFIG_HOME is ignored. HOME must also be absolute.
@@ -129,19 +144,25 @@ pub fn config_home_from(
 }
 
 pub fn discover_in(base: &Path, component: Component) -> Result<Request, Diagnostic> {
-    let common = discover_common_in(base)?;
-    if common != Request::Defaults {
-        return Ok(common);
-    }
-    let Some(directory) = component.legacy_directory() else {
-        return Ok(Request::Defaults);
-    };
-    discover_candidates([(base.join(directory).join("config.kdl"), Format::Legacy)])
+    discover_candidates(candidates_in(base, component))
 }
 
 /// Shared-only consumers have no application legacy source to consult.
 pub fn discover_common_in(base: &Path) -> Result<Request, Diagnostic> {
-    discover_candidates([(base.join("canopa/config.kdl"), Format::CanopaV1)])
+    discover_candidates([common_candidate(base)])
+}
+
+fn common_candidate(base: &Path) -> (PathBuf, Format) {
+    (base.join("canopa/config.kdl"), Format::CanopaV1)
+}
+
+fn candidates_in(base: &Path, component: Component) -> Vec<(PathBuf, Format)> {
+    let legacy = component
+        .legacy_directory()
+        .map(|directory| (base.join(directory).join("config.kdl"), Format::Legacy));
+    std::iter::once(common_candidate(base))
+        .chain(legacy)
+        .collect()
 }
 
 fn discover_candidates(

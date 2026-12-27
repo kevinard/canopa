@@ -199,12 +199,14 @@ impl App {
 
     /// Rebuild taskbar children when the applications or their state changed.
     pub(super) fn refresh_taskbar(&mut self) {
-        let parents: Vec<(String, Vec<String>)> = self
+        let parents: Vec<(String, (Vec<String>, bool))> = self
             .config
             .modules
             .iter()
             .filter_map(|module| match &module.params {
-                ModuleParams::Taskbar(config) => Some((module.name.clone(), config.pinned.clone())),
+                ModuleParams::Taskbar(config) => {
+                    Some((module.name.clone(), (config.pinned.clone(), config.divider)))
+                }
                 _ => None,
             })
             .collect();
@@ -220,12 +222,13 @@ impl App {
         let windows: Vec<_> = state.windows.values().collect();
         let desired: HashMap<_, _> = parents
             .into_iter()
-            .map(|(name, configured)| {
+            .map(|(name, (configured, divider))| {
                 let pinned = pins
                     .edits(&name)
                     .map_or(configured.clone(), |edits| edits.apply(&configured));
                 let entries = taskbar::entries(
                     &pinned,
+                    divider,
                     &windows,
                     &state.workspaces,
                     focused,
@@ -532,6 +535,53 @@ mod tests {
             Some(4),
             "the request expired"
         );
+    }
+
+    #[test]
+    fn the_bar_draws_the_divider_before_the_first_running_application() {
+        use crate::config::{Config, ModuleConfig, TaskbarConfig};
+        let mut config = Config {
+            modules: vec![ModuleConfig {
+                name: "taskbar".into(),
+                module_type: "taskbar".into(),
+                params: ModuleParams::Taskbar(TaskbarConfig::default()),
+                actions: Default::default(),
+            }],
+            ..Config::default()
+        };
+        config.bars[0].modules.start = vec!["taskbar".into()];
+        let (mut app, _) = App::boot(config, vec!["DP-1".into()]);
+        let window = *app.surfaces.keys().next().unwrap();
+        let entry = |key: &str, after_pinned| TaskbarEntry {
+            key: key.into(),
+            name: key.into(),
+            icon: None,
+            desktop_id: None,
+            pinned: false,
+            windows: vec![1],
+            layout_order: vec![1],
+            focused: false,
+            urgent: false,
+            after_pinned,
+        };
+        let entries = HashMap::from([(
+            "taskbar".to_owned(),
+            vec![
+                entry("pinned", false),
+                entry("first", true),
+                entry("second", false),
+            ],
+        )]);
+        app.reconcile_taskbar_dynamic_modules(&entries);
+        app.taskbar.entries = entries;
+        let model = app.bar_render_model(window);
+        let dividers: Vec<_> = model
+            .start
+            .iter()
+            .filter(|entry| entry.kind == crate::modules::ModuleKind::TaskbarItem)
+            .map(|entry| entry.divider_before)
+            .collect();
+        assert_eq!(dividers, [false, true, false]);
     }
 
     #[test]

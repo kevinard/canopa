@@ -106,6 +106,11 @@ lockscreen {{
     def retry(expect='Password:'):
         before=mark();key('Return');wait_event(expect,before);return before
     def unlocked():session.wait_for(lambda:not state()['locked'],'authenticated LockedHint clear')
+    def finished(process):
+        # Waits report any tracked process that ended, so a locker that is meant
+        # to exit leaves the list first.
+        session.processes.remove(process)
+        assert process.wait(timeout=10)==0
     def alive(pid):
         try:return Path(f'/proc/{pid}/stat').read_text().split(') ',1)[1][0]!='Z'
         except FileNotFoundError:return False
@@ -219,13 +224,14 @@ lockscreen {{
     worker_pid=int(next(line.split()[0] for line in events()[before:] if line.endswith('started')))
     session.wait_for(lambda:(root/'slow-pid').exists(),'slow command start')
     command_pid=int((root/'slow-pid').read_text())
-    os.kill(pid,signal.SIGKILL);time.sleep(.7)
-    assert state()['locked'] and not alive(worker_pid) and not alive(command_pid)
+    # A direct locker takes the session over before the listener's own recovery.
     policy('password');before=mark()
+    os.kill(pid,signal.SIGKILL)
     recovery=session.start([*prefix,str(locker),'--session','canopa-fixture','--canopa-config',str(config)],'direct-recovery.log')
+    time.sleep(.7)
+    assert state()['locked'] and not alive(worker_pid) and not alive(command_pid)
     wait_event('Password:',before);time.sleep(1.5)
-    answer('canopa-fixture-password');unlocked();assert recovery.wait(timeout=10)==0
-    session.processes.remove(recovery)
+    answer('canopa-fixture-password');finished(recovery);unlocked()
     session.retire(logind);(root/'logind-ready').unlink()
     logind=session.start(['/usr/bin/python3',str(ROOT/'scripts/desktop-fixture/lock-logind.py'),str(root)],'logind-after-recovery.log')
     session.wait_for(lambda:(root/'logind-ready').exists(),'logind after direct crash recovery')
@@ -241,8 +247,7 @@ lockscreen {{
     policy('password');before=mark()
     direct=session.start([*prefix,str(locker),'--session','canopa-fixture','--canopa-config',str(config)],'direct.log')
     session.wait_for(lambda:state()['locked'],'direct invocation hint');wait_event('Password:',before)
-    answer('canopa-fixture-password');unlocked();assert direct.wait(timeout=10)==0
-    session.processes.remove(direct)
+    answer('canopa-fixture-password');finished(direct);unlocked()
 
     result={'status':'passed','checks':['actual loginctl lock-session and lock-sessions transport',
         'session ownership and ambiguous-session refusal','listener exclusion','foreign signal isolation','duplicate Lock coalesced',

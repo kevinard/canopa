@@ -1137,6 +1137,12 @@ fn label(node: &KdlNode) -> Result<String> {
     let label = match node.name().value() {
         "Mod+Return" => fl!("settings-shortcut-open-terminal"),
         "Mod+Space" => fl!("settings-shortcut-open-applications"),
+        "Mod+A" if plain(action).contains("--toggle-panel") => {
+            fl!("settings-shortcut-quick-settings")
+        }
+        "Mod+N" if plain(action).contains("notifications") => {
+            fl!("settings-shortcut-notification-center")
+        }
         "Mod+B" if plain(action).contains("--toggle-bar") => {
             fl!("settings-shortcut-toggle-bar")
         }

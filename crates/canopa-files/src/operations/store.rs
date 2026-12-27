@@ -379,6 +379,7 @@ impl Store {
                         stage: None,
                         relocation: None,
                         displaced: None,
+                        return_provable: false,
                     })
                 }
                 None => None,

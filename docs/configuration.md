@@ -389,7 +389,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
 | `notifications` | | `{value}` (count, or `?`), `{state}`, `{label}` | `available`, `dnd`, `unavailable` |
 | `script` | `command`; `interval` seconds, at least 1 | `{output}` | |
-| `taskbar` | `pinned "app.desktop"…` | | |
+| `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |
 | `volume` | `step` 1–100 (5); `states`; `icons` | `{percent}`, `{state}` | `muted`, `unmuted` |
 | `workspaces` | `workspace N { label "…"; icon "…"; }` | `{index}`, `{name}`, `{label}`, `{state}` | `focused`, `active`, `inactive` |

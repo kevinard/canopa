@@ -159,6 +159,7 @@ portal-screenshot-pixel = { $color }  ·  { $x }, { $y }  ·  { $display }
 portal-screenshot-next-display = Next display
 portal-screenshot-too-large = Choose a smaller area; this image exceeds the size limit.
 portal-screenshot-select-area = Select an area to share.
+portal-screenshot-preview = Preview of the capture
 portal-screenshot-use-color = Use color
 
 # Name of a display that has none; $number counts displays from 1.
@@ -657,6 +658,7 @@ portal-shortcuts-window = Global shortcuts
 portal-shortcuts-configure = Configure global shortcuts
 portal-shortcuts-question = Allow global shortcuts?
 portal-shortcuts-explanation = Choose which shortcuts this app can use while other windows are focused.
+portal-shortcuts-keys = Shortcut keys
 portal-shortcuts-none-chosen = No shortcut chosen
 # Placeholder of a shortcut field. Modifier names stay in capitals as typed.
 portal-shortcuts-cancel-recording = Cancel recording

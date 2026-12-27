@@ -182,6 +182,9 @@ impl Dialog {
                 if key == keyboard::Key::Named(keyboard::key::Named::Escape) {
                     return self.apply(Message::Cancel);
                 }
+                if dialog_ui::confirms(&key, modifiers) {
+                    return self.apply(Message::Install);
+                }
                 if key == keyboard::Key::Named(keyboard::key::Named::Tab) {
                     return if modifiers.shift() {
                         iced::widget::operation::focus_previous()
@@ -267,30 +270,27 @@ impl Dialog {
             );
         }
         let install = self.can_install().then_some(Message::Install);
-        let actions = dialog_ui::footer([
-            a11y::button(
-                "dynamic-launcher-cancel",
-                fl!("portal-cancel"),
-                Some(Message::Cancel),
-                dialog_ui::action(
-                    text(fl!("portal-cancel")),
+        let actions = dialog_ui::confirm_footer(
+            install.is_some(),
+            [
+                a11y::button(
+                    "dynamic-launcher-cancel",
+                    fl!("portal-cancel"),
                     Some(Message::Cancel),
-                    canopa_ui::Action::Normal,
-                    false,
+                    dialog_ui::action(
+                        text(fl!("portal-cancel")),
+                        Some(Message::Cancel),
+                        canopa_ui::Action::Normal,
+                        false,
+                    ),
                 ),
-            ),
-            a11y::button(
-                "dynamic-launcher-install",
-                fl!("portal-launcher-install"),
-                install.clone(),
-                dialog_ui::action(
-                    text(fl!("portal-launcher-install")),
+                dialog_ui::confirm(
+                    "dynamic-launcher-install",
+                    fl!("portal-launcher-install"),
                     install,
-                    canopa_ui::Action::Primary,
-                    false,
                 ),
-            ),
-        ]);
+            ],
+        );
         let description = if self.draft.launcher_type == LauncherType::Webapp {
             fl!(
                 "portal-launcher-description-webapp",

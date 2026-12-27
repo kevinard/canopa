@@ -351,16 +351,16 @@ application and sets defaults; the dialog does neither.
 
 The request shows the requesting app, the question and any options next to
 the decision. An app may provide an icon, checkboxes or drop-downs. Options
-stay together above the actions. Only an explicit Allow grants. Deny, Escape, closing the window
-and the requesting app quitting all deny. Opening the dialog or pressing Enter
-does not grant. The frontend stores the decision.
+stay together above the actions. Only an explicit Allow (or Ctrl+Enter) grants.
+Deny, Escape, closing the window and the requesting app quitting all deny.
+Opening the dialog or pressing Enter does not grant. The frontend stores the decision.
 
 ### Account
 
 Shows your username, name and profile picture from AccountsService (with an NSS
 fallback for missing fields and `~/.face` or `~/.face.icon` when AccountsService
 is unavailable). You can edit or exclude each field and choose or clear the
-picture before pressing Share. The footer lists the fields that will be shared.
+picture before pressing Share (Ctrl+Enter). Escape or Cancel shares nothing. The footer lists the fields that will be shared.
 If you exclude them all, choose Continue without sharing. Excluded fields are
 sent as empty strings.
 Choose image opens the file chooser inside the same window. Clearing the picture
@@ -401,7 +401,7 @@ files.
 
 Before an application or web app installs a launcher, Canopa shows the requesting
 app, the icon, the name (editable when the app allows it) and, for a web app, its
-address. Only Install approves. The icon is shown as sent and cannot be edited.
+address. Only Install (Ctrl+Enter) approves; Cancel or Escape declines. The icon is shown as sent and cannot be edited.
 The frontend writes and removes the desktop entry.
 
 - Icons: PNG or JPEG up to 512×512, SVG up to 4096×4096, at most 1 MiB.
@@ -462,7 +462,8 @@ first change; without it every switch is `false`.
 
 Canopa shows the requesting app, the picture, its size and where it will be
 set: desktop background, lock screen or both. A preview always appears, even if
-the app asks for none. Only Apply changes anything. When the app does not say
+the app asks for none. Only Apply (Ctrl+Enter) changes anything; Cancel or
+Escape keeps the current wallpaper. When the app does not say
 where, Canopa sets the desktop background and leaves the lock image alone.
 
 The backend copies the picture before showing it, so changing or deleting the
@@ -488,7 +489,10 @@ pixels are frozen before the review opens, so later changes on screen do not
 change the result.
 
 - **Review.** Share publishes the image; Use color returns the selected pixel's
-  color. Cancel, Escape or closing the window publish nothing.
+  color. Ctrl+Enter does either; a plain Enter does nothing. Cancel, Escape or
+  closing the window publish nothing.
+- **Keys.** Alt+S reviews the entire screen, Alt+A an area. Alt+N moves the
+  color picker to the next display.
 - **Area.** Drag in the preview, or move with the arrow keys and press Space to
   start and finish (Shift moves ten pixels).
 - **Color.** Click a pixel or move with the arrow keys. The magnified grid
@@ -603,8 +607,8 @@ After changing routing, restart the frontend with
 - Print is opt-in: start the backend with `--experimental-print`; Print otherwise goes to GTK.
 - Parent windows are supported only for Wayland (`wayland:` handles); X11 parents open an independent dialog.
 - Niri has no `xdg-dialog-v1`, so the modal hint has no effect.
-- The Screenshot review cannot be confirmed from the keyboard.
-- The Account and Screenshot dialogs publish no AT-SPI accessibility tree.
+- The print dialogs publish no AT-SPI accessibility tree.
+- Choosing a picture inside the Account dialog is not exposed to assistive technologies.
 - The file chooser has no previews, remote locations or content-based type detection.
 - Dynamic launcher icons cannot be edited, and Canopa has no trusted-installer policy.
 - Background observation relies on numeric process IDs reported by Niri.
