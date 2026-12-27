@@ -2,7 +2,7 @@
 use super::{
     file_operations::Event,
     question_dialog::{
-        Dialog, control, decision_actions, display_location, entry_metadata, scroll,
+        Dialog, control, decision_actions, display_location, entry_metadata, explain, scroll,
     },
     *,
 };
@@ -189,6 +189,49 @@ pub(super) fn view<'a>(desktop: &'a Desktop, dialog: &'a Dialog) -> Element<'a, 
                 Action::Primary,
                 false,
             ));
+        }
+        TransferQuestion::Shortage {
+            destination,
+            shortage,
+        } => {
+            facts = facts
+                .push(chrome::dialog_heading(
+                    desktop,
+                    chrome::Icon::Drive,
+                    dialog.title(),
+                    fl!("files-transfer-not-started"),
+                ))
+                .push(
+                    text(explain(shortage))
+                        .font(font)
+                        .size(appearance.typography().body_size.px())
+                        .wrapping(text::Wrapping::WordOrGlyph),
+                )
+                .push(chrome::card(
+                    appearance,
+                    column![
+                        chrome::section_title(appearance, fl!("files-destination")),
+                        text(display_location(&desktop.home, destination))
+                            .font(font)
+                            .size(small)
+                            .wrapping(text::Wrapping::WordOrGlyph),
+                    ]
+                    .spacing(6),
+                ));
+            choices.extend([
+                (
+                    fl!("files-transfer-start-anyway"),
+                    TransferReply::Continue,
+                    Action::Quiet,
+                    false,
+                ),
+                (
+                    fl!("files-retry"),
+                    TransferReply::Retry,
+                    Action::Primary,
+                    false,
+                ),
+            ]);
         }
     }
     if let Some(error) = desktop

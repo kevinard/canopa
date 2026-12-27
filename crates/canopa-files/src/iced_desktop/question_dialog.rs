@@ -2,7 +2,7 @@
 use super::file_operations::Event;
 use super::*;
 use crate::{
-    operation_jobs::Question,
+    operation_jobs::{Question, Shortage, TransferQuestion},
     operations::{UndoChoice, UndoConflict, UndoItem, UndoSource},
     transfers::TransferReply,
 };
@@ -31,16 +31,19 @@ impl Dialog {
         match &self.question {
             Question::Undo(_) => fl!("files-question-undo"),
             Question::Recovery(_) => fl!("files-question-recovery"),
-            Question::Transfer(crate::operation_jobs::TransferQuestion::Conflict {
-                folders: true,
-                ..
-            }) => fl!("files-question-folder-conflict"),
-            Question::Transfer(crate::operation_jobs::TransferQuestion::Conflict { .. }) => {
+            Question::Transfer(TransferQuestion::Conflict { folders: true, .. }) => {
+                fl!("files-question-folder-conflict")
+            }
+            Question::Transfer(TransferQuestion::Conflict { .. }) => {
                 fl!("files-question-file-conflict")
             }
-            Question::Transfer(crate::operation_jobs::TransferQuestion::Unavailable { .. }) => {
+            Question::Transfer(TransferQuestion::Unavailable { .. }) => {
                 fl!("files-question-destination-unavailable")
             }
+            Question::Transfer(TransferQuestion::Shortage { shortage, .. }) => match shortage {
+                Shortage::Space { .. } => fl!("files-question-space"),
+                Shortage::FileSize { .. } => fl!("files-question-file-size"),
+            },
         }
     }
 }
@@ -296,9 +299,9 @@ impl Desktop {
                 295.0
             }
             Question::Undo(_) => 395.0,
-            Question::Transfer(crate::operation_jobs::TransferQuestion::Unavailable { .. }) => {
-                310.0
-            }
+            Question::Transfer(
+                TransferQuestion::Unavailable { .. } | TransferQuestion::Shortage { .. },
+            ) => 310.0,
             Question::Recovery(_) => 397.0,
             _ => 380.0,
         };
@@ -462,9 +465,28 @@ impl Desktop {
     }
 }
 
+pub(super) fn explain(shortage: &Shortage) -> String {
+    use super::listing_ui::size;
+    match shortage {
+        Shortage::Space { needed, available } => fl!(
+            "files-transfer-space-explanation",
+            needed = size(*needed),
+            available = size(*available)
+        ),
+        Shortage::FileSize { path, size: bytes } => fl!(
+            "files-transfer-file-size-explanation",
+            name = path
+                .file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+            size = size(*bytes)
+        ),
+    }
+}
+
 /// What a screen reader reads when the question opens, beside its title.
 fn summary(dialog: &Dialog) -> String {
-    use crate::operation_jobs::TransferQuestion;
     match &dialog.question {
         Question::Undo(conflict) => explanation(conflict.source),
         Question::Transfer(TransferQuestion::Conflict { source, .. })
@@ -478,6 +500,8 @@ fn summary(dialog: &Dialog) -> String {
         }
         Question::Transfer(TransferQuestion::Unavailable { message, .. })
         | Question::Recovery(TransferQuestion::Unavailable { message, .. }) => message.clone(),
+        Question::Transfer(TransferQuestion::Shortage { shortage, .. })
+        | Question::Recovery(TransferQuestion::Shortage { shortage, .. }) => explain(shortage),
     }
 }
 

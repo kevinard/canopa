@@ -511,7 +511,8 @@ fn contents<'a>(desktop: &'a Desktop, dialog: &'a Dialog, viewport: Size) -> Ele
                 crate::operation_jobs::TransferQuestion::Conflict { destination, .. },
             )) => destination.path.parent(),
             Some(crate::operation_jobs::Question::Transfer(
-                crate::operation_jobs::TransferQuestion::Unavailable { destination, .. },
+                crate::operation_jobs::TransferQuestion::Unavailable { destination, .. }
+                | crate::operation_jobs::TransferQuestion::Shortage { destination, .. },
             )) => Some(destination.as_path()),
             _ => job
                 .transfer

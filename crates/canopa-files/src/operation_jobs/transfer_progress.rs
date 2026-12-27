@@ -6,9 +6,10 @@
 //! small files and one large file both get a stable estimate.
 use std::{
     fs,
+    os::unix::fs::MetadataExt,
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -27,8 +28,18 @@ pub struct TransferTotal {
 struct Shared {
     items: AtomicU64,
     bytes: AtomicU64,
+    stored: AtomicU64,
+    largest: Mutex<Option<(u64, PathBuf)>>,
     complete: AtomicBool,
     stop: AtomicBool,
+}
+
+/// What a destination has to hold, possibly still being counted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Contents {
+    /// Bytes on disk, so holes in sparse files do not count.
+    pub stored: u64,
+    pub largest: Option<(u64, PathBuf)>,
 }
 
 /// Counts the selection on its own thread. Dropping it stops the scan.
@@ -53,7 +64,15 @@ impl Scan {
                     };
                     worker.items.fetch_add(1, Ordering::Relaxed);
                     if metadata.is_file() {
-                        worker.bytes.fetch_add(metadata.len(), Ordering::Relaxed);
+                        let size = metadata.len();
+                        worker.bytes.fetch_add(size, Ordering::Relaxed);
+                        worker
+                            .stored
+                            .fetch_add(size.min(metadata.blocks() * 512), Ordering::Relaxed);
+                        let mut largest = worker.largest.lock().unwrap_or_else(|e| e.into_inner());
+                        if largest.as_ref().is_none_or(|(known, _)| size > *known) {
+                            *largest = Some((size, path));
+                        }
                     } else if metadata.is_dir()
                         && let Ok(entries) = fs::read_dir(&path)
                     {
@@ -67,6 +86,18 @@ impl Scan {
             shared.stop.store(true, Ordering::Relaxed);
         }
         Self { shared }
+    }
+
+    /// What was counted so far, and whether that is everything.
+    pub(super) fn contents(&self) -> (Contents, bool) {
+        let done = self.shared.complete.load(Ordering::Acquire)
+            || self.shared.stop.load(Ordering::Relaxed);
+        let largest = self.shared.largest.lock();
+        let contents = Contents {
+            stored: self.shared.stored.load(Ordering::Relaxed),
+            largest: largest.unwrap_or_else(|e| e.into_inner()).clone(),
+        };
+        (contents, done)
     }
 
     pub(super) fn total(&self) -> Option<TransferTotal> {
