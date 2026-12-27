@@ -24,6 +24,22 @@ pub fn row_height(appearance: &canopa_theme::Appearance) -> f32 {
         + padding.bottom
 }
 
+/// The rows to build for a list of `count` scrolled to `offset`: those in the
+/// viewport and some around it, so scrolling a little shows no gap.
+pub fn visible_rows(
+    count: usize,
+    offset: f32,
+    viewport: f32,
+    height: f32,
+) -> std::ops::Range<usize> {
+    let viewport = if viewport > 0.0 { viewport } else { 640.0 };
+    let budget = (viewport / height).ceil() as usize + 16;
+    let start = ((offset / height).floor() as usize)
+        .saturating_sub(8)
+        .min(count.saturating_sub(budget));
+    start..start.saturating_add(budget).min(count)
+}
+
 /// The hover wash for rows and headings: the text colour, faint enough to sit
 /// on any surface without reading as a selection.
 pub fn hover_wash(appearance: &canopa_theme::Appearance) -> iced::Color {

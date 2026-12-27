@@ -55,6 +55,10 @@ pub struct Entry {
     /// during directory scans.
     #[serde(default)]
     pub sync_badge: SyncBadge,
+    /// Kept out of view by the browser's entry filter. Decided once per
+    /// listing: views ask for the visible entries many times per frame.
+    #[serde(skip)]
+    filtered_out: bool,
 }
 
 /// Whether the current user may read and change an item, as its permission
@@ -143,6 +147,7 @@ impl Entry {
             directory,
             access,
             sync_badge,
+            filtered_out: false,
         })
     }
 
@@ -434,6 +439,14 @@ type EntryPredicate = dyn Fn(&Entry) -> bool + Send + Sync;
 #[derive(Clone)]
 struct EntryFilter(std::sync::Arc<EntryPredicate>);
 
+impl EntryFilter {
+    fn mark(&self, entries: &mut [Entry]) {
+        for entry in entries {
+            entry.filtered_out = !(self.0)(entry);
+        }
+    }
+}
+
 impl std::fmt::Debug for EntryFilter {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -537,18 +550,18 @@ impl Browser {
         {
             return false;
         }
-        sort_entries(&mut directory.entries, &self.view);
+        self.admit(&mut directory.entries);
         self.tree.insert(directory.path.clone(), directory);
         true
     }
 
     /// Replace an open folder's listing after its contents changed.
     pub fn refresh_expanded(&mut self, mut directory: Directory) -> bool {
-        let Some(old) = self.tree.get_mut(&directory.path) else {
+        if !self.tree.contains_key(&directory.path) {
             return false;
-        };
-        sort_entries(&mut directory.entries, &self.view);
-        *old = directory;
+        }
+        self.admit(&mut directory.entries);
+        self.tree.insert(directory.path.clone(), directory);
         self.prune_selection();
         true
     }
@@ -646,15 +659,30 @@ impl Browser {
         }
     }
 
-    #[cfg(feature = "desktop")]
-    pub(crate) fn set_entry_filter(
-        &mut self,
-        predicate: impl Fn(&Entry) -> bool + Send + Sync + 'static,
-    ) {
-        self.entry_filter = Some(EntryFilter(std::sync::Arc::new(predicate)));
+    /// Show only the entries `predicate` accepts, here and in every folder
+    /// visited later. It runs once per entry when a listing or it changes.
+    pub fn set_entry_filter(&mut self, predicate: impl Fn(&Entry) -> bool + Send + Sync + 'static) {
+        let filter = EntryFilter(std::sync::Arc::new(predicate));
+        filter.mark(&mut self.directory.entries);
+        if let Some(search) = &mut self.search {
+            filter.mark(&mut search.results.entries);
+        }
+        for directory in self.tree.values_mut() {
+            filter.mark(&mut directory.entries);
+        }
+        self.entry_filter = Some(filter);
         self.prune_selection();
     }
 
+    /// Order an incoming listing and decide what the entry filter keeps.
+    fn admit(&self, entries: &mut [Entry]) {
+        sort_entries(entries, &self.view);
+        if let Some(filter) = &self.entry_filter {
+            filter.mark(entries);
+        }
+    }
+
+    #[cfg(feature = "desktop")]
     pub(crate) fn includes(&self, entry: &Entry) -> bool {
         self.entry_filter
             .as_ref()
@@ -664,7 +692,7 @@ impl Browser {
     pub fn visible_entries(&self) -> Vec<&Entry> {
         let mut entries = self.visible_unfiltered();
         if self.entry_filter.is_some() {
-            entries.retain(|entry| self.includes(entry));
+            entries.retain(|entry| !entry.filtered_out);
         }
         entries
     }
@@ -755,18 +783,23 @@ impl Browser {
     }
 
     pub fn select(&mut self, path: &Path, mode: SelectionMode) {
-        if !self
-            .visible_entries()
-            .iter()
-            .any(|entry| entry.path == path)
-        {
+        let visible = self.visible_entries();
+        let position = |path: &Path| visible.iter().position(|entry| entry.path == path);
+        let Some(target) = position(path) else {
             return;
-        }
-        let visible: Vec<_> = self
-            .visible_entries()
-            .iter()
-            .map(|entry| entry.path.clone())
-            .collect();
+        };
+        let range: Option<BTreeSet<_>> = (mode == SelectionMode::Extend).then(|| {
+            let anchor = self
+                .active_state()
+                .anchor
+                .as_deref()
+                .and_then(position)
+                .unwrap_or(target);
+            visible[anchor.min(target)..=anchor.max(target)]
+                .iter()
+                .map(|entry| entry.path.clone())
+                .collect()
+        });
         let folder = self.active_state_mut();
         match mode {
             SelectionMode::Replace => {
@@ -781,16 +814,7 @@ impl Browser {
                 folder.anchor = Some(path.to_owned());
             }
             SelectionMode::Extend => {
-                let target = visible.iter().position(|entry| entry == path).unwrap();
-                let anchor = folder
-                    .anchor
-                    .as_ref()
-                    .and_then(|anchor| visible.iter().position(|entry| entry == anchor))
-                    .unwrap_or(target);
-                folder.selected = visible[anchor.min(target)..=anchor.max(target)]
-                    .iter()
-                    .cloned()
-                    .collect();
+                folder.selected = range.unwrap_or_default();
                 if folder.anchor.is_none() {
                     folder.anchor = Some(path.to_owned());
                 }
@@ -868,7 +892,7 @@ impl Browser {
         if directory.path != self.path() {
             return false;
         }
-        sort_entries(&mut directory.entries, &self.view);
+        self.admit(&mut directory.entries);
         self.directory = directory;
         self.prune_selection();
         true
@@ -886,7 +910,7 @@ impl Browser {
             .get(&directory.path)
             .cloned()
             .unwrap_or_default();
-        sort_entries(&mut directory.entries, &self.view);
+        self.admit(&mut directory.entries);
         self.directory = directory;
         let returning_to_parent = previous.parent() == Some(self.path());
         if returning_to_parent {
@@ -899,24 +923,32 @@ impl Browser {
     }
 
     fn prune_selection(&mut self) {
-        let visible: BTreeSet<_> = self
-            .visible_entries()
+        // Look the few remembered paths up in the listing, not the other way
+        // round: a folder may hold a hundred thousand entries.
+        let folder = self.active_state();
+        let mut gone: BTreeSet<&Path> = folder
+            .selected
             .iter()
-            .map(|entry| entry.path.clone())
+            .chain(&folder.focus)
+            .chain(&folder.anchor)
+            .map(PathBuf::as_path)
             .collect();
-        let folder = self.active_state_mut();
-        folder.selected.retain(|path| visible.contains(path));
-        if folder
-            .focus
-            .as_ref()
-            .is_some_and(|path| !visible.contains(path))
-        {
-            folder.focus = None;
+        if gone.is_empty() {
+            return;
         }
+        for entry in self.visible_entries() {
+            if gone.remove(entry.path.as_path()) && gone.is_empty() {
+                return;
+            }
+        }
+        let gone: BTreeSet<PathBuf> = gone.into_iter().map(Path::to_owned).collect();
+        let folder = self.active_state_mut();
+        folder.selected.retain(|path| !gone.contains(path));
+        folder.focus.take_if(|path| gone.contains(path));
         if folder
             .anchor
             .as_ref()
-            .is_some_and(|path| !visible.contains(path))
+            .is_some_and(|path| gone.contains(path))
         {
             folder.anchor.clone_from(&folder.focus);
         }
@@ -943,7 +975,7 @@ impl Browser {
         if results.root != self.path() {
             return false;
         }
-        sort_entries(&mut results.entries, &self.view);
+        self.admit(&mut results.entries);
         let folder = self
             .search
             .take()

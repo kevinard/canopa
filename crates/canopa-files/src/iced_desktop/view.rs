@@ -11,7 +11,7 @@ use iced::{
 };
 
 use crate::browser_ui::entry::entry_padding;
-pub(super) use crate::browser_ui::entry::row_height;
+pub(super) use crate::browser_ui::entry::{row_height, visible_rows};
 
 pub(super) fn entry_height(appearance: &canopa_theme::Appearance, searching: bool) -> f32 {
     row_height(appearance)
@@ -1287,20 +1287,6 @@ pub(super) fn announcement(tab: &Tab) -> String {
 }
 
 /// Preserve the full scroll extent while building only nearby row widgets.
-pub(super) fn visible_rows(
-    count: usize,
-    offset: f32,
-    viewport: f32,
-    height: f32,
-) -> std::ops::Range<usize> {
-    let viewport = if viewport > 0.0 { viewport } else { 640.0 };
-    let budget = (viewport / height).ceil() as usize + 16;
-    let start = ((offset / height).floor() as usize)
-        .saturating_sub(8)
-        .min(count.saturating_sub(budget));
-    start..start.saturating_add(budget).min(count)
-}
-
 /// A search's three parts: its field, which takes the location's place in the
 /// toolbar; its options and actions, beside the results' heading; and the
 /// folders it could not read, under the toolbar while asked for.

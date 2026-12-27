@@ -292,3 +292,81 @@ fn embedded_completion_retires_the_scan_and_ignores_late_messages() {
         assert!(picker.take_outcome().is_none());
     }
 }
+
+#[test]
+fn a_large_folder_builds_the_rows_in_view_and_arrow_keys_scroll_to_them() {
+    fn nodes(node: &iced::advanced::layout::Node) -> usize {
+        1 + node.children().iter().map(nodes).sum::<usize>()
+    }
+    use iced::advanced::{layout::Limits, renderer::Headless, widget::Tree};
+    let root = tempfile::tempdir().unwrap();
+    for index in 0..500 {
+        std::fs::write(root.path().join(format!("{index}.txt")), b"").unwrap();
+    }
+    let renderer = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(<iced::Renderer as Headless>::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+            Some("tiny-skia"),
+        ))
+        .unwrap();
+    let (mut picker, _) = Picker::new(
+        PickerStart::fixture(request(Mode::Open), root.path().into()),
+        PickerOptions::default(),
+    );
+    let _ = picker.update(Message::Loaded(
+        picker.revision,
+        false,
+        Ok(Directory::read(root.path()).unwrap()),
+    ));
+    let mut view = picker.view();
+    let mut tree = Tree::new(&view);
+    let size = iced::Size::new(820.0, 560.0);
+    let layout =
+        view.as_widget_mut()
+            .layout(&mut tree, &renderer, &Limits::new(iced::Size::ZERO, size));
+    assert!(nodes(&layout) < 1000, "{} widgets", nodes(&layout));
+    drop(view);
+
+    let height = 300.0;
+    let row = presentation::row_height(&picker.visuals.appearance);
+    let _ = picker.update(Message::Scrolled(
+        List::Files,
+        ListView {
+            offset: 0.0,
+            height,
+        },
+    ));
+    for _ in 0..100 {
+        let _ = picker.update(key(keyboard::key::Named::ArrowDown));
+    }
+    assert_eq!(
+        picker.browser.as_ref().unwrap().focused(),
+        Some(root.path().join("99.txt").as_path())
+    );
+    let offset = picker.files.offset;
+    assert!(offset <= 99.0 * row && offset + height >= 100.0 * row);
+    // A row already in view does not move the list.
+    let _ = picker.update(key(keyboard::key::Named::ArrowUp));
+    assert_eq!(picker.files.offset, offset);
+
+    let _ = picker.update(Message::Search("49".into()));
+    let names: Vec<_> = picker.entries().iter().map(|e| e.name()).collect();
+    assert_eq!(names.len(), 15);
+    assert!(names.iter().all(|name| name.contains("49")));
+}
+
+fn key(named: keyboard::key::Named) -> Message {
+    Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(named),
+        modified_key: keyboard::Key::Named(named),
+        physical_key: keyboard::key::Physical::Unidentified(
+            keyboard::key::NativeCode::Unidentified,
+        ),
+        location: keyboard::Location::Standard,
+        modifiers: keyboard::Modifiers::empty(),
+        text: None,
+        repeat: false,
+    }))
+}

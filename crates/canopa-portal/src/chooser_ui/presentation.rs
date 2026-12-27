@@ -1,6 +1,7 @@
 use super::{
-    Appearance, ColorRole, Element, Entry, FILES_KEY, HistoryDirection, Length, Message, Mode,
-    Node, Picker, PlaceKind, UiKind, a11y, browser_ui, describe, dialog_ui, entry_key, semantic,
+    Appearance, ColorRole, Element, Entry, FILES_KEY, HistoryDirection, Length, List, ListView,
+    Message, Mode, Node, Picker, PlaceKind, UiKind, a11y, browser_ui, describe, dialog_ui,
+    entry_key, semantic,
 };
 use canopa_file::mime::MimeDatabase;
 use canopa_files::browse::Browser;
@@ -11,12 +12,65 @@ use iced::{
     Background,
     font::Weight,
     widget::{
-        button, checkbox, column, container, image, mouse_area, responsive, rule, scrollable,
-        space, text, text_input, tooltip,
+        button, checkbox, column, container, image, keyed_column, mouse_area, responsive, rule,
+        scrollable, space, text, text_input, tooltip,
     },
 };
 use std::collections::BTreeMap;
 use std::{path::Path, sync::Arc};
+
+pub(super) const FILES_SCROLL: &str = "chooser-files-scroll";
+const PARENTS_SCROLL: &str = "chooser-parents-scroll";
+/// Above and below a list's rows.
+pub(super) const LIST_MARGIN: f32 = 4.0;
+
+/// A list row with the gap under it.
+pub(super) fn row_height(appearance: &Appearance) -> f32 {
+    entry_ui::row_height(appearance) + 1.0
+}
+
+/// A scrolling list of `total` equal rows that builds only those in and
+/// around the viewport.
+fn windowed<'a>(
+    appearance: &Appearance,
+    list: List,
+    view: ListView,
+    total: usize,
+    row: impl Fn(usize) -> Element<'a, Message>,
+) -> Element<'a, Message> {
+    let height = row_height(appearance);
+    let range = entry_ui::visible_rows(total, view.offset, view.height, height);
+    let gap = |rows: usize| space().height(rows as f32 * height).into();
+    let rows = std::iter::once((None, gap(range.start)))
+        .chain(
+            range
+                .clone()
+                .map(|index| (Some(index), container(row(index)).height(height).into())),
+        )
+        // Outside the list's indices, so it is never taken for a row.
+        .chain(std::iter::once((Some(total), gap(total - range.end))));
+    let rows = scrollable(
+        container(keyed_column(rows))
+            .padding([LIST_MARGIN, 5.0])
+            .width(Length::Fill),
+    );
+    match list {
+        List::Files => rows.id(FILES_SCROLL).spacing(5),
+        List::Parents => rows.id(PARENTS_SCROLL),
+    }
+    .on_scroll(move |viewport| {
+        Message::Scrolled(
+            list,
+            ListView {
+                offset: viewport.absolute_offset().y,
+                height: viewport.bounds().height,
+            },
+        )
+    })
+    .style(canopa_ui::scrollbar)
+    .height(Length::Fill)
+    .into()
+}
 
 #[derive(Clone)]
 pub(super) struct Visuals {
@@ -468,50 +522,48 @@ impl Picker {
         let appearance = &self.visuals.appearance;
         let current = self.browser.as_ref().map(Browser::path);
         let show_hidden = self.browser.as_ref().is_some_and(Browser::show_hidden);
-        let folders = parent
+        let folders: Vec<_> = parent
             .entries
             .iter()
             .filter(|entry| {
                 entry.is_directory()
                     && (show_hidden || !entry.is_hidden() || current == Some(&entry.path))
             })
-            .map(|entry| {
-                let name = entry.name().into_owned();
-                let selected = current == Some(&entry.path);
-                let message = enabled.then(|| Message::Navigate(entry.path.clone()));
-                let state = entry_ui::RowState {
-                    selected,
-                    ancestor: true,
-                    disabled: !enabled,
-                    ..Default::default()
-                };
-                semantic(
-                    Node::option(&name, selected)
-                        .key(format!("chooser-parent-{}", a11y::path_key(&entry.path)))
-                        .disabled(message.is_none())
-                        .on_click(message.clone()),
-                    button(
-                        entry_ui::name_row(appearance, name, self.visuals.file(entry), state, true)
-                            .push(self.visuals.icon(Icon::Forward, 16.0)),
-                    )
-                    .padding(entry_ui::entry_padding(appearance, false))
-                    .height(entry_ui::row_height(appearance))
-                    .width(Length::Fill)
-                    .clip(true)
-                    .on_press_maybe(message)
-                    .style(move |_, status| state.button(appearance, status)),
+            .collect();
+        let total = folders.len();
+        let folder = move |index: usize| {
+            let entry: &Entry = folders[index];
+            let name = entry.name().into_owned();
+            let selected = current == Some(&entry.path);
+            let message = enabled.then(|| Message::Navigate(entry.path.clone()));
+            let state = entry_ui::RowState {
+                selected,
+                ancestor: true,
+                disabled: !enabled,
+                ..Default::default()
+            };
+            semantic(
+                Node::option(&name, selected)
+                    .key(format!("chooser-parent-{}", a11y::path_key(&entry.path)))
+                    .position(index + 1, total)
+                    .disabled(message.is_none())
+                    .on_click(message.clone()),
+                button(
+                    entry_ui::name_row(appearance, name, self.visuals.file(entry), state, true)
+                        .push(self.visuals.icon(Icon::Forward, 16.0)),
                 )
-            });
-        container(column![semantic(
-            Node::list(label).key("chooser-parent-folders"),
-            scrollable(
-                container(column(folders).spacing(1))
-                    .padding([4, 5])
-                    .width(Length::Fill)
+                .padding(entry_ui::entry_padding(appearance, false))
+                .height(entry_ui::row_height(appearance))
+                .width(Length::Fill)
+                .clip(true)
+                .on_press_maybe(message)
+                .style(move |_, status| state.button(appearance, status)),
             )
-            .style(canopa_ui::scrollbar)
-            .height(Length::Fill),
-        ),])
+        };
+        container(semantic(
+            Node::list(label).key("chooser-parent-folders"),
+            windowed(appearance, List::Parents, self.parents, total, folder),
+        ))
         .width(176)
         .height(Length::Fill)
         .style(|theme| container::Style::default().background(canopa_ui::colors(theme).surface))
@@ -527,15 +579,16 @@ impl Picker {
     ) -> Element<'a, Message> {
         let appearance = &self.visuals.appearance;
         let total = entries.len();
-        let mut listing = column![].spacing(1);
-        for (index, entry) in entries.into_iter().enumerate() {
+        let cursor = focused.clone();
+        let row = move |index: usize| {
+            let entry = entries[index];
             let selected = self
                 .browser
                 .as_ref()
                 .is_some_and(|b| b.selected().contains(&entry.path));
             let name = entry.name().into_owned();
             let key = entry_key(&entry.path);
-            let focus = focused.as_ref() == Some(&key);
+            let focus = cursor.as_ref() == Some(&key);
             let select = enabled.then(|| Message::Select(entry.path.clone()));
             let activate = enabled.then(|| Message::Activate(entry.path.clone()));
             let open_label = fl!("portal-chooser-open-entry", name = name.as_str());
@@ -628,7 +681,7 @@ impl Picker {
             } else {
                 describe(entry)
             };
-            listing = listing.push(semantic(
+            semantic(
                 Node::option(name, selected)
                     .key(key)
                     .description(description)
@@ -652,12 +705,16 @@ impl Picker {
                 )
                 .on_enter(Message::Hover(entry.path.clone(), true))
                 .on_exit(Message::Hover(entry.path.clone(), false)),
-            ));
-        }
-        if total == 0 {
-            listing =
-                listing.push(container(dialog_ui::detail(status.to_owned())).padding([10, 8]));
-        }
+            )
+        };
+        let list = if total == 0 {
+            container(dialog_ui::detail(status.to_owned()))
+                .padding([14, 13])
+                .height(Length::Fill)
+                .into()
+        } else {
+            windowed(appearance, List::Files, self.files, total, row)
+        };
         container(semantic(
             Node::list(fl!("portal-chooser-files"))
                 .key(FILES_KEY)
@@ -665,10 +722,7 @@ impl Picker {
                 .multiselectable(self.request.multiple)
                 .busy(self.loading)
                 .active_descendant(focused.clone()),
-            scrollable(container(listing).padding([4, 5]).width(Length::Fill))
-                .style(canopa_ui::scrollbar)
-                .spacing(5)
-                .height(Length::Fill),
+            list,
         ))
         .width(Length::Fill)
         .height(Length::Fill)
