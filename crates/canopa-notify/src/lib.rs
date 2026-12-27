@@ -27,6 +27,8 @@ mod runtime_timeouts;
 mod sender_events;
 mod sound;
 mod sqlite_persisted_state;
+#[doc(hidden)]
+pub mod startup_trace;
 
 #[cfg(feature = "gui")]
 pub use activation::WaylandActivationTokenProvider;
@@ -228,12 +230,14 @@ impl Daemon {
                     })?;
             }
         }
+        startup_trace::phase("configuration-loaded");
         let storage = SqlitePersistedState::open(
             options.database_path,
             options.retention_days,
             options.history_limit,
         )
         .await?;
+        startup_trace::phase("history-opened");
         let runtime = NotificationRuntime::new(
             storage,
             options.headless,
