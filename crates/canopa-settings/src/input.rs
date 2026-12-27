@@ -278,7 +278,6 @@ fn number(value: Option<&kdl::KdlValue>) -> Result<f64> {
 /// Keyboard & pointer is a file-backed page over the managed input include.
 impl crate::file_page::FileModel for Input {
     const DOCUMENT: crate::registry::Document = crate::registry::Document::Input;
-    const READ_ONLY: &'static str = "input configuration is read-only";
 
     fn path(paths: &crate::session::Paths) -> std::path::PathBuf {
         paths.input()

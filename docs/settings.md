@@ -43,7 +43,11 @@ the candidate with the owning program (or `niri validate`), then replaces the fi
 Discarding re-reads the file for that page only. A page without unsaved edits reads
 its file again each time it is opened, so changes made elsewhere show up. Personalization and Widgets both edit
 `config.kdl`: saving one keeps the other's unsaved edits, but a change made outside
-Settings must be reloaded. Symlinked files are read-only.
+Settings must be reloaded. Closing the window while any page holds unsaved edits asks
+first and names those pages.
+
+When a page's file can't be read, or is a symbolic link (GNU Stow, Home Manager), the
+page shows the reason and **Retry** in place of its controls and never writes the file.
 
 Pages that write the compositor configuration (Displays, Keyboard & pointer, the
 Niri parts of Personalization, Accessibility, Power and Shortcuts) need the Canopa

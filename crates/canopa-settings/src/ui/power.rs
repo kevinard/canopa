@@ -62,7 +62,7 @@ impl State {
         self.idle
             .source()
             .and_then(|source| IdleDraft::read(source).ok())
-            .is_none_or(|saved| saved != self.idle.value)
+            .is_some_and(|saved| saved != self.idle.value)
     }
 
     /// What the power supply says about the computer: `None` reads "no battery".
@@ -243,7 +243,13 @@ impl State {
             .into_iter()
             .map(|action| (action, lid_label(action)))
             .collect();
-        let power_key: Element<'_, Message> = if self.paths.active() {
+        let power_key: Element<'_, Message> = if let Some(problem) = self.input_problem() {
+            kit::row(
+                fl!("settings-power-button-pressed"),
+                Some(problem.to_owned()),
+                iced::widget::space(),
+            )
+        } else if self.paths.active() {
             kit::row(
                 fl!("settings-power-button-pressed"),
                 Some(fl!("settings-power-button-hint")),
@@ -272,11 +278,18 @@ impl State {
         settings_group(
             fl!("settings-power-lid-and-button"),
             kit::rows([
-                kit::row(
-                    fl!("settings-power-lid-closed"),
-                    Some(fl!("settings-power-lid-hint")),
-                    pick("lid-close", options, Some(lid), Message::LidClose),
-                ),
+                match self.power_choices.problem() {
+                    Some(problem) => kit::row(
+                        fl!("settings-power-lid-closed"),
+                        Some(problem.to_owned()),
+                        iced::widget::space(),
+                    ),
+                    None => kit::row(
+                        fl!("settings-power-lid-closed"),
+                        Some(fl!("settings-power-lid-hint")),
+                        pick("lid-close", options, Some(lid), Message::LidClose),
+                    ),
+                },
                 power_key,
             ]),
         )
@@ -331,7 +344,15 @@ impl State {
                 .into(),
             );
         }
-        for (index, stage) in stages.iter().enumerate() {
+        let readable = self.idle.problem().is_none();
+        if let Some(problem) = self.idle.problem() {
+            timeouts = vec![kit::row(
+                fl!("settings-read-only"),
+                Some(problem.to_owned()),
+                iced::widget::space(),
+            )];
+        }
+        for (index, stage) in stages.iter().enumerate().filter(|_| readable) {
             let mut controls = vec![picker(false, index)];
             if has_battery {
                 controls.push(picker(true, index));
@@ -354,7 +375,7 @@ impl State {
             .iter()
             .filter_map(|value| value.parse::<u32>().ok())
             .sum();
-        if total > 0 {
+        if readable && total > 0 {
             // Said as what will happen while idle actions are not running.
             let time = crate::power::duration_label(total);
             timeouts.push(muted(if self.idle_available {

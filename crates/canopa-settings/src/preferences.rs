@@ -413,7 +413,6 @@ impl From<IdleTimes> for IdleDraft {
 
 impl crate::file_page::FileModel for IdleDraft {
     const DOCUMENT: crate::registry::Document = crate::registry::Document::Idle;
-    const READ_ONLY: &'static str = "initialize Canopa idle policy before editing timeouts";
 
     fn path(paths: &crate::session::Paths) -> std::path::PathBuf {
         paths.idle()

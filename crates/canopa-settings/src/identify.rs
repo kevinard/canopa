@@ -243,7 +243,6 @@ pub fn run() -> anyhow::Result<()> {
     let appearance = Paths::discover()
         .map(|paths| {
             FileDraft::<Personalization>::load(&paths)
-                .0
                 .value
                 .values
                 .appearance
