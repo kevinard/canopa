@@ -243,6 +243,19 @@
       ]
     },
     {
+      "id": "files-dnd-cancel-after-drop",
+      "script": "verify-files-dnd-transport.py",
+      "requires": ["drag_transport", "niri-fork"],
+      "args": [
+        "--binary",
+        "{files}",
+        "--output",
+        "{artifacts}",
+        "--cancel-control",
+        "--after-drop"
+      ]
+    },
+    {
       "id": "files-dnd-cancel-gtk-receiver",
       "script": "verify-files-dnd-transport.py",
       "requires": ["niri-fork"],

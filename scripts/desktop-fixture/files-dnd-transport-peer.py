@@ -35,6 +35,7 @@ def activate(app):
     # Separate controllers allow a second grab while the first native source
     # awaits completion. Reusing one Gtk.DragSource loses its active-drag slot.
     drag_sources = []
+    dropped_drags = []
     for index in range(2):
         label = Gtk.Label(label=f"Independent GTK drag source {index + 1}")
         label.set_vexpand(True)
@@ -51,7 +52,10 @@ def activate(app):
                 entry[field] = True
                 entry["action"] = int(native.get_selected_action())
                 record()
-            native.connect("drop-performed", lambda native: changed(native, "dropped"))
+            def performed(native):
+                dropped_drags.append(native)
+                changed(native, "dropped")
+            native.connect("drop-performed", performed)
             native.connect("dnd-finished", lambda native: changed(native, "finished"))
             native.connect("cancel", lambda native, _reason: changed(native, "cancelled"))
             record()
@@ -61,13 +65,13 @@ def activate(app):
     def cancel_requested():
         if not release.with_suffix(".cancel").exists():
             return True
-        active = 0
-        for drag in drag_sources:
-            if drag.get_drag() is not None:
-                active += 1
-                drag.drag_cancel()
+        # An earlier dropped source may still await completion; leave it alone.
+        active = [drag for drag in drag_sources if drag.get_drag() is not None
+                  and drag.get_drag() not in dropped_drags]
+        for drag in active:
+            drag.drag_cancel()
         state["cancel_requested"] = True
-        state["cancel_active"] = active
+        state["cancel_active"] = len(active)
         record()
         return False
     GLib.timeout_add(50, cancel_requested)

@@ -37,7 +37,7 @@ def destroyed_source_acknowledged(path):
     return bool(destroyed) and f"wl_display#1.delete_id({sources[-1]})" in wire[destroyed.end():]
 
 
-def verify(binary, session, scale, checks, cancel_control=False, gtk_receiver=False, compositor="niri"):
+def verify(binary, session, scale, checks, cancel_control=False, gtk_receiver=False, compositor="niri", after_drop=False):
     home = session.runtime / "home"
     home.mkdir()
     session.env.update(HOME=str(home), GDK_BACKEND="wayland", GSK_RENDERER="cairo",
@@ -157,20 +157,30 @@ def verify(binary, session, scale, checks, cancel_control=False, gtk_receiver=Fa
         receiver_title = "GTK DnD receiver" if gtk_receiver else "Iced DnD transport"
         arrange(window("GTK DnD transport"), window(receiver_title))
         focus(window("GTK DnD transport"))
-        drag = begin("cancel-control", source_y=250, trace=True)
+        if after_drop:
+            # The receiver keeps this accepted offer while the next grab is cancelled.
+            release(begin("accepted", source_y=250))
+            session.wait_for(lambda: read(report)["drops"][-1]["received"] if gtk_receiver and read(report).get("drops")
+                             else read(report).get("offers") and read(report)["offers"][-1]["dropped"],
+                             "accepted drop held by the receiver")
+            focus(window("GTK DnD transport"))
+        accepted = len(read(report).get("offers", []))
+        source_wire = session.output / "cancel-control-gtk.log"
+        source_offset = len(source_wire.read_text())
+        drag = begin("cancel-control", source_y=750 if after_drop else 250, trace=True)
         receiver_wire = session.output / f"cancel-control-{'gtk-receiver' if gtk_receiver else 'iced'}.log"
         if gtk_receiver:
-            session.wait_for(lambda: re.search(r"wl_data_source#\d+\.action\(1\)", (session.output / "cancel-control-gtk.log").read_text()),
+            session.wait_for(lambda: re.search(r"wl_data_source#\d+\.action\(1\)", source_wire.read_text()[source_offset:]),
                              "independent GTK receiver negotiates Copy before cancellation")
         else:
-            session.wait_for(lambda: read(report).get("offers") and read(report)["offers"][-1]["data"] is not None,
+            session.wait_for(lambda: len(read(report).get("offers", [])) == accepted + 1 and read(report)["offers"][-1]["data"] is not None,
                              "independent GTK source serves URI bytes")
         assert drag[0].poll() is None and not drag[1].exists(), "pointer must remain held before cancellation"
         cancellation_offset = len(receiver_wire.read_text())
         finish.with_suffix(".cancel").touch()
         session.wait_for(lambda: read(peer_report).get("cancel_requested"), "GTK drag_cancel control")
         assert read(peer_report)["cancel_active"] == 1
-        session.wait_for(lambda: destroyed_source_acknowledged(session.output / "cancel-control-gtk.log"),
+        session.wait_for(lambda: destroyed_source_acknowledged(source_wire),
                          "compositor acknowledges GTK source destruction")
         session.wait_for(lambda: re.search(r"wl_data_device#\d+\.leave\(\)", receiver_wire.read_text()[cancellation_offset:]),
                          "source destruction retires the receiver while the pointer remains held")
@@ -179,14 +189,25 @@ def verify(binary, session, scale, checks, cancel_control=False, gtk_receiver=Fa
         assert pointer_events and pointer_events[-1] == "1", "cancellation was not acknowledged before native button release"
         release(drag)
         if gtk_receiver:
-            session.wait_for(lambda: re.search(r"wl_data_device#\d+\.leave\(\)", receiver_wire.read_text()),
+            session.wait_for(lambda: re.search(r"wl_data_device#\d+\.leave\(\)", receiver_wire.read_text()[cancellation_offset:]),
                              "independent GTK receiver ends the cancelled session")
         else:
             session.wait_for(lambda: read(report)["offers"][-1]["left"], "cancelled receiver ends the session")
             assert not read(report)["offers"][-1]["dropped"], "cancelled Iced offer received Drop after acknowledged source destruction"
-        assert not re.search(r"wl_data_device#\d+\.drop\(\)", receiver_wire.read_text()), "cancelled native receiver got Drop after acknowledged source destruction"
-        assert source.read_bytes() == original and not output.exists()
+        assert not re.search(r"wl_data_device#\d+\.drop\(\)", receiver_wire.read_text()[cancellation_offset:]), "cancelled native receiver got Drop after acknowledged source destruction"
+        assert source.read_bytes() == original and output.exists() == (after_drop and gtk_receiver)
         checks.append("acknowledged independent GTK source cancellation prevents a drop on physical release")
+        if after_drop and gtk_receiver:
+            finish.touch()
+            session.wait_for(lambda: read(report)["drops"][0]["finished"], "earlier accepted drop finishes")
+            assert len(read(report)["drops"]) == 1 and (output / source.name).read_bytes() == original
+        elif after_drop:
+            focus(window(receiver_title))
+            session.run(["wtype", "-k", "Return"])
+            session.wait_for(lambda: read(report)["offers"][0]["finished"], "earlier accepted offer finishes")
+            assert not read(report)["errors"]
+        if after_drop:
+            checks.append("an earlier accepted offer neither delays nor suppresses the cancellation, and still finishes")
         session.retire(probe); session.retire(peer)
         return checks
 
@@ -296,11 +317,14 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scale", type=float, default=1.)
     parser.add_argument("--cancel-control", action="store_true")
+    parser.add_argument("--after-drop", action="store_true", help="Cancel while the receiver still holds an earlier accepted offer")
     parser.add_argument("--gtk-receiver", action="store_true", help="Use an independent GTK receiver for the cancellation control")
     parser.add_argument("--compositor", choices=("niri", "sway"), default="niri")
     args = parser.parse_args()
     if args.gtk_receiver and not args.cancel_control:
         parser.error("--gtk-receiver requires --cancel-control")
+    if args.after_drop and not args.cancel_control:
+        parser.error("--after-drop requires --cancel-control")
     if args.compositor != "niri" and (not args.gtk_receiver or args.scale != 1.):
         parser.error("the compositor comparison requires --cancel-control --gtk-receiver at scale 1")
     probe = args.binary.resolve().parent / "examples/drag_transport"
@@ -314,7 +338,12 @@ def main():
     with tempfile.TemporaryDirectory(prefix="canopa-dnd-") as directory:
         session = desktop.Session(Path(directory), output)
         try:
-            verify(probe, session, args.scale, result["checks"], args.cancel_control, args.gtk_receiver, args.compositor)
+            verify(probe, session, args.scale, result["checks"], args.cancel_control, args.gtk_receiver, args.compositor, args.after_drop)
+            if args.after_drop:
+                # Recorded, not asserted: needs Smithay `canopa/dnd-shared-offers` (kevinard/smithay#6).
+                # The second source is destroyed by its owner, so only the earlier one can hear this.
+                result["earlier_source_cancelled_early"] = bool(re.search(
+                    r"wl_data_source#\d+\.cancelled\(\)", (output / "cancel-control-gtk.log").read_text()))
             result["status"] = "passed"
         except BaseException as error:
             result["error"] = str(error)

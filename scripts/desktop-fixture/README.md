@@ -112,8 +112,8 @@ in CI, the runner refuses to start instead.
 | `stasis` | `session-stasis` | Pass `--stasis PATH` |
 | `gvfsd` | `files-iced-network-*` | Install GVFS with its WebDAV backend |
 | `bwrap` | `files-iced-thumbnails-*` | Install bubblewrap |
-| `drag_transport` | `files-dnd-transport`, `files-dnd-cancel-control` | `bash scripts/cargo.sh build -p canopa-files --example drag_transport`, beside the `--files` binary |
-| `niri-fork` | `files-dnd-cancel-control`, `files-dnd-cancel-gtk-receiver` | Pass `--niri` a build from `scripts/build-niri.py` or the packaged `/usr/lib/canopa/niri`; recognized by the full commit in its version |
+| `drag_transport` | `files-dnd-transport`, `files-dnd-cancel-control`, `files-dnd-cancel-after-drop` | `bash scripts/cargo.sh build -p canopa-files --example drag_transport`, beside the `--files` binary |
+| `niri-fork` | `files-dnd-cancel-control`, `files-dnd-cancel-after-drop`, `files-dnd-cancel-gtk-receiver` | Pass `--niri` a build from `scripts/build-niri.py` or the packaged `/usr/lib/canopa/niri`; recognized by the full commit in its version |
 
 Manifest rules, checked on every invocation (including `--list`, which runs in
 `bash scripts/check.sh --workspace`):
@@ -409,6 +409,9 @@ harnesses need those toolkits or prepared stores. Builds go through
 ## Known limitations
 
 - The `files-dnd-cancel-*` cases fail on stock Niri; use the pinned fork.
+- `files-dnd-cancel-after-drop` reports `earlier_source_cancelled_early: true` on
+  the pinned fork: the next drag into Files sends `cancelled` to a source whose
+  drop is still being received (kevinard/smithay#6 fixes it).
 - Print harnesses need a caller-provided disposable CUPS scheduler and queue; no script sets one up.
 - The Flatpak harnesses need an existing fixture-owned Flatpak store and runtime; no script creates one.
 - `test-lockscreen-device.py` needs a physical FIDO device and is never run automatically.
