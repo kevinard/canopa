@@ -1,6 +1,7 @@
 use super::*;
 #[cfg(test)]
 pub(in crate::operations) mod abort_boundary;
+mod access;
 mod changed_copy;
 mod changed_move;
 pub(super) mod copied;
@@ -79,6 +80,7 @@ pub enum UndoSource {
     UnavailableCrossMove,
     UnavailableRetained,
     UnavailableMergeRetained,
+    ChangedAccess,
 }
 impl UndoConflict {
     pub fn can_merge(&self) -> bool {
@@ -215,7 +217,8 @@ impl Change {
     fn visit_paths_inner(&mut self, mut visit: &mut dyn FnMut(&mut PathBuf)) {
         match self {
             Self::DirectoryMerge { change, .. } => change.visit_paths_inner(visit),
-            Self::CreatedFolder { path, .. }
+            Self::Access { path, .. }
+            | Self::CreatedFolder { path, .. }
             | Self::Copied { path, .. }
             | Self::RetainedOnly { path, .. } => visit(path),
             Self::RemovedDirectory { path, moved, .. } => {
@@ -485,6 +488,30 @@ fn run_interactive_inner(
                 continue;
             }
             directory_return::Review::Cancelled => {
+                cancelled = true;
+                break;
+            }
+        }
+        match access::review(
+            state,
+            id,
+            ordinal,
+            &change,
+            cancellation,
+            resolve
+                .as_mut()
+                .map(|interact| &mut **interact as &mut dyn FnMut(UndoConflict) -> UndoChoice),
+        )? {
+            access::Review::Ready => {}
+            access::Review::Finished(path) => {
+                dismissed.push(path);
+                continue;
+            }
+            access::Review::Skipped(path) => {
+                skipped.push(path);
+                continue;
+            }
+            access::Review::Cancelled => {
                 cancelled = true;
                 break;
             }
@@ -1106,6 +1133,15 @@ fn reverse_change(
             info.remove()?;
             Ok(None)
         }
+        Change::Access {
+            path,
+            identity,
+            before,
+            after,
+        } => {
+            let identity = state.resolve_for(id, ordinal, path, *identity)?;
+            super::access::apply(path, identity, *after, *before).map(|()| None)
+        }
         Change::CreatedFolder { path, identity, .. } => {
             if !state
                 .resolve_for(id, ordinal, path, *identity)?
@@ -1588,6 +1624,11 @@ pub(super) fn recover_reverse(
     }
     | Change::Restored {
         current, identity, ..
+    }
+    | Change::Access {
+        path: current,
+        identity,
+        ..
     } = &mut physical
     {
         *identity = state.resolve_for(id, ordinal, current, *identity)?;

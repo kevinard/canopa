@@ -1,5 +1,6 @@
 //! Present prepared metadata; filesystem inspection stays in the shared core.
 use super::*;
+use crate::{operation_jobs::Request, operations::OperationRequest};
 use gio::prelude::FileExt;
 use iced::{
     Length,
@@ -13,10 +14,7 @@ pub(super) enum Event {
     /// A browser's side panel finished reading `paths`.
     PanelReady(window::Id, Vec<PathBuf>, Arc<Result<Vec<Item>, String>>),
     Copy(window::Id),
-    /// Change one class's access to `path` to the given mode bits.
-    /// Path, the identity read with it, and the new mode.
-    SetAccess(PathBuf, (u64, u64), u32),
-    AccessSet(PathBuf, Result<(), String>),
+    SetAccess(AccessChange),
     ClosePanel(window::Id),
     /// Show or hide Access in browser `id`'s side panel.
     TogglePanelAccess(window::Id),
@@ -37,12 +35,25 @@ pub(super) enum Event {
     ),
 }
 
+/// New mode bits for the item shown in a Properties window or side panel.
+#[derive(Clone, Debug)]
+pub(super) struct AccessChange {
+    owner: window::Id,
+    path: PathBuf,
+    /// The device and inode read with the item.
+    identity: (u64, u64),
+    shown: u32,
+    mode: u32,
+}
+
 pub(super) struct Window {
     pub(super) paths: Vec<PathBuf>,
     cancellation: Cancellation,
     result: Option<Arc<Result<Vec<Item>, String>>>,
     /// Why the last access change failed, shown beside the access table.
     access_error: Option<String>,
+    /// An access change asked for here has not finished yet.
+    changing_access: bool,
     /// The panel shows Access only on request; the window always shows it.
     pub(super) access_open: bool,
     /// Numeric modes and identities appear only on request.
@@ -65,6 +76,7 @@ impl Window {
             cancellation: Cancellation::default(),
             result: None,
             access_error: None,
+            changing_access: false,
             access_open: false,
             advanced_open: false,
             name_draft: None,
@@ -408,6 +420,43 @@ impl Desktop {
         Task::batch([window::close(id), self.exit_if_empty()])
     }
 
+    /// Read again every view of the items an operation may have changed, so
+    /// each shows what the filesystem now holds. `error` is why it failed; the
+    /// view that asked for a permission change shows it.
+    pub(super) fn refresh_properties(
+        &mut self,
+        changed: impl Fn(&Path) -> bool,
+        error: Option<&str>,
+    ) -> Task<Message> {
+        let again = |shown: &mut Window| {
+            let affected = shown.paths.iter().any(|path| changed(path));
+            if affected {
+                shown.cancellation.cancel();
+                shown.cancellation = Cancellation::default();
+                let asked = std::mem::take(&mut shown.changing_access);
+                shown.access_error = error.filter(|_| asked).map(str::to_owned);
+            }
+            affected
+        };
+        let mut tasks = Vec::new();
+        for (&id, window) in &mut self.properties {
+            if again(window) {
+                tasks.push(read_task(window, move |result| Event::Ready(id, result)));
+            }
+        }
+        for (&id, window) in &mut self.windows {
+            if let Some(panel) = &mut window.properties
+                && again(panel)
+            {
+                let paths = panel.paths.clone();
+                tasks.push(read_task(panel, move |result| {
+                    Event::PanelReady(id, paths, result)
+                }));
+            }
+        }
+        Task::batch(tasks)
+    }
+
     pub(super) fn properties_event(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::Opened(id) => iced::widget::operation::focus(control(id, 1)),
@@ -441,47 +490,30 @@ impl Desktop {
                             .join("\n"),
                     )
                 }),
-            Event::SetAccess(path, identity, mode) => {
-                let done = path.clone();
-                Task::perform(
-                    async move {
-                        crate::file_properties::set_access(&path, identity, mode)
-                            .map_err(|error| error.to_string())
+            Event::SetAccess(change) if change.mode == change.shown => Task::none(),
+            Event::SetAccess(change) => {
+                let id = change.owner;
+                if let Some(shown) = match self.properties.get_mut(&id) {
+                    Some(window) => Some(window),
+                    None => self.panel_mut(id),
+                } {
+                    shown.changing_access = true;
+                }
+                self.submit_file_operation(
+                    Request::Mutation(OperationRequest::SetAccess {
+                        path: change.path.clone(),
+                        identity: change.identity,
+                        mode: change.mode,
+                    }),
+                    super::file_operations::Submission {
+                        origin: None,
+                        owner: id,
+                        dialog: None,
+                        affected: vec![change.path],
+                        reveal: None,
+                        refresh_all: false,
                     },
-                    move |result| Message::Properties(Event::AccessSet(done.clone(), result)),
                 )
-            }
-            Event::AccessSet(path, result) => {
-                // Every view of the item reads it again, so each shows what
-                // the filesystem now holds, whether or not the change applied.
-                let error = result.err();
-                let mut tasks = Vec::new();
-                for (id, window) in &mut self.properties {
-                    if window.paths.contains(&path) {
-                        let id = *id;
-                        let mut next = Window::pending(window.paths.clone());
-                        next.access_error = error.clone();
-                        tasks.push(read_task(&next, move |result| Event::Ready(id, result)));
-                        *window = next;
-                    }
-                }
-                for (id, window) in &mut self.windows {
-                    if let Some(panel) = window
-                        .properties
-                        .as_mut()
-                        .filter(|panel| panel.paths.contains(&path))
-                    {
-                        let id = *id;
-                        let paths = panel.paths.clone();
-                        let mut next = Window::pending(paths.clone());
-                        next.access_error = error.clone();
-                        tasks.push(read_task(&next, move |result| {
-                            Event::PanelReady(id, paths.clone(), result)
-                        }));
-                        *panel = next;
-                    }
-                }
-                Task::batch(tasks)
             }
             Event::TogglePanelAccess(id) => {
                 if let Some(panel) = self
@@ -1005,7 +1037,13 @@ fn access_section<'a>(
             let permissions = metadata.permissions;
             let list = iced::widget::pick_list(choices, selected, move |level: Level| {
                 let mode = (permissions & !(7 << shift)) | (level.bits << shift);
-                Message::Properties(Event::SetAccess(path.clone(), item_identity, mode))
+                Message::Properties(Event::SetAccess(AccessChange {
+                    owner,
+                    path: path.clone(),
+                    identity: item_identity,
+                    shown: permissions,
+                    mode,
+                }))
             })
             .placeholder(permission_label(current))
             .font(font)
@@ -1100,7 +1138,7 @@ fn access_section<'a>(
             &item.filesystem.path,
             metadata,
             if stacked { size + 1.0 } else { body_size },
-            read_only,
+            (owner, read_only),
         ));
     }
     // Numeric modes and identities are for those who ask for them.
@@ -1521,7 +1559,7 @@ fn executable_toggle<'a>(
     path: &Path,
     metadata: &crate::file_properties::Metadata,
     size: f32,
-    read_only: bool,
+    (window, read_only): (window::Id, bool),
 ) -> Element<'a, Message> {
     let appearance = &desktop.configuration.appearance;
     let permissions = metadata.permissions;
@@ -1532,8 +1570,15 @@ fn executable_toggle<'a>(
         permissions | ((permissions & 0o444) >> 2) | 0o100
     };
     let owner = !read_only && metadata.owner == rustix::process::getuid().as_raw();
-    let message = owner
-        .then(|| Message::Properties(Event::SetAccess(path.to_owned(), metadata.identity, mode)));
+    let message = owner.then(|| {
+        Message::Properties(Event::SetAccess(AccessChange {
+            owner: window,
+            path: path.to_owned(),
+            identity: metadata.identity,
+            shown: permissions,
+            mode,
+        }))
+    });
     let toggle = message.clone();
     let mut check = iced::widget::checkbox(executable)
         .label(fl!("files-properties-executable"))

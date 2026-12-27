@@ -75,6 +75,9 @@ fn phrase(label: &str) -> Option<String> {
     if let Some(name) = label.strip_prefix("create folder ") {
         return Some(fl!("files-history-create-folder", name = name.to_owned()));
     }
+    if let Some(name) = label.strip_prefix("change permissions of ") {
+        return Some(fl!("files-history-set-access", name = name.to_owned()));
+    }
     if let Some(name) = label.strip_prefix("create file ") {
         return Some(fl!("files-history-create-file", name = name.to_owned()));
     }
@@ -146,6 +149,10 @@ mod tests {
         assert_eq!(display("Undo rename a to b"), "Undo rename a to b");
         assert_eq!(title("create folder Notes"), "Create folder Notes");
         assert_eq!(display("move 1 item to Trash"), "move 1 item to Trash");
+        assert_eq!(
+            title("change permissions of a.txt"),
+            "Change permissions of a.txt"
+        );
         assert_eq!(display("something new"), "something new");
         assert_eq!(display("rename 3 items"), "rename 3 items");
         assert_eq!(title("create file Notes.txt"), "Create file Notes.txt");

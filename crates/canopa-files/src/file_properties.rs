@@ -65,29 +65,3 @@ pub fn read(paths: &[PathBuf], cancellation: &Cancellation) -> io::Result<Vec<It
         })
         .collect()
 }
-
-/// Set `mode` on the item at `path` if it is still the regular file or folder
-/// `identity` names. A symbolic link is never followed: its target's access is
-/// not the link's to change, and a link swapped in since the item was shown is
-/// refused like any other replacement.
-pub fn set_access(path: &std::path::Path, identity: (u64, u64), mode: u32) -> io::Result<()> {
-    use rustix::fs::{FileType, Mode, OFlags};
-    let changed = || io::Error::other(fl!("files-properties-access-changed"));
-    let handle = rustix::fs::open(
-        path,
-        OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-        Mode::empty(),
-    )?;
-    let stat = rustix::fs::fstat(&handle)?;
-    let kind = FileType::from_raw_mode(stat.st_mode);
-    if !matches!(kind, FileType::RegularFile | FileType::Directory)
-        || (stat.st_dev, stat.st_ino) != identity
-    {
-        return Err(changed());
-    }
-    // An O_PATH descriptor cannot be fchmod'ed; its /proc link names exactly
-    // this inode without resolving the pathname again.
-    let pinned = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&handle));
-    rustix::fs::chmod(pinned.as_str(), Mode::from_raw_mode(mode & 0o7777))?;
-    Ok(())
-}

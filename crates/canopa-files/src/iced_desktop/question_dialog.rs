@@ -92,6 +92,10 @@ fn choices(conflict: &UndoConflict) -> Vec<(String, UndoChoice)> {
             (fl!("files-undo-keep-remaining"), KeepItem),
             (fl!("files-conflict-skip"), Skip),
         ]),
+        ChangedAccess => choices.extend([
+            (fl!("files-undo-finish-step"), FinishStep),
+            (fl!("files-conflict-skip"), Skip),
+        ]),
         MergeSource | MergeDestination => choices.extend([
             (fl!("files-undo-finish-merge"), FinishStep),
             (fl!("files-conflict-skip"), Skip),
@@ -153,6 +157,7 @@ fn explanation(source: UndoSource) -> String {
         UnavailableCreatedFolder => fl!("files-undo-explain-unavailable-created-folder"),
         MergeRemainder => fl!("files-undo-explain-merge-remainder"),
         MergeSource | MergeDestination => fl!("files-undo-explain-merge"),
+        ChangedAccess => fl!("files-undo-explain-changed-access"),
         ChangedCopy => fl!("files-undo-explain-changed-copy"),
         ChangedRetained => fl!("files-undo-explain-changed-retained"),
         ChangedMove | ChangedCrossMove => fl!("files-undo-explain-changed-move"),

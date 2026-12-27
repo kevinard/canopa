@@ -79,7 +79,10 @@ impl Receipt {
 }
 
 fn require_kind(change: &Change) -> io::Result<()> {
-    if matches!(change, Change::CreatedFolder { .. } | Change::Rename { .. }) {
+    if matches!(
+        change,
+        Change::Access { .. } | Change::CreatedFolder { .. } | Change::Rename { .. }
+    ) {
         Ok(())
     } else {
         Err(invalid("Unsupported ordinary mutation completion record"))
