@@ -126,5 +126,6 @@ to the app rule after a restart, which still hides content by default.
 - Freedesktop clients get no reply composer (no KDE `inline-reply` capability yet).
 - Fullscreen detection is a geometry heuristic. A window that fills an output
   without fullscreen and without a bar also counts.
-- The installed GTK portal backend still filters v2 fields before Canopa
-  (`xdg-notification-portal-v2.md`); these features need Canopa's backend selected.
+- The installed GTK portal backend still filters v2 fields before Canopa; these
+  features need Canopa's backend selected. The tested frontend versions are in
+  [maintaining](../maintaining.md#notification-portal-check).
