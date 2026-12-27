@@ -187,7 +187,9 @@ on cancellation. The frontend still owns document access.
 
 Account, Print and Print Recovery embed [`chooser_ui.rs`](../../crates/canopa-portal/src/chooser_ui.rs)
 in their own dialog. Both picker hosts share target preparation, filename/MIME
-filtering and the retained-parent check for New folder. Accepting Save returns
+filtering and the retained-parent check for New folder. Both decide the file type
+filter once per listing (`Browser::set_entry_filter`) and build only the rows near
+the viewport, so folders with 100,000 entries stay usable. Accepting Save returns
 a destination for the caller to write. New folder anchors `mkdirat` to the
 reviewed parent, and existing files require explicit replacement confirmation.
 

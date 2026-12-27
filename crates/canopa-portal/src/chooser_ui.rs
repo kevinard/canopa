@@ -24,7 +24,6 @@ use iced::{
 const FILES_KEY: &str = "chooser-files";
 
 use std::{
-    collections::BTreeSet,
     ffi::OsString,
     io,
     os::unix::ffi::{OsStrExt, OsStringExt},
@@ -209,10 +208,26 @@ pub(crate) struct Picker {
     writable: bool,
     last_click: Option<(PathBuf, std::time::Instant)>,
     hovered: Option<PathBuf>,
+    files: ListView,
+    parents: ListView,
     /// Keyboard input drives the file list: no field has been typed into or
     /// focused since the last arrow key or row click. The cursor row then
     /// holds accessibility focus.
     list_focus: bool,
+}
+
+/// Where a list is scrolled, as it last reported. Only rows near the viewport
+/// are built. Zero until the list has more rows than fit.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ListView {
+    offset: f32,
+    height: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum List {
+    Files,
+    Parents,
 }
 
 struct FolderDraft {
@@ -247,6 +262,7 @@ pub(crate) enum Message {
     ParentLoaded(u64, Option<Directory>),
     Select(PathBuf),
     Hover(PathBuf, bool),
+    Scrolled(List, ListView),
     Activate(PathBuf),
     Event(Event),
     Hidden(bool),
@@ -301,6 +317,8 @@ impl Picker {
             writable: true,
             last_click: None,
             hovered: None,
+            files: ListView::default(),
+            parents: ListView::default(),
             list_focus: true,
             scan: canopa_files::Cancellation::default(),
         };
@@ -345,6 +363,7 @@ impl Picker {
         self.overwrite = None;
         self.new_folder = None;
         self.search.clear();
+        self.filter_entries();
         self.filtering = false;
         self.last_click = None;
         self.hovered = None;
@@ -355,25 +374,56 @@ impl Picker {
     }
 
     fn entries(&self) -> Vec<&canopa_files::browse::Entry> {
-        self.browser.as_ref().map_or_else(Vec::new, |browser| {
-            browser
-                .visible_entries()
-                .into_iter()
-                .filter(|e| {
-                    (e.is_directory()
-                        || (!self.request.directory
-                            && self
-                                .request
-                                .current_filter
-                                .as_ref()
-                                .is_none_or(|f| self.mime.matches(f, &e.path))))
-                        && (self.search.is_empty()
-                            || e.name()
-                                .to_lowercase()
-                                .contains(&self.search.to_lowercase()))
-                })
-                .collect()
-        })
+        self.browser
+            .as_ref()
+            .map_or_else(Vec::new, Browser::visible_entries)
+    }
+
+    /// Show folders, the current filter's files and names containing the search.
+    fn filter_entries(&mut self) {
+        let Some(browser) = &mut self.browser else {
+            return;
+        };
+        let directories = self.request.directory;
+        let matcher = self
+            .request
+            .current_filter
+            .as_ref()
+            .map(|filter| self.mime.matcher(filter));
+        let search = self.search.to_lowercase();
+        browser.set_entry_filter(move |entry| {
+            (entry.is_directory()
+                || !directories
+                    && matcher
+                        .as_ref()
+                        .is_none_or(|matcher| matcher.matches(&entry.path)))
+                && (search.is_empty() || entry.name().to_lowercase().contains(&search))
+        });
+    }
+
+    /// Scroll the file list as little as shows the cursor row; to the top
+    /// without one.
+    fn reveal_cursor(&mut self) -> Task<Message> {
+        let cursor = self.browser.as_ref().and_then(Browser::focused);
+        let index =
+            cursor.and_then(|cursor| self.entries().iter().position(|entry| entry.path == cursor));
+        let ListView { offset, height } = self.files;
+        let top = index.map_or(0.0, |index| {
+            index as f32 * presentation::row_height(&self.visuals.appearance)
+        });
+        let bottom = index.map_or(0.0, |_| {
+            top + presentation::row_height(&self.visuals.appearance) + presentation::LIST_MARGIN
+        });
+        let offset = if top < offset || height <= 0.0 {
+            top
+        } else {
+            offset.max(bottom - height)
+        };
+        self.files.offset = offset;
+        iced::widget::operation::scroll_to(
+            presentation::FILES_SCROLL,
+            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: offset },
+        )
     }
 
     pub(crate) fn take_file_target(&mut self) -> Option<Arc<crate::print::file_target::Reviewed>> {
@@ -519,10 +569,12 @@ impl Picker {
             Message::CloseNameFilter => {
                 self.filtering = false;
                 self.search.clear();
+                self.filter_entries();
             }
             Message::Search(value) => {
                 self.list_focus = false;
                 self.search = value;
+                self.filter_entries();
                 if let Some(b) = self.browser.as_mut() {
                     b.clear_selection();
                 }
@@ -615,24 +667,28 @@ impl Picker {
                             }
                             browser.clear_selection();
                         } else {
-                            let mut browser = Browser::new(directory);
+                            self.browser = Some(Browser::new(directory));
+                            self.filter_entries();
                             if initial
                                 && let Some(path) =
                                     self.request.current_file.as_deref().and_then(path_bytes)
+                                && let Some(browser) = &mut self.browser
                             {
                                 browser.reveal_selection(vec![path]);
                             }
-                            self.browser = Some(browser);
                         }
+                        self.files.offset = 0.0;
+                        let reveal = self.reveal_cursor();
                         if let Some(parent) = parent {
                             let cancel = self.scan.clone();
-                            return Task::perform(
+                            return reveal.chain(Task::perform(
                                 worker(move || Directory::read_cancellable(parent, &cancel).ok()),
                                 move |result| {
                                     Message::ParentLoaded(revision, result.ok().flatten())
                                 },
-                            );
+                            ));
                         }
+                        return reveal;
                     }
                     Err(error) => {
                         self.error = Some(error);
@@ -653,12 +709,9 @@ impl Picker {
                     self.hovered = None;
                 }
             }
+            Message::Scrolled(List::Files, view) => self.files = view,
+            Message::Scrolled(List::Parents, view) => self.parents = view,
             Message::Select(path) => {
-                let visible: BTreeSet<_> = self
-                    .entries()
-                    .into_iter()
-                    .map(|entry| entry.path.clone())
-                    .collect();
                 let now = std::time::Instant::now();
                 let double = self.last_click.as_ref().is_some_and(|(previous, at)| {
                     previous == &path && now.duration_since(*at).as_millis() < 400
@@ -679,12 +732,6 @@ impl Picker {
                         SelectionMode::Replace
                     };
                     browser.select(&path, mode);
-                    let selected = browser
-                        .selected()
-                        .intersection(&visible)
-                        .cloned()
-                        .collect::<Vec<_>>();
-                    browser.set_selection(selected);
                 }
                 if self.request.mode == Mode::Save && !directory {
                     self.name = path
@@ -730,6 +777,7 @@ impl Picker {
             }
             Message::Filter(index) => {
                 self.request.current_filter = self.request.filters.get(index).cloned();
+                self.filter_entries();
                 if let Some(b) = self.browser.as_mut() {
                     b.clear_selection();
                 }
@@ -894,21 +942,20 @@ impl Picker {
                     }
                     return self.update(Message::Accept);
                 } else if matches!(key, Key::Named(Named::ArrowUp | Named::ArrowDown)) {
-                    let paths: Vec<_> =
-                        self.entries().into_iter().map(|e| e.path.clone()).collect();
-                    if !paths.is_empty() {
-                        let current = self
-                            .browser
-                            .as_ref()
-                            .and_then(|b| b.focused())
-                            .and_then(|path| paths.iter().position(|p| p == path));
-                        let index = match current {
-                            Some(i) if key == Key::Named(Named::ArrowUp) => i.saturating_sub(1),
-                            Some(i) => (i + 1).min(paths.len() - 1),
-                            None => 0,
-                        };
+                    let entries = self.entries();
+                    let cursor = self.browser.as_ref().and_then(Browser::focused);
+                    let next = match cursor
+                        .and_then(|cursor| entries.iter().position(|entry| entry.path == cursor))
+                    {
+                        Some(i) if key == Key::Named(Named::ArrowUp) => i.saturating_sub(1),
+                        Some(i) => (i + 1).min(entries.len() - 1),
+                        None => 0,
+                    };
+                    if let Some(path) = entries.get(next).map(|entry| entry.path.clone()) {
                         self.last_click = None;
-                        return self.update(Message::Select(paths[index].clone()));
+                        return self
+                            .update(Message::Select(path))
+                            .chain(self.reveal_cursor());
                     }
                 }
             }

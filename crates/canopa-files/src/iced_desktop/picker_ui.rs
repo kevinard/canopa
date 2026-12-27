@@ -235,15 +235,18 @@ impl Picker {
     }
 
     pub fn filter(&self, browser: &mut Browser) {
-        let filter = self.request.current_filter.clone();
         let directories = self.request.directory;
-        let mime = self.mime.clone();
+        let matcher = self
+            .request
+            .current_filter
+            .as_ref()
+            .map(|filter| self.mime.matcher(filter));
         browser.set_entry_filter(move |entry| {
             entry.is_directory()
                 || !directories
-                    && filter
+                    && matcher
                         .as_ref()
-                        .is_none_or(|filter| mime.matches(filter, &entry.path))
+                        .is_none_or(|matcher| matcher.matches(&entry.path))
         });
     }
 
