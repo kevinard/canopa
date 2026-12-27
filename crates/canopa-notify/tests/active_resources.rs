@@ -497,7 +497,13 @@ async fn resident_actions_keep_capacity_until_dismissal_and_nonresident_actions_
 #[tokio::test]
 async fn raw_image_budget_preserves_rejected_and_dropped_replacements_and_releases_silenced_images()
 {
-    let daemon = daemon_support::open_headless_daemon().await;
+    let temp = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(daemon_support::without_cooldown(
+        DaemonOptions::headless(temp.path().join("history.db")),
+        temp.path(),
+    ))
+    .await
+    .unwrap();
     let small = daemon
         .receive_notification(NotificationInput {
             transient: false,

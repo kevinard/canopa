@@ -205,7 +205,7 @@ async fn icon_configuration_loads_and_reloads_without_reclassifying_notification
         );
         assert_eq!(daemon.configuration_status().generation, generation);
         daemon
-            .receive_notification(notification("Mail", "Still configured"))
+            .receive_notification(notification(invalid, "Still configured"))
             .await
             .unwrap();
         assert_eq!(

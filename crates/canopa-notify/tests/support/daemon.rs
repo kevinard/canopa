@@ -25,3 +25,11 @@ pub async fn open_headless_daemon() -> HeadlessDaemon {
         daemon,
     }
 }
+
+/// Turn the burst cooldown off for tests that send many notifications from one
+/// application on purpose.
+pub fn without_cooldown(options: DaemonOptions, directory: &std::path::Path) -> DaemonOptions {
+    let path = directory.join("without-cooldown.kdl");
+    std::fs::write(&path, "cooldown enabled=#false\n").unwrap();
+    options.with_configuration_file(path)
+}

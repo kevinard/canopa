@@ -1,5 +1,8 @@
 // Omit nodes to use their defaults. Configuration changes apply to future receipts.
 sound enabled=#true theme="freedesktop" default="message-new-instant"
+// After 5 notifications from one application within 10 seconds, its next ones go
+// to the Center without a banner or sound. enabled=#false turns this off.
+cooldown enabled=#true limit=5 seconds=10
 // Icons follow the desktop icon theme; icons theme="NAME" pins one instead.
 icons scale=1
 
