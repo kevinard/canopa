@@ -67,7 +67,7 @@ pub use link_opening::{
 };
 pub use notification_id::InternalNotificationId;
 pub use notification_link::NotificationLink;
-pub use notification_server_intake::NotificationServerRequest;
+pub use notification_server_intake::{INLINE_REPLY_ACTION, NotificationServerRequest};
 pub use preferences::{
     AppPreferences, BreakThrough, ClockTime, DoNotDisturbPreferences, DoNotDisturbReason,
     DoNotDisturbRequest, DoNotDisturbSchedule, DoNotDisturbStatus, LockScreenVisibility,
@@ -611,6 +611,11 @@ impl Daemon {
 
     pub fn supports_sound(&self) -> bool {
         self.runtime.supports_sound()
+    }
+
+    /// Whether banners can offer a reply field.
+    pub fn supports_replies(&self) -> bool {
+        self.runtime.supports_replies()
     }
 
     pub fn presentation_error(&self) -> Option<String> {

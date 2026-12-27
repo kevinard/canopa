@@ -1,7 +1,8 @@
 //! Freedesktop wire contract, live identity, and authoritative signal publication.
-use canopa_notify::{Daemon, NotificationServerRequest, SenderEvent};
+use canopa_notify::{Daemon, INLINE_REPLY_ACTION, NotificationServerRequest, SenderEvent};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use zbus::object_server::SignalEmitter;
 use zbus::zvariant::OwnedValue;
 
@@ -36,6 +37,9 @@ const IMPLEMENTED_SPECIFICATION_CAPABILITIES: &[&str] = &[
     "persistence",
 ];
 const ACTIVATION_TOKEN_EXTENSION_CAPABILITY: &str = "activation-token";
+/// KDE's extension: an `inline-reply` action opens a text field, and the text
+/// comes back in `NotificationReplied`.
+const INLINE_REPLY_EXTENSION_CAPABILITY: &str = INLINE_REPLY_ACTION;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CapabilityAdvertisement {
@@ -44,7 +48,7 @@ struct CapabilityAdvertisement {
 }
 
 impl CapabilityAdvertisement {
-    fn for_runtime(sound: bool, activation_token: bool, links: bool) -> Self {
+    fn for_runtime(sound: bool, activation_token: bool, links: bool, reply: bool) -> Self {
         let mut specification = IMPLEMENTED_SPECIFICATION_CAPABILITIES.to_vec();
         if links {
             specification.push("body-hyperlinks");
@@ -56,6 +60,9 @@ impl CapabilityAdvertisement {
         let mut extensions = Vec::new();
         if activation_token {
             extensions.push(ACTIVATION_TOKEN_EXTENSION_CAPABILITY);
+        }
+        if reply {
+            extensions.push(INLINE_REPLY_EXTENSION_CAPABILITY);
         }
 
         Self {
@@ -78,6 +85,7 @@ fn capability_advertisement(daemon: &Daemon) -> CapabilityAdvertisement {
         daemon.supports_sound(),
         daemon.supports_activation_tokens(),
         daemon.link_opening_status().available,
+        daemon.supports_replies(),
     )
 }
 
@@ -118,6 +126,9 @@ impl NotificationServer {
                     let sender_id = self.sender_ids.prepare(replaces_id)?;
                     // A wire ID is never a SQLite row ID. Resolve under the mutation boundary.
                     input.replaces_id = sender_id.replacement_target;
+                    // Progress and volume updates do not chime again, unless the
+                    // sender asks for a sound.
+                    input.suppress_sound |= input.replaces_id.is_some() && input.sound.is_none();
                     resolved.set(sender_id).unwrap();
                     Ok(input)
                 },
@@ -176,6 +187,13 @@ impl NotificationServer {
     ) -> zbus::Result<()>;
 
     #[zbus(signal)]
+    async fn notification_replied(
+        emitter: &SignalEmitter<'_>,
+        id: u32,
+        text: &str,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
     async fn activation_token(
         emitter: &SignalEmitter<'_>,
         id: u32,
@@ -203,6 +221,8 @@ async fn start_notification_server(
     Ok(connection)
 }
 
+/// Serve the notification interfaces. They answer calls once this returns, so the
+/// caller may then take the bus names that clients wait for.
 pub(crate) async fn attach_notification_server(
     connection: zbus::Connection,
     daemon: Daemon,
@@ -230,7 +250,29 @@ async fn attach_with_ids(
             NotificationServer { daemon, sender_ids },
         )
         .await?;
+    wait_for_dispatch(&connection).await?;
     Ok(NotificationServerHandle(handle))
+}
+
+/// zbus starts reading method calls in a task and never answers one that arrived
+/// earlier. Ping ourselves until that task runs.
+async fn wait_for_dispatch(connection: &zbus::Connection) -> anyhow::Result<()> {
+    let ping = || {
+        connection.call_method(
+            connection.unique_name().map(|name| name.as_str()),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.DBus.Peer"),
+            "Ping",
+            &(),
+        )
+    };
+    for _ in 0..100 {
+        if let Ok(answer) = tokio::time::timeout(Duration::from_millis(100), ping()).await {
+            answer?;
+            return Ok(());
+        }
+    }
+    anyhow::bail!("the notification interface does not answer on D-Bus")
 }
 
 struct DbusSenderPublisher {
@@ -311,14 +353,19 @@ impl canopa_notify::SenderEventPublisher for DbusSenderPublisher {
             SenderEvent::NotificationClosed {
                 notification_id, ..
             } => self.sender_ids.retire(*notification_id),
+            // As in KDE, a reply is one `NotificationReplied`, without `ActionInvoked`.
+            SenderEvent::ActionInvoked { action_key, .. } if action_key == INLINE_REPLY_ACTION => {
+                None
+            }
             SenderEvent::ActivationToken {
                 notification_id, ..
             }
             | SenderEvent::ActionInvoked {
                 notification_id, ..
+            }
+            | SenderEvent::ReplyText {
+                notification_id, ..
             } => self.sender_ids.sender_id(*notification_id),
-            // Freedesktop notifications are never offered a reply composer.
-            SenderEvent::ReplyText { .. } => None,
         };
         let queue = self.queue.clone();
         Box::pin(async move {
@@ -368,7 +415,9 @@ async fn emit_sender_event(
         SenderEvent::ActionInvoked { action_key, .. } => {
             emitter.action_invoked(sender_id, action_key).await?;
         }
-        SenderEvent::ReplyText { .. } => {}
+        SenderEvent::ReplyText { text, .. } => {
+            emitter.notification_replied(sender_id, text).await?;
+        }
         SenderEvent::NotificationClosed { reason, .. } => {
             emitter
                 .notification_closed(sender_id, close_reason_code(*reason))

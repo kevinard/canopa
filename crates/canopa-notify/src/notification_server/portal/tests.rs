@@ -563,7 +563,12 @@ async fn inline_replies_reach_the_signal_and_exported_actions_after_their_target
         .await
         .unwrap();
     // The Center offers "Reply…" for the live item.
-    assert!(fixture.active_items().await[0].can_reply);
+    let item = fixture.active_items().await.remove(0);
+    assert!(item.can_reply);
+    assert!(
+        item.actions.is_empty(),
+        "the button without text is not offered beside it"
+    );
     assert!(
         fixture
             .daemon
