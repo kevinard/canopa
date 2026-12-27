@@ -23,6 +23,8 @@ mod compositor_suppression;
 mod control_adapters;
 mod notification_server;
 mod startup;
+#[cfg(test)]
+mod test_language;
 
 use notification_server::attach_notification_server;
 

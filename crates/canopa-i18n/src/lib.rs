@@ -17,6 +17,7 @@
 pub mod format;
 mod negotiate;
 pub mod pseudo;
+pub mod testing;
 
 /// The date and time types `format` takes, for crates without their own Chrono.
 pub use chrono;

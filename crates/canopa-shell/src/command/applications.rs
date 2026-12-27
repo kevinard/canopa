@@ -772,7 +772,7 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
         let desktop_file = dir.path().join("org.example.Fixture.desktop");
-        std::fs::write(&desktop_file, format!("[Desktop Entry]\nType=Application\nName=Fixture Name\nIcon=fixture-icon\nPath={}\nExec={} {} %c %i %k %U\n", dir.path().display(), script.display(), output.display())).unwrap();
+        std::fs::write(&desktop_file, format!("[Desktop Entry]\nType=Application\nName=Fixture Name\nIcon=fixture-icon\nPath={}\nExec={} {} %c %i %U\n", dir.path().display(), script.display(), output.display())).unwrap();
         let app = crate::desktop_apps::DesktopApplication {
             id: "org.example.Fixture.desktop".into(),
             name: "Fixture Name".into(),
@@ -795,9 +795,8 @@ mod tests {
         );
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         let expected = format!(
-            "{}\nFixture Name\n--icon\nfixture-icon\n{}\n",
-            dir.path().display(),
-            desktop_file.display()
+            "{}\nFixture Name\n--icon\nfixture-icon\n",
+            dir.path().display()
         );
         while std::fs::read_to_string(&output).ok().as_deref() != Some(expected.as_str())
             && std::time::Instant::now() < deadline

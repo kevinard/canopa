@@ -58,6 +58,13 @@ When adding a test file, register it as a module in that crate's
 `tests/integration.rs`. Keep process-global mutations in isolated subprocesses;
 `--exact` filters for subprocesses must include the module prefix.
 
+## Cross-filesystem cases
+
+The Files crash-recovery tests move and copy between the temporary folder and the
+crate directory, and fail with "needs distinct devices" or `left != right` when both
+are on one filesystem. Keep `/tmp` (or `TMPDIR`) on another device than the checkout,
+such as the usual tmpfs; `check.yml` mounts one on the hosted runners.
+
 ## btrfs cases
 
 Files uses btrfs clones and extent maps when they are available

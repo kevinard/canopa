@@ -16,6 +16,10 @@ jobs:
       matrix:
         profile: [core, desktop]
     steps:
+      # The cross-filesystem Files tests need /tmp on another device than the
+      # checkout, as on a desktop; hosted runners keep both on one disk.
+      - name: Mount /tmp as tmpfs
+        run: sudo mount -t tmpfs -o mode=1777,size=6G tmpfs /tmp
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:

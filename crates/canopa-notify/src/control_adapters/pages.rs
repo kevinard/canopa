@@ -790,6 +790,8 @@ mod tests {
 
     #[test]
     fn exact_escaped_byte_boundary_preserves_action_continuation_and_rejected_controls() {
+        // The measured frame contains translated labels.
+        let _english = crate::test_language::english();
         let cursor: NotificationCenterCursor =
             serde_json::from_value(serde_json::json!({"created_at": 1, "id": 1})).unwrap();
         for fitting_actions in [0, 1] {
@@ -881,6 +883,7 @@ mod tests {
 
     #[tokio::test]
     async fn grouped_view_collapses_apps_and_settings_offers_do_not_disturb() {
+        let _english = crate::test_language::english();
         let directory = tempfile::tempdir().unwrap();
         let daemon = canopa_notify::Daemon::open(canopa_notify::DaemonOptions::headless(
             directory.path().join("history.db"),

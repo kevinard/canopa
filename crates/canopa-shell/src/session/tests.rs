@@ -47,6 +47,9 @@ async fn blocked_and_denied_requests_are_explained() {
 
 #[test]
 fn failure_notices_are_translated() {
+    if !canopa_i18n::isolated_test!() {
+        return;
+    }
     let english = crate::i18n_testing::english();
     let english_notice = notice(&Failure::TimedOut, SessionAction::Reboot);
     assert_eq!(english_notice.summary, "Couldn't restart");
