@@ -532,7 +532,7 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
     ]
     .spacing(6);
     let scope = row![
-        chrome::section_title(appearance, fl!("files-preferences-page-locations")),
+        chrome::section_title(appearance, fl!("files-menu-locations")),
         action(
             fl!("files-trash-all-locations"),
             "all",

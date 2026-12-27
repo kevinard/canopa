@@ -902,12 +902,19 @@ fn contents<'a>(desktop: &'a Desktop, editor: &'a Editor, wide: bool) -> Element
                 })
                 .padding(canopa_ui::content_padding(appearance.style(UiKind::Input)))
                 .style(move |theme, status| view::input_style(&input_appearance, theme, status));
+            let edit = move |value| Message::ActionEditor(Event::Edit(target, which, value));
+            let mut node = super::accessibility_ui::Node::text_input(label.clone(), value)
+                .key(format!("files-action-field-{which:?}"))
+                .read_only(!enabled);
             if enabled {
-                input = input.on_input(move |value| {
-                    Message::ActionEditor(Event::Edit(target, which, value))
-                });
+                input = input.on_input(edit);
+                node = node.on_text(edit);
             }
-            column![text(label).size(label_size).font(font), input].spacing(4)
+            column![
+                text(label).size(label_size).font(font),
+                super::accessibility_ui::semantic(node, input)
+            ]
+            .spacing(4)
         };
         let section = |label: String| chrome::section_title(appearance, label);
         let divider = || iced::widget::rule::horizontal(1).style(chrome::divider);

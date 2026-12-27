@@ -1906,6 +1906,130 @@
       ]
     },
     {
+      "id": "files-iced-browsing-dark",
+      "script": "verify-files.py",
+      "args": ["--binary", "{files}", "--iced-browsing-only", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-browsing-light",
+      "script": "verify-files.py",
+      "args": ["--binary", "{files}", "--iced-browsing-only", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-interface-dark",
+      "script": "verify-files.py",
+      "args": ["--binary", "{files}", "--iced-interface-only", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-interface-light",
+      "script": "verify-files.py",
+      "args": ["--binary", "{files}", "--iced-interface-only", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-watch-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "watch", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-watch-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "watch", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-deletion-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "deletion", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-deletion-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "deletion", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-open-with-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "open-with", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-open-with-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "open-with", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-archives-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "archives", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-archives-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "archives", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-creation-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "creation", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-creation-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "creation", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-recent-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "recent", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-recent-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "recent", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-thumbnails-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "thumbnails", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"],
+      "requires": ["bwrap"]
+    },
+    {
+      "id": "files-iced-thumbnails-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "thumbnails", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"],
+      "requires": ["bwrap"]
+    },
+    {
+      "id": "files-iced-search-filters-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "search-filters", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-search-filters-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "search-filters", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-network-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "network", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"],
+      "requires": ["gvfsd"]
+    },
+    {
+      "id": "files-iced-network-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "network", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"],
+      "requires": ["gvfsd"]
+    },
+    {
+      "id": "files-iced-live-preferences-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "live-preferences", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-live-preferences-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "live-preferences", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
       "id": "session-stasis",
       "script": "verify-stasis.py",
       "requires": ["stasis"],

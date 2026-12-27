@@ -1628,46 +1628,47 @@ fn search_filters<'a>(
         target: search_ui::Target,
     ) -> Element<'a, Message> {
         let appearance = &desktop.configuration.appearance;
-        let selected = choices
-            .iter()
-            .find(|choice| choice.value == current)
-            .cloned();
-        let value = selected
-            .as_ref()
-            .map(|choice| choice.label.clone())
-            .unwrap_or_default();
-        let list = iced::widget::pick_list(choices, selected, move |choice: Choice<T>| {
+        let selected = choices.iter().position(|choice| choice.value == current);
+        let update = move |choice: Choice<T>| {
             Message::Search(search_ui::Event::Filters(target, update(choice.value)))
-        })
-        .font(canopa_ui::font(appearance))
-        .text_size(appearance.typography().label_size.px())
-        .padding(iced::Padding {
-            top: 4.0,
-            bottom: 4.0,
-            left: 10.0,
-            right: 26.0,
-        })
-        .handle(iced::widget::pick_list::Handle::None)
-        .style(move |theme, status| {
-            let mut style = iced::widget::pick_list::default(theme, status);
-            style.background = chrome::ink(appearance, ColorRole::Raised).into();
-            style.border.radius = 8.0.into();
-            style.border.color = match status {
-                iced::widget::pick_list::Status::Active => {
-                    chrome::ink(appearance, ColorRole::Border).scale_alpha(0.6)
-                }
-                _ => chrome::ink(appearance, ColorRole::Accent),
-            };
-            style
-        })
-        .menu_style(move |theme| {
-            let mut style = iced::widget::overlay::menu::default(theme);
-            style.border.radius = 8.0.into();
-            style.background = chrome::ink(appearance, ColorRole::Raised).into();
-            style.selected_background = chrome::ink(appearance, ColorRole::AccentSurface).into();
-            style.selected_text_color = chrome::ink(appearance, ColorRole::Text);
-            style
-        });
+        };
+        let options = choices
+            .iter()
+            .map(|choice| (choice.label.clone(), update(choice.clone())))
+            .collect();
+        let node = a11y::combo_box(key, name, options, selected);
+        let selected = selected.map(|index| choices[index].clone());
+        let list = iced::widget::pick_list(choices, selected, update)
+            .font(canopa_ui::font(appearance))
+            .text_size(appearance.typography().label_size.px())
+            .padding(iced::Padding {
+                top: 4.0,
+                bottom: 4.0,
+                left: 10.0,
+                right: 26.0,
+            })
+            .handle(iced::widget::pick_list::Handle::None)
+            .style(move |theme, status| {
+                let mut style = iced::widget::pick_list::default(theme, status);
+                style.background = chrome::ink(appearance, ColorRole::Raised).into();
+                style.border.radius = 8.0.into();
+                style.border.color = match status {
+                    iced::widget::pick_list::Status::Active => {
+                        chrome::ink(appearance, ColorRole::Border).scale_alpha(0.6)
+                    }
+                    _ => chrome::ink(appearance, ColorRole::Accent),
+                };
+                style
+            })
+            .menu_style(move |theme| {
+                let mut style = iced::widget::overlay::menu::default(theme);
+                style.border.radius = 8.0.into();
+                style.background = chrome::ink(appearance, ColorRole::Raised).into();
+                style.selected_background =
+                    chrome::ink(appearance, ColorRole::AccentSurface).into();
+                style.selected_text_color = chrome::ink(appearance, ColorRole::Text);
+                style
+            });
         let list = iced::widget::stack![
             list,
             container(desktop.icons.chrome(Icon::Down, 12.0, 0.75))
@@ -1679,7 +1680,7 @@ fn search_filters<'a>(
                     ..Default::default()
                 }),
         ];
-        semantic(Node::combo_box(name, value).key(key), list)
+        semantic(node, list)
     }
     let kinds = [
         KindFilter::Any,

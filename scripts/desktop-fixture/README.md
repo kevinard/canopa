@@ -110,6 +110,8 @@ in CI, the runner refuses to start instead.
 | `wayland-info` | `files-clipboard-protocol` | Install wayland-utils |
 | `cage`, `weston` | `greeter-cage`, `greeter-weston` | Install the compositor |
 | `stasis` | `session-stasis` | Pass `--stasis PATH` |
+| `gvfsd` | `files-iced-network-*` | Install GVFS with its WebDAV backend |
+| `bwrap` | `files-iced-thumbnails-*` | Install bubblewrap |
 | `drag_transport` | `files-dnd-transport`, `files-dnd-cancel-control` | `bash scripts/cargo.sh build -p canopa-files --example drag_transport`, beside the `--files` binary |
 | `niri-fork` | `files-dnd-cancel-control`, `files-dnd-cancel-gtk-receiver` | Pass `--niri` a build from `scripts/build-niri.py` or the packaged `/usr/lib/canopa/niri`; recognized by the full commit in its version |
 
@@ -122,7 +124,7 @@ Manifest rules, checked on every invocation (including `--list`, which runs in
   are `{shell}`, `{notify}`, `{files}`, `{session}`, `{greeter}`, `{polkit}`,
   `{pinentry}` and `{stasis}`;
 - `requires` lists command names looked up on `PATH`, or `drag_transport`,
-  `niri-fork` and `stasis`;
+  `gvfsd`, `niri-fork` and `stasis`;
 - every `scripts/verify-*.py`, plus `test-desktop.py` and `test-fork-desktop.py`,
   is used by at least one case. Add a manifest entry when you add a verifier.
 
@@ -191,10 +193,14 @@ mutually exclusive:
 | `conflicts`, `move-conflicts`, `question-focus`, `mixed-copy`, `mixed-move`, `unavailable` | `files-iced-conflicts.py`, `files-iced-mixed-conflicts.py`, `files-iced-unavailable.py` |
 | `continuation`, `dismissal`, `transfer-completion`, `claim-review`, `prepared-rename` | `files-iced-continuation.py`, `-dismissal.py`, `-transfer-completion.py`, `-claim-review.py`, `-prepared-rename.py` |
 
+`--iced-views-only` is not in the matrix. Its driver expects view shortcuts to be
+saved, but they now change only the current tab (see [Files](../../docs/files.md)).
+
 Other Files verifiers:
 
 | Script | Covers |
 | --- | --- |
+| `verify-files-features.py` | One feature per `--case`: `watch`, `deletion`, `open-with`, `archives`, `creation`, `recent`, `thumbnails`, `search-filters`, `network`, `live-preferences`. Finds controls by role and name in the accessibility tree and checks results on disk. |
 | `verify-files-dnd-transport.py` | Iced drag transport against the independent GTK peer `files-dnd-transport-peer.py`. Needs the `drag_transport` example next to `--binary` (`bash scripts/cargo.sh build -p canopa-files --example drag_transport`). `--cancel-control` repeats cancellation with a GTK source; `--gtk-receiver` uses GTK on both sides; `--compositor sway` is allowed only with both, at scale 1. |
 | `verify-files-clipboard.py` | File clipboard service against independent `wl-copy`/`wl-paste` peers |
 | `verify-file-device-catalog.py` | Headless device catalog against the private GIO provider (`--drives` adds Stop/Eject) |
@@ -209,6 +215,8 @@ Files fixtures in this directory:
 - `files-volume-monitor.c`: a GIO volume-monitor module loaded only through the
   fixture's `GIO_EXTRA_MODULES`. It simulates volumes, drives, mounts and removal;
   no real device is touched.
+- `files-webdav.py`: read-only WebDAV server on loopback for the `network` case,
+  mounted by a private `gvfsd`.
 - `files-notifications.py`: private `org.freedesktop.Notifications` receiver.
 - `files-media.py`: generates the media files with FFmpeg and runs private
   PipeWire/PipeWire-Pulse for recorded playback checks.
@@ -354,7 +362,7 @@ code with `wayland-scanner`, then `cc ... -lwayland-client`).
 | `polkit.py`, `polkit-session.c` | Private polkit authority and native-session test double | `verify-polkit.py` |
 | `nss.c` | Synthetic NSS enumeration, active only in the isolated helper | `verify-greeter.py`, `test-nss-discovery.py` |
 | `session-keyboard.c` | Named keys, typed text and alternate keymaps; works through kiosk compositors | greeter, polkit, pinentry, wallpaper |
-| `session-a11y.py` | Independent libatspi client on fixture-owned accessibility buses | `native_accessibility.py` |
+| `session-a11y.py` | Independent libatspi client on fixture-owned accessibility buses; finds nodes by role and name, or prints the tree with `--dump` | `native_accessibility.py` |
 | `u2f-enroll.c` | Test-only non-resident U2F enrollment | `test-lockscreen-device.py` |
 
 Namespace-isolated harnesses outside the matrix:

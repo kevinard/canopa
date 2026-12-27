@@ -11,13 +11,13 @@ import subprocess
 import sys
 import time
 
-from native_compositor import select_niri, sha256, stage_niri
+from native_compositor import helper_program, select_niri, sha256, stage_niri
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/desktop-fixture/acceptance.json"
 
 # Prerequisites that are not commands on PATH; every other `requires` name is.
-SPECIAL = {"drag_transport", "niri-fork", "stasis"}
+SPECIAL = {"drag_transport", "gvfsd", "niri-fork", "stasis"}
 
 
 def missing(requires, files, stasis, niri):
@@ -25,6 +25,8 @@ def missing(requires, files, stasis, niri):
     def available(name):
         if name == "drag_transport":
             return (files.resolve().parent / "examples/drag_transport").is_file()
+        if name == "gvfsd":
+            return helper_program(name) is not None
         if name == "stasis":
             return os.access(stasis, os.X_OK)
         if name == "niri-fork":
