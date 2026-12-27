@@ -548,7 +548,9 @@ impl ActivationTokenProvider for FakeActivationTokenProvider {
 }
 
 #[derive(Clone, Debug, Default)]
-struct AvailableSoundPresenter;
+struct AvailableSoundPresenter {
+    played: Arc<std::sync::atomic::AtomicUsize>,
+}
 
 impl SoundPresenter for AvailableSoundPresenter {
     fn apply_sound_settings(&self, _settings: NotificationSoundSettings) -> anyhow::Result<()> {
@@ -556,6 +558,8 @@ impl SoundPresenter for AvailableSoundPresenter {
     }
 
     fn play_notification_sound(&self, _playback: NotificationSoundPlayback) -> anyhow::Result<()> {
+        self.played
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(())
     }
 
@@ -744,6 +748,155 @@ async fn notification_server_emits_activation_token_before_action_invoked() {
     }
 }
 
+/// A graphical daemon served on its own bus name, with a client proxy.
+async fn graphical_server(
+    suffix: &str,
+    options: impl FnOnce(DaemonOptions) -> DaemonOptions,
+) -> (
+    tempfile::TempDir,
+    Daemon,
+    zbus::Connection,
+    zbus::Proxy<'static>,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let bus_name = test_bus_name(suffix);
+    let daemon = Daemon::open(options(DaemonOptions::graphical(
+        temp.path().join("history.db"),
+        canopa_notify::NoopBannerPresenter,
+    )))
+    .await
+    .unwrap();
+    let server = start_notification_server(bus_name.clone(), daemon.clone())
+        .await
+        .unwrap();
+    let proxy = zbus::Proxy::new_owned(
+        zbus::Connection::session().await.unwrap(),
+        bus_name,
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+    )
+    .await
+    .unwrap();
+    (temp, daemon, server, proxy)
+}
+
+#[tokio::test]
+async fn inline_replies_reach_the_sender_as_one_signal() {
+    let (_temp, daemon, _server, proxy) = graphical_server("InlineReply", |options| options).await;
+    let mut signals = proxy.receive_all_signals().await.unwrap();
+    let hints = HashMap::from([(
+        "x-kde-reply-placeholder-text".to_string(),
+        OwnedValue::try_from(zbus::zvariant::Value::from("Message Alice")).unwrap(),
+    )]);
+    let sender_id: u32 = proxy
+        .call(
+            "Notify",
+            &(
+                "Chat",
+                0u32,
+                "",
+                "Alice",
+                "Lunch?",
+                vec!["inline-reply", "", "read", "Mark as read"],
+                hints,
+                -1i32,
+            ),
+        )
+        .await
+        .unwrap();
+
+    let banner = daemon.visible_banners().await.remove(0);
+    let reply = banner.reply.clone().unwrap();
+    assert_eq!(reply.action_key, "inline-reply");
+    assert_eq!(reply.placeholder.as_deref(), Some("Message Alice"));
+    let labels = |banner: &canopa_notify::BannerView| {
+        banner
+            .actions
+            .iter()
+            .map(|action| action.label.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&banner), ["Reply", "Mark as read"]);
+    // While the screen is shared there is no text field, so no button for it.
+    assert_eq!(
+        labels(&banner.clone().with_hidden_content()),
+        ["Mark as read"]
+    );
+
+    daemon
+        .handle_banner_interaction(canopa_notify::BannerInteraction::Reply {
+            target: canopa_notify::BannerTarget {
+                notification_id: banner.notification_id,
+                revision: banner.revision,
+            },
+            text: "On my way".into(),
+            activation_token: None,
+        })
+        .await
+        .unwrap();
+    for (member, body) in [
+        ("NotificationReplied", Some("On my way")),
+        ("NotificationClosed", None),
+    ] {
+        let signal = tokio::time::timeout(std::time::Duration::from_secs(3), signals.next())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(signal.header().member().unwrap().as_str(), member);
+        if let Some(text) = body {
+            assert_eq!(
+                signal.body().deserialize::<(u32, String)>().unwrap(),
+                (sender_id, text.into())
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_update_chimes_only_with_its_own_sound() {
+    let sound = AvailableSoundPresenter::default();
+    let (_temp, _daemon, _server, proxy) = graphical_server("UpdateSound", |options| {
+        options.with_sound_presenter(sound.clone())
+    })
+    .await;
+    let notify = async |replaces_id: u32, hints: HashMap<&str, zbus::zvariant::Value<'_>>| {
+        proxy
+            .call::<_, _, u32>(
+                "Notify",
+                &(
+                    "Copy",
+                    replaces_id,
+                    "",
+                    "Copying",
+                    "",
+                    Vec::<String>::new(),
+                    hints,
+                    0i32,
+                ),
+            )
+            .await
+            .unwrap()
+    };
+    let played = || sound.played.load(std::sync::atomic::Ordering::Relaxed);
+
+    let id = notify(0, HashMap::new()).await;
+    assert_eq!(played(), 1);
+    for _ in 0..3 {
+        assert_eq!(notify(id, HashMap::new()).await, id);
+    }
+    assert_eq!(played(), 1);
+    notify(id, HashMap::from([("sound-name", "complete".into())])).await;
+    assert_eq!(played(), 2);
+
+    // An ID that is no longer live starts a new notification.
+    proxy
+        .call::<_, _, ()>("CloseNotification", &(id,))
+        .await
+        .unwrap();
+    notify(id, HashMap::new()).await;
+    assert_eq!(played(), 3);
+}
+
 #[tokio::test]
 async fn notification_server_expires_notification_after_banner_display() {
     let temp = tempfile::tempdir().unwrap();
@@ -814,7 +967,7 @@ async fn notification_server_advertises_available_sound_and_body_links() {
             temp.path().join("history.db"),
             canopa_notify::NoopBannerPresenter,
         )
-        .with_sound_presenter(AvailableSoundPresenter)
+        .with_sound_presenter(AvailableSoundPresenter::default())
         .with_link_opener(AvailableLinkOpener),
     )
     .await
@@ -846,6 +999,7 @@ async fn notification_server_advertises_available_sound_and_body_links() {
             "persistence",
             "body-hyperlinks",
             "sound",
+            "inline-reply",
         ]
     );
 }
@@ -867,7 +1021,7 @@ async fn capability_classification_is_exact_for_each_runtime_mode() {
             temp.path().join("sound.db"),
             canopa_notify::NoopBannerPresenter,
         )
-        .with_sound_presenter(AvailableSoundPresenter),
+        .with_sound_presenter(AvailableSoundPresenter::default()),
     )
     .await
     .unwrap();
@@ -891,7 +1045,13 @@ async fn capability_classification_is_exact_for_each_runtime_mode() {
     };
 
     assert_eq!(capability_advertisement(&headless), base);
-    assert_eq!(capability_advertisement(&graphical), base);
+    assert_eq!(
+        capability_advertisement(&graphical),
+        CapabilityAdvertisement {
+            extensions: vec!["inline-reply"],
+            ..base.clone()
+        }
+    );
     assert_eq!(
         capability_advertisement(&sound_enabled),
         CapabilityAdvertisement {
@@ -905,7 +1065,7 @@ async fn capability_classification_is_exact_for_each_runtime_mode() {
                 "persistence",
                 "sound",
             ],
-            extensions: vec![],
+            extensions: vec!["inline-reply"],
         }
     );
     assert_eq!(

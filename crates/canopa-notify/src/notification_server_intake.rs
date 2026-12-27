@@ -5,6 +5,9 @@ use crate::{
 use std::collections::{HashMap, HashSet};
 use zbus::zvariant::OwnedValue;
 
+/// The action key KDE's inline reply extension reserves for its text field.
+pub const INLINE_REPLY_ACTION: &str = "inline-reply";
+
 #[derive(Clone, Debug)]
 pub struct NotificationServerRequest {
     pub app_name: String,
@@ -40,6 +43,14 @@ impl NotificationServerRequest {
         let expire_timeout = NotificationTimeout::from_freedesktop_expire_timeout(expire_timeout);
         let actions = notification_actions(actions, action_icons);
         let transient = bool_hint(&hints, "transient");
+        let reply = actions
+            .iter()
+            .any(|action| action.key == INLINE_REPLY_ACTION)
+            .then(|| crate::ReplyRequest {
+                action_key: INLINE_REPLY_ACTION.to_owned(),
+                placeholder: string_hint(&hints, "x-kde-reply-placeholder-text")
+                    .filter(|text| !text.trim().is_empty()),
+            });
         // A server-default timeout only hides the banner of a notification with its own
         // actions: the sender keeps it, so the actions stay live in the Center (ADR 0056).
         let keep_after_banner = expire_timeout == NotificationTimeout::ServerDefault
@@ -68,6 +79,7 @@ impl NotificationServerRequest {
             image_reference,
             presentation: crate::PresentationHints {
                 keep_after_banner,
+                reply,
                 ..Default::default()
             },
         };
@@ -213,7 +225,10 @@ fn notification_actions(actions: Vec<String>, action_icons: bool) -> Vec<Notific
         let [key, label] = chunk else {
             continue;
         };
-        let label = label.trim();
+        let label = match label.trim() {
+            "" if key == INLINE_REPLY_ACTION => fl!("notify-portal-reply"),
+            label => label.to_owned(),
+        };
         if key.is_empty() || (label.is_empty() && key != "default") || !seen.insert(key.clone()) {
             continue;
         }

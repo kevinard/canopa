@@ -266,7 +266,7 @@ workspace binaries) produces `dist/canopa-x86_64-unknown-linux-gnu.tar.gz`:
 | --- | --- |
 | `bin/` | The same programs as the `canopa` package, plus `canopa-portal-config` (a portal routing merge helper). |
 | `share/systemd/user/` | `canopa-session.target`, the Shell, Notify, Wallpaper, Lock, Polkit and Idle units, and `xdg-desktop-portal-canopa.service`. All expect `~/.local/bin`. |
-| `share/dbus-1/services/` | Activation files for the portal backend, the Notify portal, Settings and FileManager1. |
+| `share/dbus-1/services/` | Activation files for the portal backend, the Notify portal, Settings, FileManager1 and `org.freedesktop.Notifications`. |
 | `share/xdg-desktop-portal/portals/` | Portal descriptors. |
 | `share/applications/` | Files and Settings desktop entries. |
 | `share/wayland-sessions/canopa.desktop` | A session entry that runs `niri-session`. |
@@ -320,7 +320,9 @@ program; do not also start `canopa-shell` from Niri's `spawn-at-startup`.
 The `share/dbus-1/services/` files run programs through `/usr/bin/env`, so they
 need `~/.local/bin` on the D-Bus activation environment's `PATH`. Copying
 `org.freedesktop.FileManager1.service` to `~/.local/share/dbus-1/services/` makes
-Canopa Files the account's file manager for Show in Folder requests. See
+Canopa Files the account's file manager for Show in Folder requests. Copying
+`org.freedesktop.Notifications.service` there lets a notification start Notify, also
+in your other sessions that have no notification daemon running. See
 [portals](portals.md) for portal descriptors and routing.
 
 ### Update with `./scripts/update.sh`

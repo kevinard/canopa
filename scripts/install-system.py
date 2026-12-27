@@ -126,6 +126,11 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
     target = install(ROOT / "packaging/file-manager" / service, f"usr/share/canopa/dbus-1/services/{service}")
     target.write_text(target.read_text().replace(
         "Exec=/usr/bin/env canopa-files", "Exec=/usr/bin/canopa-files"))
+    # canopa-session offers this one to D-Bus for its own session only (Notify ADR 0057).
+    service = "org.freedesktop.Notifications.service"
+    target = install(ROOT / "packaging/notifications" / service, f"usr/share/canopa/dbus-1/services/{service}")
+    target.write_text(target.read_text().replace(
+        "Exec=/usr/bin/env canopa-notify", "Exec=/usr/bin/canopa-notify"))
     # Settings' single-instance name is Canopa's own, so it is activatable everywhere.
     service = "org.canopa.Settings.service"
     target = install(ROOT / "packaging/settings" / service, f"usr/share/dbus-1/services/{service}")

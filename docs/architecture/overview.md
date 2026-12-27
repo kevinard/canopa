@@ -180,7 +180,7 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | `canopa-compositor.service` | `/usr/lib/canopa/niri --session` | Arch session only; `Type=notify` |
 | `canopa-session.target` | — | Wants the companions below |
 | `canopa-shell.service` | `canopa-shell` | Restarts on failure |
-| `canopa-notify.service` | `canopa-notify daemon --service --socket %t/canopa-notify/control.sock` | Also the activation unit for the Notification portal name |
+| `canopa-notify.service` | `canopa-notify daemon --service --socket %t/canopa-notify/control.sock` | Also the activation unit for `org.freedesktop.Notifications` and the Notification portal name |
 | `canopa-wallpaper.service` | `canopa-wallpaper daemon` | |
 | `canopa-lock.service` | `canopa-lock daemon` | Needs `/etc/pam.d/canopa-lock`; `KillMode=process` so an active lock survives a listener restart |
 | `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service`; needs `~/.config/canopa/stasis.rune` (and, on Arch, `/usr/bin/stasis`) |
