@@ -991,6 +991,9 @@ mod tests {
 
     #[test]
     fn received_times_are_relative_then_local_times_then_dates() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let now = local("2026-11-11 15:00");
         let english = english();
         assert_eq!(received_text(local("2026-11-11 15:00"), now), "now");
@@ -1025,6 +1028,9 @@ mod tests {
 
     #[test]
     fn do_not_disturb_state_is_composed_from_data() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         use chrono::TimeZone;
         let now = local("2026-11-11 15:00");
         let until = chrono::Local

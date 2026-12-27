@@ -50,6 +50,9 @@ mod tests {
 
     #[test]
     fn default_labels_and_counts_follow_the_language() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let _french = Language::french();
         let request = crate::file_chooser::parse_request(
             Mode::Save,
@@ -97,6 +100,9 @@ mod tests {
     #[cfg(feature = "desktop")]
     #[test]
     fn folder_rows_point_toward_the_reading_end() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         use canopa_files::browser_ui::Icon;
         assert_eq!(Icon::Forward.directional(), Icon::Forward);
         let _pseudo = Language::pseudo();

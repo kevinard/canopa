@@ -1399,6 +1399,9 @@ modules {
 
 #[test]
 fn shipped_defaults_follow_the_language() {
+    if !canopa_i18n::isolated_test!() {
+        return;
+    }
     let _french = crate::i18n_testing::select("fr", false);
     let (config, _) =
         crate::config::load(&canopa_config::Request::Defaults, false).expect("defaults load");
