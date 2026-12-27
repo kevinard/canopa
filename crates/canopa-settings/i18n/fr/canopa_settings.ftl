@@ -1181,6 +1181,8 @@ settings-error-idle-reload = Stasis a refusé le rechargement ; le fichier pré
 
 settings-shortcut-open-terminal = Ouvrir un terminal
 settings-shortcut-open-applications = Ouvrir les applications
+settings-shortcut-quick-settings = Réglages rapides
+settings-shortcut-notification-center = Centre de notifications
 settings-shortcut-toggle-bar = Activer ou désactiver le masquage automatique de la barre
 settings-shortcut-open-files = Ouvrir Fichiers
 settings-shortcut-open-settings = Ouvrir les Paramètres

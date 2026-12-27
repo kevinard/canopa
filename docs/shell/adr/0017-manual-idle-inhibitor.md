@@ -1,15 +1,25 @@
-# Manual idle inhibition through bar surfaces
+# Manual idle inhibition through the session and bar surfaces
 
 The `idle-inhibitor` Module provides a manual keep-awake toggle, initially off on
 each shell launch. Multiple instances share one preference and source state.
-It uses `zwp_idle_inhibit_manager_v1`, which integrates with Niri's compositor idle
-handling without a child process or a separate D-Bus inhibition policy.
+While it is on, the Shell holds an `org.freedesktop.ScreenSaver.Inhibit` request on a
+session-bus connection of its own. Closing that connection is the release, so the
+inhibition ends with the toggle, with the last Module or with the Shell, even
+after a crash. It does not depend on a surface: it holds while no output is
+connected, such as after a KVM switch, when every bar surface is gone. Niri owns
+that name and stops its idle notifications; Stasis sees the request too and stops
+its whole plan.
+
+The Shell also uses `zwp_idle_inhibit_manager_v1` on its bar surfaces, for
+compositors without the ScreenSaver service.
+
+A logind `idle` lock was rejected: Stasis lets it hold off only automatic
+suspend, so the session would still lock and power its displays off.
 
 Module Data Source Runtime owns the preference and per-surface acknowledgements.
 It sends at most one request per Bar Surface at a time, coalescing further clicks
 until completion. A newly opened Bar Surface acquires the current preference;
-removing all outputs reports unavailable while retaining the preference for
-restored outputs. Removing the final Module resets the preference and releases
+removing all outputs keeps the preference and the session inhibition. Removing the final Module resets the preference and releases
 any remaining inhibitors. Nothing is persisted across shell launches.
 
 The shared Wayland adapter binds the optional protocol and owns an inhibitor per
@@ -19,8 +29,7 @@ adapter retries. Shell messages explicitly convert to adapter actions, matching
 Notify's existing approach and allowing the added protocol operation without
 forking the upstream message-generation macro.
 
-Active means the adapter created an inhibitor; this protocol has no compositor
-acknowledgement of whether policy currently honors it. Inhibition is conditional
-on surface visibility and the idle daemon's use of compositor idle notifications.
-It does not prevent explicit lock, suspend, or shutdown actions. Unsupported
-compositors show an Unavailable Module that remains visible.
+Active means the service accepted the request or the adapter created an inhibitor;
+neither says whether the idle daemon honours it. Neither prevents explicit lock, suspend,
+or shutdown actions. With neither service nor compositor support the Module shows
+Unavailable and remains visible.

@@ -64,8 +64,8 @@ session asks again even if the application asks to restore a previous one.
 A remote-desktop request uses the same dialog, with separate choices for each
 kind of access the application asks for:
 
-- Allow keyboard control of your desktop
-- Allow pointer control of your desktop
+- Allow keyboard control of your desktop (Alt+K)
+- Allow pointer control of your desktop (Alt+P)
 - Allow touch control (Alt+T)
 - Allow clipboard read and write (Alt+C)
 
@@ -120,8 +120,9 @@ Canopa shows the one you chose last time for that application, but you decide.
   press the combination; release the keys to finish, or press Escape to cancel
   recording.
 - Choose the Allow button for the checked shortcuts, or Allow none to finish
-  without registering any. In the editor, choose Save shortcuts. If a shortcut
-  is already in use, the dialog stays open so you can pick another.
+  without registering any. In the editor, choose Save shortcuts. Ctrl+Enter
+  presses that button; Escape or Cancel registers nothing. If a shortcut is
+  already in use, the dialog stays open so you can pick another.
 
 While the dialog has keyboard focus, existing global shortcuts are paused so you
 can record them. Applications can reopen the dialog to change their shortcuts;

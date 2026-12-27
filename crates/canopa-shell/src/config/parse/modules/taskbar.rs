@@ -9,7 +9,14 @@ pub(super) fn parse_ctx(node: &KdlNode, ctx: &ParseCtx) -> ConfigResult<TaskbarC
     let Some(children) = node.children() else {
         return Ok(TaskbarConfig::default());
     };
-    let allowed = ["type", "actions", "pinned", "tooltip", "tooltip-id"];
+    let allowed = [
+        "type",
+        "actions",
+        "pinned",
+        "divider",
+        "tooltip",
+        "tooltip-id",
+    ];
     ctx.validate_child_schema(children, &allowed, &allowed)?;
     formats::reject_format_fields_ctx(node.children(), ctx, "taskbar")?;
     let tooltip = formats::parse_tooltip_field_ctx(children, ctx, &["name", "windows"], &[])?;
@@ -31,7 +38,15 @@ pub(super) fn parse_ctx(node: &KdlNode, ctx: &ParseCtx) -> ConfigResult<TaskbarC
             pinned.push(id);
         }
     }
-    Ok(TaskbarConfig { pinned, tooltip })
+    let divider = fields::field(children, ctx, "divider")
+        .optional()
+        .bool()
+        .unwrap_or(true)?;
+    Ok(TaskbarConfig {
+        pinned,
+        divider,
+        tooltip,
+    })
 }
 
 #[cfg(test)]
@@ -59,5 +74,12 @@ mod tests {
             config.pinned,
             ["org.gnome.Nautilus.desktop", "firefox.desktop"]
         );
+        assert!(config.divider);
+    }
+
+    #[test]
+    fn the_divider_can_be_turned_off() {
+        let config = taskbar(r#"modules { module "apps" { type "taskbar"; divider #false; } }"#);
+        assert!(!config.divider);
     }
 }

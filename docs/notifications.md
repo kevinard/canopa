@@ -96,6 +96,24 @@ Notify also suppresses banners automatically, without turning Do Not Disturb on:
 Both are on by default (`suppress fullscreen=#false screen-sharing=#false` turns
 them off). Do Not Disturb state, timers and the schedule survive restarts.
 
+## Bursts
+
+When one application sends more than 5 notifications within 10 seconds, the next
+ones are saved to the Center without a banner or sound until it slows down. Other
+applications are not affected. Critical notifications, and the categories you let
+break through Do Not Disturb, always show. An update to a notification does not
+count as a new one, and still changes its banner while that is on screen.
+
+Change the limits, or turn this off with `enabled=#false`:
+
+```kdl
+notifications {
+    cooldown limit=5 seconds=10
+}
+```
+
+Reloading the configuration or restarting Notify starts the count again.
+
 ## Per-application preferences
 
 | Preference | Values |
@@ -122,7 +140,8 @@ notifications {
 ```
 
 The Settings **Sound** page has a "Play notification sounds" switch that writes
-`enabled`. Silenced, blocked and Do Not Disturb notifications make no sound.
+`enabled`. Silenced, blocked, Do Not Disturb and
+[burst](#bursts) notifications make no sound.
 
 ## History
 

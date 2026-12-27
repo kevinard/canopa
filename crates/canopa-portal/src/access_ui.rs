@@ -204,6 +204,9 @@ impl Dialog {
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             })) => return self.apply(Message::Deny),
+            Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
+                key, modifiers, ..
+            })) if dialog_ui::confirms(&key, modifiers) => return self.apply(Message::Grant),
             Message::Event(_) => {}
         }
         Task::none()
@@ -297,30 +300,27 @@ impl Dialog {
                     .style(dialog_ui::card),
             );
         }
-        let actions = dialog_ui::footer([
-            a11y::button(
-                "access-deny",
-                &self.request.deny_label,
-                Some(Message::Deny),
-                dialog_ui::action(
-                    text(&self.request.deny_label),
+        let actions = dialog_ui::confirm_footer(
+            true,
+            [
+                a11y::button(
+                    "access-deny",
+                    &self.request.deny_label,
                     Some(Message::Deny),
-                    canopa_ui::Action::Normal,
-                    false,
+                    dialog_ui::action(
+                        text(&self.request.deny_label),
+                        Some(Message::Deny),
+                        canopa_ui::Action::Normal,
+                        false,
+                    ),
                 ),
-            ),
-            a11y::button(
-                "access-grant",
-                &self.request.grant_label,
-                Some(Message::Grant),
-                dialog_ui::action(
-                    text(&self.request.grant_label),
+                dialog_ui::confirm(
+                    "access-grant",
+                    self.request.grant_label.clone(),
                     Some(Message::Grant),
-                    canopa_ui::Action::Primary,
-                    false,
                 ),
-            ),
-        ]);
+            ],
+        );
         // A consent question: an alert dialog, described by what it asks.
         let description = [&self.request.subtitle, &self.request.body]
             .into_iter()
@@ -364,23 +364,26 @@ mod tests {
             window: window::Id::unique(),
             accessibility: None,
         };
-        let _ = dialog.update(Message::Event(Event::Keyboard(
-            keyboard::Event::KeyPressed {
+        let enter = |modifiers| {
+            Message::Event(Event::Keyboard(keyboard::Event::KeyPressed {
                 key: keyboard::Key::Named(keyboard::key::Named::Enter),
                 modified_key: keyboard::Key::Named(keyboard::key::Named::Enter),
                 physical_key: keyboard::key::Physical::Unidentified(
                     keyboard::key::NativeCode::Unidentified,
                 ),
                 location: keyboard::Location::Standard,
-                modifiers: keyboard::Modifiers::empty(),
+                modifiers,
                 text: None,
                 repeat: false,
-            },
-        )));
+            }))
+        };
+        let _ = dialog.update(enter(keyboard::Modifiers::empty()));
         assert!(dialog.output.lock().unwrap().is_none());
         let _ = dialog.update(Message::Choice(0, "not-requested".into()));
         assert!(dialog.output.lock().unwrap().is_none());
         let _ = dialog.update(Message::Deny);
         assert!(dialog.output.lock().unwrap().is_none());
+        let _ = dialog.update(enter(keyboard::Modifiers::CTRL));
+        assert!(dialog.output.lock().unwrap().is_some());
     }
 }

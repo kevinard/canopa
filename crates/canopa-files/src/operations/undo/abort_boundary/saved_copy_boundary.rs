@@ -718,6 +718,7 @@ fn legacy_record(root: &Path, fresh: &Stage, change: &Change) {
         stage: Some(saved.stage.clone()),
         relocation: None,
         displaced: None,
+        return_provable: false,
     };
     let transaction = db.transaction().unwrap();
     transaction

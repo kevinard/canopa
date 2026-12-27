@@ -389,7 +389,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
 | `notifications` | | `{value}` (count, or `?`), `{state}`, `{label}` | `available`, `dnd`, `unavailable` |
 | `script` | `command`; `interval` seconds, at least 1 | `{output}` | |
-| `taskbar` | `pinned "app.desktop"…` | | |
+| `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |
 | `volume` | `step` 1–100 (5); `states`; `icons` | `{percent}`, `{state}` | `muted`, `unmuted` |
 | `workspaces` | `workspace N { label "…"; icon "…"; }` | `{index}`, `{name}`, `{label}`, `{state}` | `focused`, `active`, `inactive` |
@@ -491,6 +491,7 @@ notifications {
         suppress fullscreen=#true screen-sharing=#true
     }
     sound enabled=#true theme="freedesktop" default="message-new-instant"
+    cooldown limit=5 seconds=10
     icons scale=1
     banners { position "top-end"; ui { margin 4 0; }; }
 }
@@ -502,6 +503,7 @@ notifications {
 | `app "ID"` (repeatable, up to 1024) | `sound=` bool, `lock-screen=` `"hidden"`, `"name-only"` or `"content"` | sound on, `"name-only"` |
 | `do-not-disturb { schedule …; break-through …; suppress …; }` | `schedule from="HH:MM" to="HH:MM" days="mon … sun"`; `break-through alarms= calls=`; `suppress fullscreen= screen-sharing=` | no schedule, no break-through, both suppressions on |
 | `sound` | `enabled=`, `theme=`, `default=` | `#true`, `"freedesktop"`, `"message-new-instant"` |
+| `cooldown` | `enabled=`, `limit=` 1–100 (notifications one application may show), `seconds=` 1–3600 (within this time) | `#true`, 5, 10 |
 | `icons` | `theme=` (icon theme name), `scale=` 1–8 | the desktop icon theme, 1 |
 | `banners { position; ui; }` | `position` `"top-start"`, `"top-end"`, `"bottom-start"`, `"bottom-end"` | `"bottom-start"` |
 

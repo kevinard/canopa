@@ -285,12 +285,7 @@ impl DeliveryPolicy {
             );
         }
 
-        let preferences = self.state.preferences.dnd();
-        let breaks_through = notification.urgency == Urgency::Critical
-            || preferences
-                .break_through
-                .matches(notification.category.as_deref());
-        if !breaks_through {
+        if !self.breaks_through(notification) {
             if self.state.do_not_disturb_status(now).active {
                 return DeliveryDecision::new(
                     notification,
@@ -349,6 +344,18 @@ impl DeliveryPolicy {
         )
     }
 
+    /// Critical notifications and break-through categories are never held back
+    /// by Do Not Disturb, automatic suppression or the burst cooldown.
+    pub(crate) fn breaks_through(&self, notification: &AcceptedNotification) -> bool {
+        notification.urgency == Urgency::Critical
+            || self
+                .state
+                .preferences
+                .dnd()
+                .break_through
+                .matches(notification.category.as_deref())
+    }
+
     fn match_user_rule(&self, notification: &AcceptedNotification) -> Option<&DeliveryPolicyRule> {
         let category = notification.category.as_deref();
         [
@@ -388,6 +395,15 @@ impl DeliveryDecision {
             Some(rule.reference.clone()),
             reason,
         )
+    }
+
+    /// Keep a notification that would have been shown in the Center only.
+    pub(crate) fn silence(&mut self, reference: &str, reason: DeliveryDecisionReason) {
+        self.outcome = DeliveryOutcome::Silenced;
+        self.rule_reference = Some(reference.to_owned());
+        self.log.delivery_outcome = self.outcome;
+        self.log.rule_reference = self.rule_reference.clone();
+        self.log.reason = reason;
     }
 
     fn new(
@@ -434,4 +450,6 @@ pub enum DeliveryDecisionReason {
     ScreenSharing,
     /// A portal `tray` display hint asked for Center-only delivery.
     DisplayHint,
+    /// The application sent many notifications in a short time.
+    Cooldown,
 }

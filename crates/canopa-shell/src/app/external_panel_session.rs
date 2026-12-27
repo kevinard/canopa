@@ -340,6 +340,13 @@ impl ExternalPanelSessionRuntime {
         self.pending_panel.as_ref() == Some(identity)
     }
 
+    /// The provider whose panel is waiting for its first content.
+    pub(super) fn pending_provider(&self) -> Option<&str> {
+        self.pending_panel
+            .as_ref()
+            .map(|panel| panel.provider_name.as_str())
+    }
+
     pub(super) fn handshake_completed(
         &mut self,
         session_id: String,

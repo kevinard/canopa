@@ -132,6 +132,7 @@ portal-screenshot-pixel = { $color }  ·  { $x }, { $y }  ·  { $display }
 portal-screenshot-next-display = Écran suivant
 portal-screenshot-too-large = Choisissez une zone plus petite ; cette image dépasse la taille maximale.
 portal-screenshot-select-area = Sélectionnez une zone à partager.
+portal-screenshot-preview = Aperçu de la capture
 portal-screenshot-use-color = Utiliser la couleur
 
 portal-display-numbered = Écran { $number }
@@ -586,6 +587,7 @@ portal-shortcuts-window = Raccourcis globaux
 portal-shortcuts-configure = Configurer les raccourcis globaux
 portal-shortcuts-question = Autoriser les raccourcis globaux ?
 portal-shortcuts-explanation = Choisissez les raccourcis que cette application peut utiliser lorsque d’autres fenêtres ont le focus.
+portal-shortcuts-keys = Touches du raccourci
 portal-shortcuts-none-chosen = Aucun raccourci choisi
 portal-shortcuts-cancel-recording = Annuler l’enregistrement
 portal-shortcuts-record = Enregistrer les touches

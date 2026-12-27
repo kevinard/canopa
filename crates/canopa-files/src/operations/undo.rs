@@ -855,6 +855,7 @@ fn run_interactive_inner(
                 stage: None,
                 relocation: relocation.clone(),
                 displaced: displaced.clone().map(Box::new),
+                return_provable: return_provable(state, id, ordinal, &change)?,
             };
             if let Some(prepared) = owned_return_displaced {
                 state.register_undo_displaced(&intent, &prepared)?;
@@ -1131,13 +1132,18 @@ fn reverse_change(
             }
             let returned_identity =
                 changed_move::identity(state, id, ordinal, current, *identity, reviewed.as_ref())?;
+            #[cfg(test)]
+            abort_boundary::incoming_return_boundary::cut("recorded");
             if let Some(reviewed) = reviewed {
                 changed_move::return_reviewed(current, original, reviewed)?;
             } else {
                 rename_verified(state, id, ordinal, current, original, *identity)?;
             }
             #[cfg(test)]
-            abort_boundary::direct_displacement_boundary::cut("incoming-returned");
+            {
+                abort_boundary::direct_displacement_boundary::cut("incoming-returned");
+                abort_boundary::incoming_return_boundary::cut("returned");
+            }
             if retained.is_some() {
                 saved_return::restore(state, id, ordinal, change, Some(returned_identity))?;
             }
@@ -1161,6 +1167,24 @@ fn reverse_change(
         Change::RemovedDirectory { .. } => restore_directory(state, id, ordinal, change).map(Some),
         Change::Copied { .. } => unreachable!(),
     }
+}
+
+/// Whether a crash after this intent can tell a finished Move return from one
+/// that never ran: only when the item is not already linked at its original name.
+fn return_provable(state: &Store, id: u64, ordinal: u64, change: &Change) -> io::Result<bool> {
+    let Change::Rename {
+        original,
+        current,
+        identity,
+        reviewed,
+        ..
+    } = change
+    else {
+        return Ok(false);
+    };
+    let returning =
+        changed_move::identity(state, id, ordinal, current, *identity, reviewed.as_ref())?;
+    Ok(!returning.matches(original))
 }
 
 fn rename_verified(
@@ -1291,6 +1315,7 @@ fn reverse_copy(
             stage: None,
             relocation: None,
             displaced: None,
+            return_provable: false,
         })?;
         return Ok(None);
     }
@@ -1404,6 +1429,7 @@ fn restore_source(
                     stage: Some(stage.clone()),
                     relocation: relocation.cloned(),
                     displaced: displaced.cloned().map(Box::new),
+                    return_provable: false,
                 },
                 created,
             )
@@ -1427,6 +1453,7 @@ fn restore_source(
         stage: Some(prepared.stage.clone()),
         relocation: relocation.cloned(),
         displaced: displaced.cloned().map(Box::new),
+        return_provable: false,
     })?;
     let _retained = prepared.temporary.keep();
     install_replacing(original, displaced.map(|record| &record.retained), || {
@@ -1464,6 +1491,7 @@ fn restore_directory(
         stage: Some(stage.clone()),
         relocation: None,
         displaced: None,
+        return_provable: false,
     })?;
     let _retained = temporary.keep();
     rename_no_replace(&stage.payload(), path)?;
@@ -1502,6 +1530,7 @@ pub(super) fn recover_reverse(
     stage: Option<&Stage>,
     relocation: Option<&Relocation>,
     displaced: Option<&recovery::Record>,
+    return_provable: bool,
     cancellation: &Cancellation,
 ) -> io::Result<()> {
     validate_change(change)?;
@@ -1651,24 +1680,33 @@ pub(super) fn recover_reverse(
         }
         return copied::recover_legacy(state, id, ordinal, change, stage);
     }
-    let reversed = if let Change::Rename {
+    // A completed Move return is recognised by its item at the original name.
+    // Whatever now occupies the name it left, even a link to the same item, must
+    // not make the finished return available again.
+    let incoming_returned = if let Change::Rename {
         original,
         current,
         identity,
-        retained,
         reviewed,
         ..
     } = change
     {
         let resolved =
             changed_move::identity(state, id, ordinal, current, *identity, reviewed.as_ref())?;
-        resolved.matches(original)
-            && retained.as_ref().map_or_else(
-                || !resolved.matches(current),
-                |retained| retained.restored_at(current),
-            )
+        resolved.matches(original) && (return_provable || !resolved.matches(current))
     } else {
-        physical.reversed()
+        false
+    };
+    let reversed = match change {
+        Change::Rename {
+            current, retained, ..
+        } => {
+            incoming_returned
+                && retained
+                    .as_ref()
+                    .is_none_or(|retained| retained.restored_at(current))
+        }
+        _ => physical.reversed(),
     };
     if reversed {
         if let Change::Trashed { info, .. } = change {
@@ -1687,33 +1725,28 @@ pub(super) fn recover_reverse(
         }
         return Ok(());
     }
-    if let Change::Rename {
-        original,
-        current,
-        identity,
-        retained: Some(retained),
-        reviewed,
-        ..
-    } = change
+    if incoming_returned
+        && let Change::Rename {
+            current,
+            identity,
+            retained: Some(retained),
+            ..
+        } = change
     {
-        let resolved =
-            changed_move::identity(state, id, ordinal, current, *identity, reviewed.as_ref())?;
-        if resolved.matches(original) && !resolved.matches(current) {
-            sync_change(change)?;
-            let displaced = displaced.map(snapshot_displaced).transpose()?;
-            state.replace_change_with_recovery(
-                id,
-                ordinal,
-                &Change::RetainedOnly {
-                    path: current.clone(),
-                    retained: retained.clone(),
-                    replaced: Some(*identity),
-                },
-                relocation,
-                displaced.as_ref(),
-            )?;
-            return Ok(());
-        }
+        sync_change(change)?;
+        let displaced = displaced.map(snapshot_displaced).transpose()?;
+        state.replace_change_with_recovery(
+            id,
+            ordinal,
+            &Change::RetainedOnly {
+                path: current.clone(),
+                retained: retained.clone(),
+                replaced: Some(*identity),
+            },
+            relocation,
+            displaced.as_ref(),
+        )?;
+        return Ok(());
     }
     if let Some(record) = displaced {
         if state

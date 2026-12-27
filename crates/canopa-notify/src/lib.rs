@@ -8,6 +8,7 @@ mod center;
 mod clock;
 mod configuration;
 pub mod control;
+mod cooldown;
 mod delivery_policy;
 mod domain;
 mod input_limits;
