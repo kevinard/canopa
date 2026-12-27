@@ -2048,6 +2048,26 @@
       "args": ["--binary", "{files}", "--case", "live-preferences", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
     },
     {
+      "id": "files-iced-custom-actions-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "custom-actions", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-custom-actions-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "custom-actions", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-interrupted-actions-dark",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "interrupted-actions", "--scheme", "dark", "--scale", "1", "--output", "{artifacts}"]
+    },
+    {
+      "id": "files-iced-interrupted-actions-light",
+      "script": "verify-files-features.py",
+      "args": ["--binary", "{files}", "--case", "interrupted-actions", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
+    },
+    {
       "id": "session-stasis",
       "script": "verify-stasis.py",
       "requires": ["stasis"],

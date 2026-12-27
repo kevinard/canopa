@@ -444,6 +444,115 @@ def live_preferences(files):
             "the panel follows the selection"]
 
 
+def custom_actions(files):
+    """Conditions decide where an action is offered, however it is invoked."""
+    files.config.write_text(files.config.read_text() + f"""
+files {{
+  toolbar "back" "action:text" "location" "search"
+  action "text" name="One text file" command="{files.record} text %F" shortcut="<Control><Alt>t" toolbar=#true {{
+    selection min=1 max=1 files=#true directories=#false
+    patterns "*.txt"
+  }}
+  action "folders" name="Folders only" command="{files.record} folders %F" {{
+    selection min=1 files=#false directories=#true
+  }}
+  action "pair" name="Exactly two" command="{files.record} pair %N" shortcut="<Control><Alt>p" {{
+    selection min=2 max=2 files=#true directories=#true
+  }}
+}}
+""")
+    (files.folder / "picture.png").write_bytes(b"")
+    files.start()
+    notes, folder = files.folder / "notes.txt", files.folder / "folder"
+    offered = {"One text file", "Folders only", "Exactly two"}
+
+    def expect(names):
+        """What the selection's context menu offers."""
+        files.key("F10", modifiers=("shift",))
+        files.session.wait_for(lambda: "Copy" in files.nodes("menu item"), "the context menu")
+        assert offered & set(files.nodes("menu item")) == names, files.nodes("menu item")
+        files.key("Escape")
+
+    def refused(shortcut):
+        files.key(shortcut, modifiers=("ctrl", "alt"))
+        time.sleep(.5)
+        assert not any(files.launches.glob("*.json")), f"{shortcut} ran an action that does not apply"
+
+    window = files.window("Documents")
+    for width in (window["layout"]["window_size"][0], 480):
+        files.session.run(["niri", "msg", "action", "set-window-width", "--id", str(window["id"]), str(width)])
+        files.session.wait_for(lambda: files.windows()[0]["layout"]["window_size"][0] == width, f"a {width} px window")
+        time.sleep(.3)
+        files.click("picture.png", "list item")
+        expect(set())
+        refused("t")
+        files.click("folder", "list item")
+        expect({"Folders only"})
+        refused("t")
+        files.menu("folder", "Folders only")
+        assert files.launched("the folder action")["argv"] == ["folders", str(folder)]
+        files.click("notes.txt", "list item")
+        expect({"One text file"})
+        refused("p")
+        files.click("One text file", "button")
+        launch = files.launched("the toolbar action")
+        assert launch["argv"] == ["text", str(notes)] and launch["cwd"] == str(files.folder), launch
+        files.key("t", modifiers=("ctrl", "alt"))
+        assert files.launched("the shortcut action")["argv"] == ["text", str(notes)]
+        # Three items, then the folder and one file.
+        files.key("a", modifiers=("ctrl",))
+        expect(set())
+        refused("p")
+        files.click("folder", "list item")
+        files.key("Down", modifiers=("shift",))
+        expect({"Exactly two"})
+        files.key("p", modifiers=("ctrl", "alt"))
+        launch = files.launched("the action on two items")
+        assert launch["argv"][0] == "pair" and set(launch["argv"][1:]) == {"folder", "notes.txt"}, launch
+    return ["patterns, kinds and selection size decide what the context menu offers",
+            "the toolbar, context menu and shortcut run the same command, also in a narrow window",
+            "a shortcut never runs an action that does not apply"]
+
+
+def interrupted_actions(files):
+    """A killed Files shows its unfinished actions, and runs none by itself."""
+    release = files.session.runtime / "release"
+    files.config.write_text(files.config.read_text() + f"""
+files {{
+  action "wait" name="Wait and record" command="sh -c 'echo x >> \\"$1/starts\\"; while [ ! -e {release} ]; do sleep 0.1; done' sh %d" shortcut="<Control><Alt>w"
+  action "record" name="Record" command="{files.record} record %f" shortcut="<Control><Alt>r"
+}}
+""")
+    files.start()
+    files.click("notes.txt", "list item")
+    files.key("r", modifiers=("ctrl", "alt"))
+    files.launched("the finished action")
+    files.key("w", modifiers=("ctrl", "alt"))
+    starts = files.folder / "starts"
+    files.session.wait_for(starts.exists, "the running action")
+    files.process.kill()
+    files.process.wait()
+    files.session.retire(files.process)
+    files.start()
+    files.key("j", modifiers=("ctrl",))
+    files.window("Operations")
+    files.session.wait_for(lambda: {"Run again", "Show output", "Dismiss"} <= set(files.nodes("button")),
+                           "the interrupted and the finished action")
+    files.session.capture("interrupted.png")
+    time.sleep(1)
+    assert starts.read_text() == "x\n", "the interrupted action ran by itself"
+    release.touch()
+    files.click("Run again", "button")
+    files.session.wait_for(lambda: starts.read_text() == "x\nx\n", "the second run")
+    files.session.wait_for(lambda: "Run again" not in files.nodes("button"), "the replaced request")
+    for _ in range(2):
+        files.click("Dismiss", "button")
+    files.session.wait_for(lambda: "Dismiss" not in files.nodes("button"), "no saved actions")
+    assert not any(files.session.runtime.glob("**/custom-actions/*.json")), "a dismissed action is still saved"
+    return ["after a kill, the finished action keeps its result and the unfinished one is interrupted",
+            "it runs again only on request", "Dismiss forgets both"]
+
+
 def shows(frame, color):
     """Whether a visible area of the frame has this color."""
     small = frame.reduce(4)
@@ -462,6 +571,8 @@ CASES = {
     "search-filters": search_filters,
     "network": network,
     "live-preferences": live_preferences,
+    "custom-actions": custom_actions,
+    "interrupted-actions": interrupted_actions,
 }
 
 

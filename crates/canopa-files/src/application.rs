@@ -40,6 +40,7 @@ impl Application {
                 notifications.clone(),
                 activity.clone(),
                 operations.jobs().storage_source(),
+                directory.join("custom-actions"),
             )
             .map_err(|e| e.to_string()),
             Err(error) => Err(format!(

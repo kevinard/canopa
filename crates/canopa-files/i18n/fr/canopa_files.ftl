@@ -843,6 +843,11 @@ files-copy-all-output = Copier toute la sortie
 ## Custom action commands
 
 files-action-folder-changed = Le dossier d’origine de l’action a changé. Retournez dans ce dossier et lancez de nouveau l’action.
+files-action-item-replaced = { $name } a été remplacé ou supprimé après sa sélection. Sélectionnez-le et lancez de nouveau l’action.
+files-action-not-saved = Impossible d’enregistrer cette demande, elle n’a donc pas été exécutée : { $error }
+files-action-interrupted = Interrompue · peut-être inachevée
+files-action-run-again = Relancer
+files-action-dismiss = Écarter
 files-action-command-terminated = Commande interrompue
 files-action-runtime-stopped = Le service des actions personnalisées s’est arrêté.
 files-action-queue-full = La file des actions personnalisées est indisponible ou pleine. Réessayez.

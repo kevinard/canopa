@@ -2,6 +2,7 @@
 #[macro_use]
 pub mod i18n;
 pub mod action_jobs;
+mod action_log;
 pub mod actions;
 pub mod activation;
 #[cfg(feature = "local-runtime")]

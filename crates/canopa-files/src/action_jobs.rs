@@ -1,7 +1,9 @@
 //! Process-owned custom-action admission and scheduling, independent of observers.
-//! Commands are never replayed or added to filesystem Undo by this module.
+//! Managed hosts save each request and its result, so that a restart shows what
+//! did not finish. Commands are never replayed or added to filesystem Undo here.
 use crate::{
     Cancellation,
+    action_log::{ActionLog, State},
     actions::{ActionOutcome, CustomAction},
     local_activity::{LocalActivity, Work},
     storage::{self, Access, PreparedStorage},
@@ -9,13 +11,15 @@ use crate::{
 use futures_channel::{mpsc as asynchronous, oneshot};
 use std::{
     collections::{BTreeMap, VecDeque},
-    io,
-    path::PathBuf,
+    fs, io,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    time::SystemTime,
 };
 
 const RUNNING_LIMIT: usize = 4;
@@ -24,7 +28,7 @@ const FINISHED_LIMIT: usize = 100;
 
 /// The catalog action, selected Unix paths and working-folder binding captured
 /// by an explicit invocation. Later configuration or navigation cannot replace it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct ActionRequest {
     pub action: CustomAction,
     pub paths: Arc<Vec<PathBuf>>,
@@ -34,7 +38,37 @@ pub struct ActionRequest {
 
 struct Execution {
     request: ActionRequest,
+    /// The selected items themselves, in the order of `request.paths`.
+    sources: Vec<Source>,
     placement: Option<storage::Snapshot>,
+}
+
+/// Tells an item apart from another one later put at its path. A changed file
+/// is still the same item.
+#[derive(PartialEq, Eq)]
+struct Source {
+    device: u64,
+    inode: u64,
+    created: Option<SystemTime>,
+}
+
+impl Source {
+    fn read(path: &Path) -> io::Result<Self> {
+        let metadata = fs::symlink_metadata(path)?;
+        Ok(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+            created: metadata.created().ok(),
+        })
+    }
+}
+
+fn replaced(path: &Path) -> io::Error {
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    io::Error::other(fl!(
+        "files-action-item-replaced",
+        name = name.to_string_lossy()
+    ))
 }
 
 impl Execution {
@@ -51,7 +85,7 @@ impl Execution {
             return Ok(cancelled_outcome());
         }
         let request = &self.request;
-        if std::fs::canonicalize(&request.directory)? != request.resolved_directory {
+        if fs::canonicalize(&request.directory)? != request.resolved_directory {
             return Err(io::Error::other(fl!("files-action-folder-changed")));
         }
         let prepared = request.action.prepare(&request.paths, &request.directory)?;
@@ -64,6 +98,11 @@ impl Execution {
                 paths.push(Access::referent(path.clone()));
             }
             placement.check_while(&paths, || cancellation.is_cancelled())?;
+        }
+        for (path, source) in request.paths.iter().zip(&self.sources) {
+            if Source::read(path).ok().as_ref() != Some(source) {
+                return Err(replaced(path));
+            }
         }
         prepared.run(cancellation)
     }
@@ -88,6 +127,8 @@ pub enum Phase {
     Running,
     Cancelling,
     Finished,
+    /// Files stopped before this command finished; it may have run in part.
+    Interrupted,
 }
 
 impl Phase {
@@ -97,16 +138,20 @@ impl Phase {
             Self::WaitingForDevice | Self::Running | Self::Cancelling
         )
     }
+
+    pub fn is_unfinished(self) -> bool {
+        self == Self::Queued || self.has_worker()
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct JobSnapshot {
     pub id: u64,
-    pub title: String,
-    pub directory: PathBuf,
-    pub count: usize,
+    pub request: ActionRequest,
     pub phase: Phase,
     pub outcome: Option<Arc<Result<ActionOutcome, String>>>,
+    /// Read back from an earlier Files process.
+    pub restored: bool,
 }
 
 /// A compact completion handoff, independent of the bounded output history.
@@ -156,7 +201,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     pub fn holds_application(&self) -> bool {
-        self.pending_completions > 0 || self.jobs.iter().any(|job| job.phase != Phase::Finished)
+        self.pending_completions > 0 || self.jobs.iter().any(|job| job.phase.is_unfinished())
     }
 }
 
@@ -181,18 +226,27 @@ impl Drop for Handle {
 }
 
 enum Control {
-    Submit(Box<Execution>, Work, oneshot::Sender<Result<u64, String>>),
+    Submit(Box<Submission>),
     Started(u64),
     Complete(u64, Arc<Result<ActionOutcome, String>>),
     Cancel(u64),
+    Dismiss(u64),
     Shutdown(oneshot::Sender<Result<(), String>>),
     Stop,
+}
+
+struct Submission {
+    execution: io::Result<Execution>,
+    /// The interrupted request that this one runs again.
+    replaces: Option<u64>,
+    work: Work,
+    reply: oneshot::Sender<Result<u64, String>>,
 }
 
 struct Job {
     work: Option<Work>,
     snapshot: JobSnapshot,
-    request: Option<Execution>,
+    execution: Option<Execution>,
     cancellation: Cancellation,
 }
 
@@ -200,6 +254,7 @@ struct Worker {
     jobs: BTreeMap<u64, Job>,
     queue: VecDeque<u64>,
     next: u64,
+    log: Option<ActionLog>,
     sender: Weak<mpsc::SyncSender<Control>>,
     snapshot: Arc<Mutex<Snapshot>>,
     completions: Arc<Mutex<Vec<Completion>>>,
@@ -210,7 +265,7 @@ struct Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         for job in self.jobs.values() {
-            if job.snapshot.phase != Phase::Finished {
+            if job.snapshot.phase.is_unfinished() {
                 job.cancellation.cancel();
             }
         }
@@ -226,21 +281,24 @@ impl ActionJobs {
 
     /// Join the owning runtime's device-removal admission.
     pub fn start_with_activity(activity: LocalActivity) -> io::Result<Self> {
-        Self::start_configured(activity, None)
+        Self::start_configured(activity, None, None)
     }
 
     /// Managed hosts capture original placement at invocation, then validate
-    /// current availability on command workers after any removal wait.
+    /// current availability on command workers after any removal wait. Requests
+    /// and results are saved in `records`, which the caller owns exclusively.
     pub fn start_with_storage(
         activity: LocalActivity,
         storage: PreparedStorage,
+        records: PathBuf,
     ) -> io::Result<Self> {
-        Self::start_configured(activity, Some(storage))
+        Self::start_configured(activity, Some(storage), Some(ActionLog::new(records)))
     }
 
     fn start_configured(
         activity: LocalActivity,
         storage: Option<PreparedStorage>,
+        log: Option<ActionLog>,
     ) -> io::Result<Self> {
         let (sender, receiver) = mpsc::sync_channel(UNFINISHED_LIMIT);
         let sender = Arc::new(sender);
@@ -252,6 +310,7 @@ impl ActionJobs {
             jobs: BTreeMap::new(),
             queue: VecDeque::new(),
             next: 0,
+            log,
             sender: Arc::downgrade(&sender),
             snapshot: snapshot.clone(),
             completions: completions.clone(),
@@ -262,6 +321,7 @@ impl ActionJobs {
         std::thread::Builder::new()
             .name("files-action-queue".into())
             .spawn(move || {
+                worker.restore();
                 let reply = worker.run(receiver);
                 drop(worker);
                 finished.store(true, Ordering::Release);
@@ -280,10 +340,35 @@ impl ActionJobs {
         })))
     }
 
+    /// Run `request` once its items have been identified. A slow or stopped
+    /// filesystem delays only this request.
     pub fn submit(
         &self,
         request: ActionRequest,
     ) -> io::Result<oneshot::Receiver<Result<u64, String>>> {
+        self.capture(request, None)
+    }
+
+    /// Start an interrupted request over, on what its paths name now.
+    pub fn run_again(&self, id: u64) -> io::Result<oneshot::Receiver<Result<u64, String>>> {
+        let request = self
+            .snapshot()
+            .jobs
+            .into_iter()
+            .find(|job| job.id == id && job.phase == Phase::Interrupted)
+            .map(|job| job.request)
+            .ok_or_else(|| io::Error::other(fl!("files-dismissal-unavailable")))?;
+        self.capture(request, Some(id))
+    }
+
+    fn capture(
+        &self,
+        mut request: ActionRequest,
+        replaces: Option<u64>,
+    ) -> io::Result<oneshot::Receiver<Result<u64, String>>> {
+        if self.0.stopped.load(Ordering::Acquire) {
+            return Err(io::Error::other(fl!("files-action-runtime-stopped")));
+        }
         let (reply, receiver) = oneshot::channel();
         let work = self.0.activity.work();
         let mut placement = self
@@ -292,17 +377,38 @@ impl ActionJobs {
             .as_ref()
             .map(PreparedStorage::capture)
             .transpose()?;
-        if let Some(placement) = &mut placement {
-            placement.bind_folder(
-                request.directory.clone(),
-                request.resolved_directory.clone(),
-            );
-        }
-        self.send(Control::Submit(
-            Box::new(Execution { request, placement }),
-            work,
-            reply,
-        ))?;
+        let sender = self.0.sender.clone();
+        std::thread::Builder::new()
+            .name("files-action-capture".into())
+            .spawn(move || {
+                let mut capture = || {
+                    if replaces.is_some() {
+                        request.resolved_directory = fs::canonicalize(&request.directory)?;
+                    }
+                    if let Some(placement) = &mut placement {
+                        placement.bind_folder(
+                            request.directory.clone(),
+                            request.resolved_directory.clone(),
+                        );
+                    }
+                    request
+                        .paths
+                        .iter()
+                        .map(|path| Source::read(path).map_err(|_| replaced(path)))
+                        .collect::<io::Result<Vec<_>>>()
+                };
+                let sources = capture();
+                let _ = sender.send(Control::Submit(Box::new(Submission {
+                    execution: sources.map(|sources| Execution {
+                        request,
+                        sources,
+                        placement,
+                    }),
+                    replaces,
+                    work,
+                    reply,
+                })));
+            })?;
         Ok(receiver)
     }
 
@@ -349,6 +455,11 @@ impl ActionJobs {
         self.send(Control::Cancel(id))
     }
 
+    /// Forget a finished or interrupted request.
+    pub fn dismiss(&self, id: u64) -> io::Result<()> {
+        self.send(Control::Dismiss(id))
+    }
+
     /// Refuses while accepted commands are unfinished. The acknowledgement
     /// follows release of the idle coordinator; it does not kill accepted work.
     pub fn shutdown(&self) -> io::Result<oneshot::Receiver<Result<(), String>>> {
@@ -369,6 +480,74 @@ impl ActionJobs {
 }
 
 impl Worker {
+    /// Show what an earlier process left. Requests it did not finish are
+    /// interrupted: whether they had started is unknown, so none runs again.
+    fn restore(&mut self) {
+        let Some(log) = &self.log else {
+            return;
+        };
+        let (records, highest) = log.load();
+        self.next = highest;
+        for (id, record) in records {
+            let (phase, outcome) = match record.state {
+                State::Unfinished => (Phase::Interrupted, None),
+                State::CancelledBeforeStart => (Phase::Finished, None),
+                State::Ended(outcome) => (Phase::Finished, Some(Ok(outcome.into()))),
+                State::CouldNotRun(error) => (Phase::Finished, Some(Err(error))),
+            };
+            self.jobs.insert(
+                id,
+                Job {
+                    work: None,
+                    snapshot: JobSnapshot {
+                        id,
+                        request: ActionRequest {
+                            action: record.action,
+                            paths: Arc::new(record.paths),
+                            // Resolved again if the request runs again.
+                            resolved_directory: record.directory.clone(),
+                            directory: record.directory,
+                        },
+                        phase,
+                        outcome: outcome.map(Arc::new),
+                        restored: true,
+                    },
+                    execution: None,
+                    cancellation: Cancellation::default(),
+                },
+            );
+        }
+        self.trim();
+        self.publish();
+    }
+
+    /// Save a job as it is now. The command's effects stand either way, so a
+    /// failure only leaves the older record for the next start.
+    fn record(&self, id: u64) {
+        let Some((log, job)) = self.log.as_ref().zip(self.jobs.get(&id)) else {
+            return;
+        };
+        let request = &job.snapshot.request;
+        if let Err(error) = log.save(
+            id,
+            &request.action,
+            &request.paths,
+            &request.directory,
+            State::finished(job.snapshot.outcome.as_deref()),
+        ) {
+            eprintln!("canopa-files: custom-action result: {error}");
+        }
+    }
+
+    fn forget(&mut self, id: u64) {
+        self.jobs.remove(&id);
+        if let Some(log) = &self.log
+            && let Err(error) = log.remove(id)
+        {
+            eprintln!("canopa-files: saved custom action: {error}");
+        }
+    }
+
     fn run(
         &mut self,
         receiver: mpsc::Receiver<Control>,
@@ -379,9 +558,15 @@ impl Worker {
             };
             let mut admission = None;
             match control {
-                Control::Submit(request, work, reply) => {
-                    let result = self
-                        .admit(*request, work)
+                Control::Submit(submission) => {
+                    let Submission {
+                        execution,
+                        replaces,
+                        work,
+                        reply,
+                    } = *submission;
+                    let result = execution
+                        .and_then(|execution| self.admit(execution, replaces, work))
                         .map_err(|error| error.to_string());
                     admission = Some((reply, result));
                 }
@@ -394,6 +579,15 @@ impl Worker {
                 }
                 Control::Complete(id, result) => self.complete(id, result),
                 Control::Cancel(id) => self.cancel(id),
+                Control::Dismiss(id) => {
+                    if self
+                        .jobs
+                        .get(&id)
+                        .is_some_and(|job| !job.snapshot.phase.is_unfinished())
+                    {
+                        self.forget(id);
+                    }
+                }
                 Control::Shutdown(reply) => {
                     if self.unfinished() > 0
                         || !self
@@ -420,8 +614,16 @@ impl Worker {
         None
     }
 
-    fn admit(&mut self, execution: Execution, work: Work) -> io::Result<u64> {
+    fn admit(
+        &mut self,
+        execution: Execution,
+        replaces: Option<u64>,
+        work: Work,
+    ) -> io::Result<u64> {
         let request = &execution.request;
+        if replaces.is_some_and(|id| !self.jobs.contains_key(&id)) {
+            return Err(io::Error::other(fl!("files-dismissal-unavailable")));
+        }
         if !request.directory.is_absolute()
             || !request.resolved_directory.is_absolute()
             || request.paths.iter().any(|path| !path.is_absolute())
@@ -432,7 +634,13 @@ impl Worker {
             ));
         }
         request.action.validate()?;
+        let interrupted = self
+            .jobs
+            .values()
+            .filter(|job| job.snapshot.phase == Phase::Interrupted)
+            .count();
         if self.unfinished()
+            + interrupted
             + self
                 .completions
                 .lock()
@@ -447,20 +655,35 @@ impl Worker {
             .next
             .checked_add(1)
             .ok_or_else(|| io::Error::other(fl!("files-action-sequence-exhausted")))?;
+        // Saved before it can start, so that a crash never hides a command.
+        if let Some(log) = &self.log {
+            log.save(
+                id,
+                &request.action,
+                &request.paths,
+                &request.directory,
+                State::Unfinished,
+            )
+            .map_err(|error| {
+                io::Error::other(fl!("files-action-not-saved", error = error.to_string()))
+            })?;
+        }
         self.next = id;
+        if let Some(replaced) = replaces {
+            self.forget(replaced);
+        }
         self.jobs.insert(
             id,
             Job {
                 work: Some(work),
                 snapshot: JobSnapshot {
                     id,
-                    title: request.action.name.clone(),
-                    directory: request.directory.clone(),
-                    count: request.paths.len(),
+                    request: request.clone(),
                     phase: Phase::Queued,
                     outcome: None,
+                    restored: false,
                 },
-                request: Some(execution),
+                execution: Some(execution),
                 cancellation: Cancellation::default(),
             },
         );
@@ -475,15 +698,16 @@ impl Worker {
         match job.snapshot.phase {
             Phase::Queued => {
                 self.queue.retain(|queued| *queued != id);
-                job.request = None;
+                job.execution = None;
                 job.work = None;
                 job.snapshot.phase = Phase::Finished;
+                self.record(id);
             }
             Phase::WaitingForDevice | Phase::Running | Phase::Cancelling => {
                 job.cancellation.cancel();
                 job.snapshot.phase = Phase::Cancelling;
             }
-            Phase::Finished => {}
+            Phase::Finished | Phase::Interrupted => {}
         }
     }
 
@@ -499,7 +723,7 @@ impl Worker {
                 break;
             };
             let job = self.jobs.get_mut(&id).unwrap();
-            let request = job.request.take().unwrap();
+            let execution = job.execution.take().unwrap();
             let cancellation = job.cancellation.clone();
             let work = job.work.as_ref().unwrap().clone();
             let sender = self.sender.clone();
@@ -517,7 +741,7 @@ impl Worker {
                         if let Some(sender) = sender.upgrade() {
                             let _ = sender.send(Control::Started(id));
                         }
-                        request.run(&cancellation)
+                        execution.run(&cancellation)
                     }))
                     .unwrap_or_else(|_| Err(io::Error::other(fl!("files-action-worker-stopped"))))
                     .map_err(|error| error.to_string());
@@ -534,7 +758,7 @@ impl Worker {
     fn unfinished(&self) -> usize {
         self.jobs
             .values()
-            .filter(|job| job.snapshot.phase != Phase::Finished)
+            .filter(|job| job.snapshot.phase.is_unfinished())
             .count()
     }
 
@@ -551,9 +775,10 @@ impl Worker {
         job.work = None;
         let completion = Completion {
             id,
-            title: job.snapshot.title.clone(),
+            title: job.snapshot.request.action.name.clone(),
             status: job.snapshot.completion_status().unwrap(),
         };
+        self.record(id);
         self.completions
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -574,7 +799,7 @@ impl Worker {
             .map(|(id, _)| *id)
             .collect();
         for id in expired {
-            self.jobs.remove(&id);
+            self.forget(id);
         }
     }
 

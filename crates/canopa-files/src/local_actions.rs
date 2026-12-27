@@ -77,10 +77,11 @@ impl LocalActions {
         notifications: Result<Worker, String>,
         activity: crate::local_activity::LocalActivity,
         storage: crate::storage::PreparedStorage,
+        records: std::path::PathBuf,
     ) -> io::Result<Self> {
         Self::start_jobs(
             notifications,
-            ActionJobs::start_with_storage(activity, storage)?,
+            ActionJobs::start_with_storage(activity, storage, records)?,
         )
     }
 
@@ -175,8 +176,16 @@ impl LocalActions {
         self.0.jobs.submit(request)
     }
 
+    pub fn run_again(&self, id: u64) -> io::Result<oneshot::Receiver<Result<u64, String>>> {
+        self.0.jobs.run_again(id)
+    }
+
     pub fn cancel(&self, id: u64) -> io::Result<()> {
         self.0.jobs.cancel(id)
+    }
+
+    pub fn dismiss(&self, id: u64) -> io::Result<()> {
+        self.0.jobs.dismiss(id)
     }
 
     /// Refuses unfinished commands, unhanded completions and pending delivery.

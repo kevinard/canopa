@@ -343,9 +343,14 @@ in the selection's context menu.
 
 `%F` and `%N` must be a whole argument. Commands are split like a shell would split
 them, but never run through a shell; call `sh -c '...'` explicitly when you need shell
-syntax. Commands run only when you invoke them. Operations shows their output and can
-cancel them. Their effects are not undoable, and queued actions do not survive
-quitting Files.
+syntax. Commands run only when you invoke them, and only if none of the selected items
+was replaced in the meantime. Operations shows their output and can cancel them. Their
+effects are not undoable.
+
+Operations keeps the latest 100 results until you dismiss them, also after a restart.
+If Files stops before an action finishes, the action is listed as *Interrupted*. It may
+have run in part, so Files never repeats it by itself: choose **Run again** or
+**Dismiss**.
 
 ## Preferences
 
@@ -575,7 +580,6 @@ when `/usr/bin/bwrap` is available.
 ## Known limitations
 
 - There is no Redo, and Undo keeps the latest 100 operations.
-- Queued custom actions and their results are lost when Files quits or crashes.
 - A crash of the Files window process also stops running transfers; they are reviewed in Recovery at the next start.
 - Network folders have no Trash, refresh by polling and need GVFS FUSE to browse.
 - Recent items cannot be removed or cleared from Files.
