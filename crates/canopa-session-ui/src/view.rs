@@ -1510,6 +1510,9 @@ output "DP-1" { hide-widgets "username"; }
 
     #[test]
     fn right_to_left_mirrors_panel_rows_and_back_buttons() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let settings = Settings::load(
             &canopa_config::Request::Defaults,
             canopa_config::Component::Greeter,

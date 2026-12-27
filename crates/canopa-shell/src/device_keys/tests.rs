@@ -95,6 +95,9 @@ fn indicators_describe_levels_mute_and_absence() {
 
 #[test]
 fn indicators_are_announced_in_french() {
+    if !canopa_i18n::isolated_test!() {
+        return;
+    }
     let _french = crate::i18n_testing::select("fr", false);
     let speakers = Indicator::Level {
         channel: Channel::Volume,

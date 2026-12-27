@@ -46,6 +46,9 @@ mod tests {
 
     #[test]
     fn shared_labels_and_default_clock_follow_french() {
+        if !canopa_i18n::isolated_test!() {
+            return;
+        }
         let _french = super::Selected::new("fr", false);
         assert_eq!(crate::view::account_label("Alice"), "Compte\u{a0}: Alice");
         let snapshot = canopa_notify_client::LockScreenSnapshot {
