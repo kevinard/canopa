@@ -335,22 +335,31 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
     session.wait_for(opened.exists,"renamed extension keyword")
     assert json.loads(opened.read_text()) == ["https://example.test/search?q=restored"]
 
-    settings_before=sum(w["app_id"] == "org.canopa.Settings" for w in windows())
+    def settings_windows():
+        return [w for w in windows() if w["app_id"] == "org.canopa.Settings"]
+
+    # Settings keeps one window: the page opens in the one shown earlier.
+    [settings_window] = settings_windows()
+    session.run(["niri", "msg", "action", "focus-window", "--id", str(files_windows()[0]["id"])])
+    session.wait_for(lambda: not settings_windows()[0]["is_focused"], "another window in front")
     open_query("settings launcher extensions")
     session.run(["wtype","-k","Return"])
     session.wait_for_layers(1)
-    session.wait_for(lambda: sum(w["app_id"] == "org.canopa.Settings" for w in windows()) > settings_before,"Launcher settings page")
+    session.wait_for(lambda: any(w["is_focused"] for w in settings_windows()),"Launcher settings page")
+    assert [w["id"] for w in settings_windows()] == [settings_window["id"]]
     time.sleep(.7)
     session.run(["grim",str(output / "settings-launcher.png")])
 
     # Exercise the Settings frontend, including its keyboard focus and Save path.
     def settings_launcher_focus():
+        # Coming from another page, search focuses the sidebar link of the page.
         session.run(["wtype","-M","ctrl","2","-m","ctrl"])
         time.sleep(.2)
-        session.run(["wtype","-M","ctrl","5","-m","ctrl"])
-        time.sleep(.3)
+        session.run(["wtype","-M","ctrl","f","-m","ctrl","launcher","-k","Return"])
+        time.sleep(.5)
     settings_launcher_focus()
-    # Date and time precedes Web and adds an enable control and keyword field.
+    # Two sidebar links follow Launcher. Date and time precedes Web and adds an
+    # enable control and keyword field.
     session.run(["wtype", *(["-k", "Tab"] * 6), "-M","ctrl","a","-m","ctrl","find","-M","ctrl","s","-m","ctrl"])
     session.wait_for(lambda: json.loads(preferences.read_text())["extensions"]["builtin:web"]["keyword"] == "find","Settings keyboard keyword save")
     assert any(s["alias"] == "work" and s["pinned"] for s in json.loads(preferences.read_text())["shortcuts"])
@@ -499,22 +508,22 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
         assert len(session.layers()) == 2, f"unexpected history result for {query}"
         close()
 
-    settings_window = max(w["id"] for w in windows() if w["app_id"] == "org.canopa.Settings")
     extension_catalog = clip_file.with_name("launcher-extensions.json")
 
     def focus_clipboard_settings():
-        session.run(["niri", "msg", "action", "focus-window", "--id", str(settings_window)])
+        session.run(["niri", "msg", "action", "focus-window", "--id", str(settings_window["id"])])
         settings_launcher_focus()
         extensions = len(json.loads(extension_catalog.read_text())["extensions"])
         searches = len(json.loads(preferences.read_text())["searches"])
-        # Two page controls precede the extension cards. The default URL,
-        # custom searches and the add button follow the cards.
-        tabs = 2 * extensions + 3 * searches + 5
+        # Two sidebar links precede the extension cards. The search engine, its
+        # address, custom searches and the add button follow the cards.
+        tabs = 2 * extensions + 3 * searches + 6
         session.run(["wtype", *(["-k", "Tab"] * tabs)])
 
     focus_clipboard_settings()
-    session.run(["wtype", "-k", "space", "-k", "Tab", "-k", "space", "-k", "Tab",
-                 "-M", "ctrl", "a", "-m", "ctrl", "3", "-k", "Tab", "-k", "Return"])
+    # Record, include images, keep after restarts, then the entry limit.
+    session.run(["wtype", "-k", "space", "-k", "Tab", "-k", "space", "-k", "Tab", "-k", "Tab",
+                 "-M", "ctrl", "a", "-m", "ctrl", "3", "-M", "ctrl", "s", "-m", "ctrl"])
     session.wait_for(lambda: all(saved_clipboard().get(key) == value for key, value in
                                  {"recording": True, "images": True, "max_entries": 3}.items()),
                      "save clipboard preferences in Settings")
@@ -545,7 +554,7 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
                                    env=session.env, timeout=5) == image
 
     focus_clipboard_settings()
-    session.run(["wtype", "-k", "Tab", "-k", "space", "-k", "Tab", "-k", "Tab", "-k", "Return"])
+    session.run(["wtype", "-k", "Tab", "-k", "space", "-M", "ctrl", "s", "-m", "ctrl"])
     session.wait_for(lambda: saved_clipboard().get("images") is False, "disable only image history")
     assert saved_clipboard()["recording"] is True
     time.sleep(1.5)
@@ -567,7 +576,9 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
     select()
     session.wait_for_layers(1)
     for mime, expected in [("x-special/gnome-copied-files", f"copy\n{uri}\n"), ("text/uri-list", f"{uri}\r\n")]:
-        session.wait_for(lambda: session.run(["wl-paste", "--type", mime, "--no-newline"]) == expected,
+        # As bytes: text mode would turn the URI list's CRLF into a line feed.
+        session.wait_for(lambda: subprocess.check_output(["wl-paste", "--type", mime, "--no-newline"],
+                                                         env=session.env, timeout=10) == expected.encode(),
                          f"restored file copy as {mime}")
     session.run(["wl-copy", "--clear"])
 
