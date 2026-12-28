@@ -90,6 +90,7 @@ fn admit_phase(
         archive: None,
         transfer_actions: Default::default(),
         dismissible: false,
+        reconcilable: false,
     });
     let _ = desktop.update(Message::FileOperation(Event::Admitted(
         Arc::new(Submission {

@@ -436,7 +436,9 @@ fn a_killed_worker_reopens_queued_and_running_requests_for_review_without_replay
     let state = service.snapshot();
     assert!(state.jobs.iter().any(|job| job.title == "Undo"
         && job.phase == Phase::Interrupted
-        && job.decision.is_none()));
+        && job.decision.is_none()
+        // It left no journal, so there is nothing to reconcile.
+        && !job.reconcilable));
     assert!(
         state
             .jobs

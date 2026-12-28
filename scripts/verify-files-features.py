@@ -662,6 +662,7 @@ def offline_recovery(files):
     files.click("Working files", "list item")
     files.click("Keep in Recovery", "button")
     session.wait_for(lambda: not preserved(), "the copy kept in Recovery")
+    session.wait_for(lambda: "Reconcile interrupted work" not in files.nodes("button"), "nothing left to reconcile")
     session.capture("kept.png")
     session.retire(files.process)
     files.start()
@@ -670,7 +671,7 @@ def offline_recovery(files):
     assert taken.read_bytes() == payload and source.read_bytes() == payload
     return ["startup and Reconcile leave an offline drive untouched and name the missing device",
             "once the drive is back, Reconcile finishes the Undo and keeps the copy it had taken",
-            "after Keep in Recovery, the next start asks nothing"]
+            "after Keep in Recovery, nothing is left to reconcile and the next start asks nothing"]
 
 
 def shows(frame, color):

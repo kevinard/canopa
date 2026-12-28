@@ -1091,6 +1091,7 @@ fn recovery_finalization_keeps_confirmed_results_until_explicit_reconciliation_s
     .unwrap();
     let failed = settled(&service, id);
     assert_eq!(failed.phase, Phase::Interrupted, "{failed:?}");
+    assert!(failed.reconcilable);
     assert_eq!(failed.recovery.as_ref().unwrap().transfer.completed, 1);
     assert!(failed.recovery.as_ref().unwrap().interrupted);
     assert!(receive(service.needs_recovery_review().unwrap()).unwrap());
@@ -1110,6 +1111,7 @@ fn recovery_finalization_keeps_confirmed_results_until_explicit_reconciliation_s
     assert_eq!(settled(&service, retry).phase, Phase::Finished);
     let reviewed = settled(&service, id);
     assert_eq!(reviewed.phase, Phase::Stopped, "{reviewed:?}");
+    assert!(!reviewed.reconcilable);
     assert!(
         reviewed.recovery.as_ref().unwrap().interrupted,
         "keep the historical outcome"
