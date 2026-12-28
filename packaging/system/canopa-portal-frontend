@@ -5,4 +5,9 @@ if [ "${CANOPA_SESSION:-}" = 1 ] && [ "${XDG_SESSION_DESKTOP:-}" = canopa ]; the
     export XDG_CURRENT_DESKTOP=canopa:niri
     exec /usr/lib/canopa/xdg-desktop-portal "$@"
 fi
+# Other sessions use the distribution's frontend: Arch keeps it in /usr/lib,
+# Debian and Fedora in /usr/libexec.
+if [ -x /usr/libexec/xdg-desktop-portal ]; then
+    exec /usr/libexec/xdg-desktop-portal "$@"
+fi
 exec /usr/lib/xdg-desktop-portal "$@"
