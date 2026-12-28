@@ -122,7 +122,7 @@ fn toggle_provider_opens_closes_and_replaces_other_panels() {
     let (mut app, _) = App::boot(config_with_menu(menu_with_two_entries()), vec![]);
     assert!(matches!(
         toggle_provider(&mut app, "notifications"),
-        IpcResponse::Rejected { reason } if reason.contains("no bar surface")
+        IpcResponse::Rejected { reason } if reason.contains("no output")
     ));
     app.surface_mut(iced::window::Id::unique());
     app.set_external_panel_response_for_test(
@@ -165,11 +165,11 @@ fn open_menu_loads_installed_applications() {
 }
 
 #[test]
-fn open_menu_rejects_without_a_bar_surface() {
+fn open_menu_rejects_before_an_output_is_known() {
     let (mut app, _) = App::boot(config_with_menu(menu_with_two_entries()), vec![]);
     assert!(matches!(
         open_menu(&mut app, "main"),
-        IpcResponse::Rejected { reason } if reason.contains("no bar surface")
+        IpcResponse::Rejected { reason } if reason.contains("no output")
     ));
     assert!(!app.foreground.has_active_panel());
     assert!(matches!(
@@ -205,6 +205,41 @@ fn open_menu_uses_focused_output_and_falls_back_when_it_has_no_bar() {
             expected
         );
     }
+}
+
+#[test]
+fn global_panels_open_on_the_focused_output_when_no_output_has_a_bar() {
+    let mut config = config_with_menu(menu_with_two_entries());
+    config.bars[0].output_target = crate::config::OutputTarget::Include(vec!["HDMI-A-1".into()]);
+    let (mut app, _) = App::boot(config, vec!["DP-1".into(), "eDP-1".into()]);
+    let open_output = |app: &App| {
+        app.foreground
+            .active_panel_tree()
+            .map(|tree| tree.origin_output_name.clone())
+    };
+
+    // The first output while Niri has not named the focused one.
+    assert_eq!(open_menu(&mut app, "main"), IpcResponse::Accepted);
+    assert_eq!(open_output(&app).as_deref(), Some("DP-1"));
+    assert_eq!(toggle_menu(&mut app, "main"), IpcResponse::Accepted);
+    assert_eq!(open_output(&app), None);
+
+    let workspace = niri_ipc::Workspace {
+        id: 1,
+        idx: 1,
+        name: None,
+        output: Some("eDP-1".into()),
+        is_urgent: false,
+        is_active: true,
+        is_focused: true,
+        active_window_id: None,
+    };
+    let snapshot = crate::wayland_windows::Snapshot::niri(vec![workspace], vec![]);
+    let _ = app.update(Message::Niri(crate::niri::NiriEvent::Snapshot(snapshot)));
+    assert_eq!(open_menu(&mut app, "main"), IpcResponse::Accepted);
+    assert_eq!(open_output(&app).as_deref(), Some("eDP-1"));
+    // The panel does not stand in for a bar that other code would then find.
+    assert_eq!(app.surfaces.keys().count(), 0);
 }
 
 #[test]

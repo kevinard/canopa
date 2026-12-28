@@ -530,8 +530,10 @@ their launcher's other flags.
 
 Menu names are exact and case-sensitive; quote names with spaces, and use
 `--toggle-menu=NAME` for a name starting with `-`. Menus open on the bar of Niri's
-focused output. Menu, provider and template commands exit 0 when the running Shell accepts the
-request, 1 for an unknown name, no bar or no running Shell, and 2 for a usage error.
+focused output, on another output's bar when that one has none, and on the focused output
+itself when no connected output has a bar. Menu, provider and template commands exit 0 when
+the running Shell accepts the request, 1 for an unknown name or no running Shell, and 2 for a
+usage error.
 For example, in `~/.config/canopa/niri-custom.kdl`:
 
 ```kdl
