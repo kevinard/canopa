@@ -71,6 +71,12 @@ impl Adapter {
         self.0.scanning.store(false, SeqCst);
     }
 
+    fn remove_device(&self, device: OwnedObjectPath) {
+        assert_eq!(device.as_str(), DEVICE);
+        self.0.connected.store(false, SeqCst);
+        self.0.paired.store(false, SeqCst);
+    }
+
     #[zbus(property)]
     fn powered(&self) -> bool {
         true
@@ -249,7 +255,7 @@ fn confirms(content: &Content) -> bool {
 }
 
 #[tokio::test]
-async fn bluetooth_pairs_only_after_confirm_and_reconnects() {
+async fn bluetooth_pairs_only_after_confirm_then_reconnects_and_forgets() {
     let bus = TestBus::new();
     let state = Arc::new(State::default());
     let _service = zbus::connection::Builder::address(bus.address.as_str())
@@ -303,10 +309,16 @@ async fn bluetooth_pairs_only_after_confirm_and_reconnects() {
     provider
         .rich(disconnected.revision, DEVICE, "connect")
         .await;
-    provider
+    let reconnected = provider
         .read(|content| has_action(content, DEVICE, "disconnect"))
         .await;
     assert!(state.connected.load(SeqCst));
+    // Forgetting removes the pairing, so the row leaves My devices.
+    provider.rich(reconnected.revision, DEVICE, "forget").await;
+    provider
+        .read(|content| !has_action(content, DEVICE, "forget"))
+        .await;
+    assert!(!state.paired.load(SeqCst));
     provider.close().await;
 }
 

@@ -168,6 +168,9 @@ bar "main" {
         ui { margin 12 24 16 8; radius 24; border width=1 color="border"; }
         // Adjacent switches pair into tiles: Bluetooth and Airplane mode (shown
         // when the machine has radios), then Do Not Disturb and Keep awake.
+        // A button that opens the built-in "bluetooth" provider hides without an
+        // adapter; one that opens "power" hides without a battery, a backlight
+        // or power profiles.
         start "network" "bluetooth" "airplane-mode"
         center "notifications" "idle-inhibitor" "volume" "power-and-brightness"
         // Trailing buttons form a compact footer with two columns.

@@ -484,6 +484,7 @@ shell-bluetooth-paired = Paired
 shell-bluetooth-available = Available
 shell-bluetooth-connect = Connect
 shell-bluetooth-disconnect = Disconnect
+shell-bluetooth-forget = Forget
 shell-bluetooth-pair = Pair
 # $code is a six-digit code.
 shell-bluetooth-confirm-code = Does the other device show { $code }?
