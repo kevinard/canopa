@@ -1270,7 +1270,7 @@ mod tests {
         };
         assert_eq!(
             status.presentation_error.as_deref(),
-            Some("banner renderer stopped; restart the daemon to restore banners")
+            Some("banner renderer stopped; the daemon restarts when a display is available")
         );
 
         let receipt = daemon

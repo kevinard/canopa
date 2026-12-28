@@ -2068,6 +2068,11 @@
       "args": ["--binary", "{files}", "--case", "interrupted-actions", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
     },
     {
+      "id": "notify-recovery",
+      "script": "verify-notify-recovery.py",
+      "args": ["--notify", "{notify}", "--output", "{artifacts}"]
+    },
+    {
       "id": "session-stasis",
       "script": "verify-stasis.py",
       "requires": ["stasis"],
