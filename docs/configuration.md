@@ -379,7 +379,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | Type | Own keys | Placeholders | States |
 | --- | --- | --- | --- |
 | `airplane-mode` | none (a Quick settings tile; hidden without radios) | | |
-| `battery` | `critical-threshold` 0–100 (15); `states { state "NAME" threshold=N }`; `icons { icon "…" state="…"` or `at=N }` | `{percent}`, `{state}` | `charging`, `critical` (15), `low` (30), `normal` (100) |
+| `battery` | `critical-threshold` 0–100 (15); `states { state "NAME" threshold=N }`; `icons { icon "…" state="…"` or `at=N }` | `{percent}`, `{state}`, `{time}` (`2 h 5 min left`, empty without an estimate), `{label}` (`Battery 64% · 2 h 5 min left`) | `charging`, `critical` (15), `low` (30), `normal` (100) |
 | `button` | `label` / `label-id`; `icon` (text, or a `canopa:` embedded icon) | `{label}` | |
 | `clock` | `time-format`, `date-format` (see [clock formats](#clock-formats)) | `{time}`, `{date}` | |
 | `focused-window` | `fallback-icon`; `max-length` (50; 0 disables) | `{title}`, `{app-id}` | |

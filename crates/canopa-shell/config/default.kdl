@@ -494,6 +494,7 @@ modules {
         //
         // Tooltip on hover. Same grammar as `format`. Use `tooltip #false`
         // to disable. Omit to use the built-in default ("{label}").
+        // {time} is the time until empty or full.
         // tooltip "{label}"
     }
 
@@ -547,8 +548,9 @@ modules {
         // }
         //
         // Tooltip on hover. Same grammar as `format`. Use `tooltip #false`
-        // to disable. Omit to use the built-in default ("{value}% {state}").
-        // tooltip "{value}% {state}"
+        // to disable. Omit to use the built-in default ("{label}").
+        // {time} is the time until empty or full.
+        // tooltip "{label}"
     }
 
     // clock: current time and date display.

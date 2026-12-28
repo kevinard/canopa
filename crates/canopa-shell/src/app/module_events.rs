@@ -402,6 +402,9 @@ impl App {
         &mut self,
         event: crate::modules::battery::BatteryEvent,
     ) -> Task<Message> {
+        if let crate::modules::battery::BatteryEvent::StateChanged(battery) = &event {
+            self.battery_warning.follow(battery, &mut self.notices);
+        }
         let transition = self.data_sources.handle_battery_event(event);
         self.apply_module_data_source_transition(transition)
     }

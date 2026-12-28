@@ -81,7 +81,7 @@ a module or menu replaces the default with the same name, and the others stay.
 | `network` | The primary connection: Ethernet while it carries traffic, else Wi-Fi with its signal (0 to 4 bars), Wi-Fi off or airplane mode. A dot marks a connection without internet or behind a sign-in page, a shield an active VPN, and the icon pulses while Wi-Fi connects (still under reduced motion). The tooltip says it in words, leading with what the icon shows: **Ethernet, connected** or **Wi-Fi, Home, strong signal**. Hidden while network status is unavailable. |
 | `airplane-mode` | **Airplane mode** switch for Quick settings: turns every radio off through rfkill. Hidden on machines without radios. |
 | `volume` | Default output level. Scroll to change it by `step` (5%). |
-| `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. |
+| `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. The tooltip adds the time until empty or full when UPower has an estimate (see [Low battery](#low-battery)). |
 | `notifications` | Bell with the count of notifications that still need attention. Click opens the Notification Center; right-click toggles Do Not Disturb. `?` means Notify is unreachable. |
 | `clock` | Time, and date in expanded views. Click opens a calendar that starts weeks on the region's first weekday, with the coming week's events from local calendars above the month (see [Calendar agenda](#calendar-agenda)). |
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
@@ -96,6 +96,14 @@ Text uses 12 logical pixels and icons 20 by default; bar `style` and segment sty
 override them. Icon names starting with `canopa:` (such as `canopa:lock`,
 `canopa:search`, `canopa:bell`) select monochrome icons built into the Shell.
 Standalone Nerd Font glyphs use `Symbols Nerd Font Mono` when it is installed.
+
+### Low battery
+
+While a bar shows the `battery` module, as the default one does, the Shell sends one
+notification when the battery is low and one when it is almost empty, with the charge
+and the time left. They follow UPower's levels (`PercentageLow` and
+`PercentageCritical` in `/etc/UPower/UPower.conf`). The second one stays on screen.
+Plugging in removes them, and the next discharge warns again.
 
 ### Taskbar
 
@@ -204,7 +212,7 @@ and contains:
 - **Do Not Disturb** and **Keep awake** tiles. A tile that is on is filled with
   the accent, with dark text.
 - **Sound**: the default output with a **Volume** slider and mute button.
-- **Power & display**: battery charge and, with a built-in backlight, a
+- **Power & display**: battery charge, the time left and, with a built-in backlight, a
   **Brightness** slider.
 - A footer with media, **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
   Reboot… and Power off…).

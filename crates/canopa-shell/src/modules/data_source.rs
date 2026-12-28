@@ -29,12 +29,8 @@ impl ModuleDataSourceIdentity {
     ];
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct BatteryReading {
-    pub percentage: f64,
-    pub power_state: crate::modules::battery::BatteryPowerState,
-    pub present: bool,
-}
+/// A battery reading is the battery module's state.
+pub type BatteryReading = crate::modules::battery::BatteryState;
 
 /// A network reading is the network module's state.
 pub type NetworkReading = crate::modules::network::NetworkState;
@@ -98,6 +94,7 @@ mod tests {
                 percentage: 42.0,
                 power_state: crate::modules::battery::BatteryPowerState::Discharging,
                 present: true,
+                ..Default::default()
             })
             .identity(),
             ModuleDataSourceIdentity::Battery

@@ -6,6 +6,8 @@ struct Device {
     percentage: f64,
     present: bool,
     state: u32,
+    warning: u32,
+    time_to_empty: i64,
 }
 
 #[zbus::interface(name = "org.freedesktop.UPower.Device")]
@@ -21,6 +23,18 @@ impl Device {
     #[zbus(property)]
     fn state(&self) -> u32 {
         self.state
+    }
+    #[zbus(property)]
+    fn warning_level(&self) -> u32 {
+        self.warning
+    }
+    #[zbus(property)]
+    fn time_to_empty(&self) -> i64 {
+        self.time_to_empty
+    }
+    #[zbus(property)]
+    fn time_to_full(&self) -> i64 {
+        0
     }
 }
 
@@ -43,6 +57,8 @@ impl FakeDisplayDevice {
                     percentage,
                     present,
                     state,
+                    warning: 1,
+                    time_to_empty: 0,
                 },
             )
             .await
@@ -69,6 +85,22 @@ impl FakeDisplayDevice {
         guard.state = state;
         guard.is_present_changed(emitter).await.unwrap();
         guard.state_changed(emitter).await.unwrap();
+    }
+
+    /// Change UPower's warning level (3 low, 4 critical) and the seconds left.
+    pub async fn warn(&self, warning: u32, time_to_empty: i64) {
+        let device = self
+            .connection
+            .object_server()
+            .interface::<_, Device>(DISPLAY_DEVICE)
+            .await
+            .unwrap();
+        let mut guard = device.get_mut().await;
+        guard.warning = warning;
+        guard.time_to_empty = time_to_empty;
+        let emitter = device.signal_emitter();
+        guard.warning_level_changed(emitter).await.unwrap();
+        guard.time_to_empty_changed(emitter).await.unwrap();
     }
 }
 

@@ -495,7 +495,7 @@ impl ModuleRuntimeEvent {
             ModuleRuntimeEvent::ModuleRightClick(_, _) => "Modules::ModuleRightClick",
             ModuleRuntimeEvent::ModuleScroll(..) => "Modules::ModuleScroll",
             ModuleRuntimeEvent::Battery(event) => match event {
-                crate::modules::battery::BatteryEvent::StateChanged { .. } => {
+                crate::modules::battery::BatteryEvent::StateChanged(_) => {
                     "Modules::Battery::StateChanged"
                 }
                 crate::modules::battery::BatteryEvent::Unavailable => {

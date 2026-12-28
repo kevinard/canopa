@@ -1633,6 +1633,7 @@ mod tests {
                         percentage: 74.0,
                         power_state: crate::modules::battery::BatteryPowerState::Discharging,
                         present: true,
+                        ..Default::default()
                     },
                 ),
             },
@@ -1670,6 +1671,7 @@ mod tests {
                         percentage: 74.0,
                         power_state: crate::modules::battery::BatteryPowerState::Discharging,
                         present: true,
+                        ..Default::default()
                     },
                 ),
             },
