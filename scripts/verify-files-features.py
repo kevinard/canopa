@@ -553,6 +553,126 @@ files {{
             "it runs again only on request", "Dismiss forgets both"]
 
 
+def changed_version(files):
+    """Undo asks before it returns a saved version that changed after the Replace."""
+    report, incoming = files.folder / "report.txt", files.home / "Downloads/report.txt"
+    incoming.parent.mkdir()
+    report.write_text("first version\n")
+    incoming.write_text("second version\n")
+    files.start()
+    files.click("Downloads", "list item")
+    files.window("Downloads")
+    files.click("report.txt", "list item")
+    files.key("c", modifiers=("ctrl",))
+    files.click("Documents", "list item")
+    files.window("Documents")
+    files.key("v", modifiers=("ctrl",))
+    files.window("File conflict")
+    files.click("Replace", "button")
+    files.closed("File conflict")
+    files.session.wait_for(lambda: report.read_text() == "second version\n", "the replaced file")
+    saved = next(path for path in files.folder.rglob("*")
+                 if path.is_file() and path.read_text() == "first version\n")
+
+    def answer(choice, write=None):
+        files.key("z", modifiers=("ctrl",))
+        files.window("Undo needs a decision")
+        assert report.read_text() == "second version\n", "Undo wrote before the decision"
+        if write:
+            saved.write_text(write)
+        files.click(choice, "button")
+        files.closed("Undo needs a decision")
+
+    saved.write_text("first version, edited\n")
+    answer("Skip")
+    # The answer covers only the version it was asked about.
+    answer("Use saved version", write="first version, edited again\n")
+    time.sleep(1)
+    assert report.read_text() == "second version\n", "Undo used a version nobody reviewed"
+    assert saved.read_text() == "first version, edited again\n"
+    answer("Use saved version")
+    files.session.wait_for(lambda: report.read_text() == "first version, edited again\n", "the reviewed version")
+    assert incoming.read_text() == "second version\n", "Undo changed the copied source"
+    return ["Undo asks about a changed saved version, and Skip leaves both versions",
+            "a version that changes during the review is not used", "the reviewed version returns"]
+
+
+def offline_recovery(files):
+    """An Undo interrupted on a drive waits for it, and Reconcile finishes it."""
+    session = files.session
+    modules = session.runtime / "gio-modules"
+    modules.mkdir()
+    flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gio-2.0"], text=True).split()
+    session.run(["cc", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
+                 str(ROOT / "scripts/desktop-fixture/files-volume-monitor.c"),
+                 "-o", str(modules / "libcanopa-volume-fixture.so"), *flags])
+    volumes = session.runtime / "volumes"
+    drive = volumes / "Fixture USB"
+    drive.mkdir(parents=True)
+    session.env.update(GIO_EXTRA_MODULES=str(modules), GIO_USE_VOLUME_MONITOR="unix",
+                       GIO_USE_VFS="local", CANOPA_FIXTURE_VOLUMES=str(volumes))
+    source = files.folder / "report.bin"
+    source.write_bytes(b"Kept on the drive.\n" * (1 << 20))
+    files.start()
+    files.click("report.bin", "list item")
+    files.key("c", modifiers=("ctrl",))
+    files.click("Fixture USB", "list item")
+    files.window("Fixture USB")
+    files.key("v", modifiers=("ctrl",))
+    copy = drive / "report.bin"
+    files.wait_listed("report.bin")
+    session.wait_for(lambda: copy.exists() and copy.stat().st_size == source.stat().st_size, "the copy on the drive")
+    time.sleep(1)
+
+    evidence = session.output / "interrupted-process.json"
+    watcher = session.start([sys.executable, str(ROOT / "scripts/desktop-fixture/files-interrupted.py"),
+                             str(files.process.pid), str(drive), str(evidence)], "interruption-watcher.log")
+    # The watcher kills Files mid-Undo; both exits are expected.
+    exits = (files.process, watcher)
+    for process in exits:
+        session.processes.remove(process)
+    try:
+        files.key("z", modifiers=("ctrl",))
+        assert watcher.wait(timeout=50) == 0, "the Undo was not interrupted"
+        files.process.wait(timeout=10)
+    finally:
+        session.processes += [process for process in exits if process.poll() is None]
+    taken = Path(json.loads(evidence.read_text())["quarantine"])
+    payload = taken.read_bytes()
+    assert payload == source.read_bytes()
+    (volumes / "unmounted").touch()
+    before = sorted(drive.rglob("*"))
+
+    # Whether the drive is mounted is the monitor's word; its folder stays reachable.
+    files.start()
+    files.window("Recovery")
+    unavailable = "The device for this location is unavailable. Reconnect the intended device and retry the operation."
+    assert unavailable not in files.nodes("label")
+    files.click("Reconcile interrupted work", "button")
+    session.wait_for(lambda: unavailable in files.nodes("label"), "the refusal while the drive is offline")
+    session.capture("offline.png")
+    assert sorted(drive.rglob("*")) == before and taken.read_bytes() == payload, "an offline drive was changed"
+
+    files.click("Fixture USB", "list item")
+    files.window("Fixture USB")
+    files.click("Reconcile interrupted work", "button")
+    preserved = lambda: any("work folder still holds preserved work" in label for label in files.nodes("label"))  # noqa: E731
+    session.wait_for(preserved, "the finished Undo")
+    assert not copy.exists() and taken.read_bytes() == payload, "finishing the Undo lost the copy it had taken"
+    files.click("Working files", "list item")
+    files.click("Keep in Recovery", "button")
+    session.wait_for(lambda: not preserved(), "the copy kept in Recovery")
+    session.capture("kept.png")
+    session.retire(files.process)
+    files.start()
+    time.sleep(2)
+    assert len(files.windows()) == 1, "Recovery still asks about finished work"
+    assert taken.read_bytes() == payload and source.read_bytes() == payload
+    return ["startup and Reconcile leave an offline drive untouched and name the missing device",
+            "once the drive is back, Reconcile finishes the Undo and keeps the copy it had taken",
+            "after Keep in Recovery, the next start asks nothing"]
+
+
 def shows(frame, color):
     """Whether a visible area of the frame has this color."""
     small = frame.reduce(4)
@@ -573,6 +693,8 @@ CASES = {
     "live-preferences": live_preferences,
     "custom-actions": custom_actions,
     "interrupted-actions": interrupted_actions,
+    "changed-version": changed_version,
+    "offline-recovery": offline_recovery,
 }
 
 
@@ -587,7 +709,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     result = {"status": "failed", "case": args.case, "scheme": args.scheme, "scale": args.scale, "checks": []}
-    with tempfile.TemporaryDirectory(prefix="canopa-files-") as directory:
+    with tempfile.TemporaryDirectory(prefix="canopa-files-native-") as directory:
         session = desktop.Session(Path(directory), output)
         try:
             files = Files(session, args.binary.resolve(), args.scheme, args.scale)
