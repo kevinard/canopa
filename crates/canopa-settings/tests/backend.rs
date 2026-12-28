@@ -821,6 +821,52 @@ fn identical_monitors_are_saved_by_connector_so_niri_renaming_them_keeps_the_lay
 }
 
 #[test]
+fn identical_monitors_behind_a_dock_are_saved_by_its_ports() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    // The dock's connectors are named in the order the monitors appear, and niri
+    // names the first of them.
+    let connect = |first_port: &str, second_port: &str| {
+        let mut first = output();
+        first.name = "DP-5".into();
+        first.path = Some(first_port.into());
+        let mut second = output();
+        second.name = "DP-6".into();
+        second.path = Some(second_port.into());
+        second.make = "Unknown".into();
+        second.model = "Unknown".into();
+        second.serial = None;
+        HashMap::from([(first.name.clone(), first), (second.name.clone(), second)])
+    };
+    let before = connect("mst:95-1", "mst:95-2");
+    let layout = ["DP-5", "DP-6"].map(|name| {
+        let mut monitor = Monitor::from_output(&before[name]);
+        monitor.x = if name == "DP-5" { 1280 } else { 0 };
+        monitor
+    });
+    let saved = Book::load(&paths)
+        .unwrap()
+        .save_layout("Dock", &layout, &before)
+        .unwrap();
+    let text = &saved.source.text;
+    assert!(text.contains(r#"path="mst:95-1""#), "{text}");
+    assert!(text.contains(r#"path="mst:95-2""#), "{text}");
+    for key in ["connector=", "make=", "model=", "serial="] {
+        assert!(!text.contains(key), "{text}");
+    }
+
+    // The names swap after the monitors slept; each layout stays with its port.
+    let after = connect("mst:95-2", "mst:95-1");
+    let resolved = saved.get("Dock").unwrap().resolve(&after).unwrap();
+    let x = |name: &str| resolved.iter().find(|m| m.name == name).unwrap().x;
+    assert_eq!((x("DP-5"), x("DP-6")), (0, 1280));
+
+    // Another dock is not this one.
+    let elsewhere = connect("mst:102-1", "mst:102-2");
+    assert!(saved.get("Dock").unwrap().resolve(&elsewhere).is_err());
+}
+
+#[test]
 fn matching_requires_a_complete_unique_assignment_and_respects_hotplug_priority() {
     let root = tempfile::tempdir().unwrap();
     let paths = paths(root.path());
@@ -833,7 +879,7 @@ fn matching_requires_a_complete_unique_assignment_and_respects_hotplug_priority(
         paths.profiles(),
         r#"
 profile "General" {
-    output connector="*"
+    output path="*"
     output connector="DP-2" enabled=#false
 }
 profile "Priority" priority=5 {
