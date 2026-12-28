@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Verify focused-window icons update without unrelated application events.
 
-Uses a private software-rendered Weston/Niri desktop and a controlled Niri IPC
-stream. Checks fresh PNG and SVG icons, cached switches, both rotation directions,
-horizontal rendering, and XWayland-style app ID casing. Requires Weston, Niri,
-D-Bus and Pillow.
+Uses a private software-rendered Weston/Niri desktop with idle terminals as the
+focused windows. Checks fresh PNG and SVG icons, cached switches, both rotation
+directions, horizontal rendering, and XWayland-style app ID casing. Requires
+Weston, Niri, D-Bus, foot and Pillow.
 """
 
 import argparse
@@ -12,7 +12,6 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
-import socket
 import sys
 import tempfile
 import time
@@ -56,55 +55,13 @@ def capture(session, name, scale):
     return result
 
 
-def window(index, name):
-    return {
-        "id": index, "title": name + " focused window",
-        "app_id": name if name == "Red" else "org.canopa." + name,
-        "pid": None, "workspace_id": 1, "is_focused": False, "is_floating": False,
-        "is_urgent": False, "focus_timestamp": None,
-        "layout": {"pos_in_scrolling_layout": None, "tile_size": [0, 0],
-                   "window_size": [0, 0], "tile_pos_in_workspace_view": None,
-                   "window_offset_in_tile": [0, 0]},
-    }
-
-
 def verify(binary, output, session, scale):
     runtime = session.runtime
     session.env["ICED_BACKEND"] = "wgpu"
-    bus = runtime / "bus.conf"
-    # No inherited service activation in this disposable session.
-    bus.write_text(f'''<busconfig>
-<type>session</type><listen>unix:tmpdir={runtime}</listen>
-<policy context="default"><allow send_destination="*"/><allow receive_sender="*"/>
-<allow own="*"/></policy></busconfig>''')
-    session.start([
-        "dbus-daemon", f"--config-file={bus}", "--nofork", "--print-address=1",
-    ], "dbus.log")
-    session.env["DBUS_SESSION_BUS_ADDRESS"] = session.wait_for(
-        lambda: (output / "dbus.log").read_text().strip(), "private bus",
-    ).splitlines()[0]
-    niri_config = runtime / "niri.kdl"
-    niri_config.write_text(
+    session.start_niri(
         "prefer-no-csd\nanimations { off; }\nxwayland-satellite { off; }\n"
-        "hotkey-overlay { skip-at-startup; }\n"
+        "hotkey-overlay { skip-at-startup; }\n", scale=scale,
     )
-    session.start([
-        "weston", "--backend=headless", "--renderer=pixman", "--fake-seat",
-        "--width=1280", "--height=800", "--socket=wayland-parent", "--no-config",
-        "--idle-time=0",
-    ], "weston.log")
-    session.wait_for(lambda: (runtime / "wayland-parent").is_socket(), "Weston")
-    session.env["WAYLAND_DISPLAY"] = "wayland-parent"
-    session.start(["niri", "-c", str(niri_config)], "niri.log")
-    session.env["NIRI_SOCKET"] = str(session.wait_for(
-        lambda: list(runtime.glob("niri.*.sock")), "Niri IPC",
-    )[0])
-    session.env["WAYLAND_DISPLAY"] = str(session.wait_for(
-        lambda: [p for p in runtime.glob("wayland-*")
-                 if p.is_socket() and p.name != "wayland-parent"], "Niri display",
-    )[0])
-    output_name = next(iter(json.loads(session.run(["niri", "msg", "--json", "outputs"]))))
-    session.run(["niri", "msg", "output", output_name, "scale", str(scale)])
     applications = runtime / "data/applications"
     applications.mkdir(parents=True)
     for name, color in COLORS.items():
@@ -133,76 +90,63 @@ def verify(binary, output, session, scale):
 }}
 ''' for edge in EDGES) + 'modules { module "focused-window" {}; }\n')
 
-    # No clock, GTK clients, or real compositor events may accidentally refresh
-    # the bar after the renderer finishes loading a previously unseen image.
-    with socket.socket(socket.AF_UNIX) as listener:
-        fixture_socket = str(runtime / "fixture.sock")
-        listener.bind(fixture_socket)
-        listener.listen(1)
-        listener.settimeout(15)
-        real_socket = session.env["NIRI_SOCKET"]
-        session.env["NIRI_SOCKET"] = fixture_socket
-        try:
-            session.start([str(binary)], "canopa-shell.log")
-        finally:
-            session.env["NIRI_SOCKET"] = real_socket
-        connection, _ = listener.accept()
-        with connection:
-            connection.settimeout(5)
-            with connection.makefile("rb") as request:
-                assert json.loads(request.readline()) == "EventStream"
+    # Neither a clock nor these idle windows may accidentally refresh the bar
+    # after the renderer finishes loading a previously unseen image.
+    def windows():
+        return {window["title"]: window for window in
+                json.loads(session.run(["niri", "msg", "--json", "windows"]))}
 
-            def send(event):
-                connection.sendall((json.dumps(event) + "\n").encode())
+    names = ["Warmup", *COLORS]
+    for name in names:
+        app_id = name if name in ("Warmup", "Red") else "org.canopa." + name
+        session.start(["foot", "--config=/dev/null", "--override=locked-title=yes",
+                       "--title", name + " focused window", "--app-id", app_id,
+                       "sleep", "infinity"], f"window-{name}.log")
+        session.wait_for(lambda: name + " focused window" in windows(), f"{name} window")
 
-            def focus(index):
-                send({"WorkspacesChanged": {"workspaces": [{
-                    "id": 1, "idx": 1, "name": None, "output": output_name,
-                    "is_urgent": False, "is_active": True, "is_focused": True,
-                    "active_window_id": index,
-                }]}})
+    def focus(name):
+        index = windows()[name + " focused window"]["id"]
+        session.run(["niri", "msg", "action", "focus-window", "--id", str(index)])
 
-            send({"Ok": "Handled"})
-            session.wait_for_layers(len(EDGES))
-            names = ["Warmup", *COLORS]
-            send({"WindowsChanged": {"windows": [window(i, name) for i, name in enumerate(names)]}})
-            focus(0)
-            attempts = 0
+    focus("Warmup")
+    session.start([str(binary)], "canopa-shell.log")
+    session.wait_for_layers(len(EDGES))
+    attempts = 0
 
-            def warmup():
-                nonlocal attempts
-                attempts += 1
-                rows = capture(session, f"warmup-{attempts}.png", scale)
-                return rows if all(row["title_pixels"] > 100 for row in rows.values()) else None
+    def warmup():
+        nonlocal attempts
+        attempts += 1
+        rows = capture(session, f"warmup-{attempts}.png", scale)
+        return rows if all(row["title_pixels"] > 100 for row in rows.values()) else None
 
-            previous = session.wait_for(warmup, "initial title", timeout=30)
-            time.sleep(0.5)
-            results = []
-            for cycle, name in enumerate(("Red", "Blue", "Green", "Red", "Blue")):
-                started = time.monotonic()
-                focus(names.index(name))
-                frame = 0
-                passed = False
-                while time.monotonic() - started < 3:
-                    rows = capture(session, f"focus-{cycle}-{frame}.png", scale)
-                    frame += 1
-                    passed = all(
-                        row["icons"][name] > 100
-                        and all(count == 0 for app, count in row["icons"].items() if app != name)
-                        and row["title_pixels"] > 100
-                        and row["title_sha256"] != previous[edge]["title_sha256"]
-                        for edge, row in rows.items()
-                    )
-                    if passed:
-                        break
-                    time.sleep(0.05)
-                result = {"app": name, "scale": scale, "passed": passed,
-                          "observed_seconds": round(time.monotonic() - started, 3), "bars": rows}
-                results.append(result)
-                desktop.write_json(output / "result.json", results)
-                print(json.dumps(result), flush=True)
-                assert passed, f"{name} icon/title did not update while the bar was idle"
-                previous = rows
+    previous = session.wait_for(warmup, "initial title", timeout=30)
+    time.sleep(0.5)
+    results = []
+    for cycle, name in enumerate(("Red", "Blue", "Green", "Red", "Blue")):
+        started = time.monotonic()
+        focus(name)
+        frame = 0
+        passed = False
+        while time.monotonic() - started < 3:
+            rows = capture(session, f"focus-{cycle}-{frame}.png", scale)
+            frame += 1
+            passed = all(
+                row["icons"][name] > 100
+                and all(count == 0 for app, count in row["icons"].items() if app != name)
+                and row["title_pixels"] > 100
+                and row["title_sha256"] != previous[edge]["title_sha256"]
+                for edge, row in rows.items()
+            )
+            if passed:
+                break
+            time.sleep(0.05)
+        result = {"app": name, "scale": scale, "passed": passed,
+                  "observed_seconds": round(time.monotonic() - started, 3), "bars": rows}
+        results.append(result)
+        desktop.write_json(output / "result.json", results)
+        print(json.dumps(result), flush=True)
+        assert passed, f"{name} icon/title did not update while the bar was idle"
+        previous = rows
 
 
 def main():

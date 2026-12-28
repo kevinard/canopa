@@ -48,7 +48,7 @@ from the installed package.
 
 1. Use a Linux machine or VM with software Mesa and a dedicated runner account.
    Install Rustup, Git, Python 3 and the tools the preflight lists: D-Bus, Sway,
-   swayidle, wayland-utils, grim, Weston 15 or newer, Cage, wtype, wl-clipboard, Poppler tools, GTK4 ≥ 4.12,
+   swayidle, wayland-utils, grim, Weston 15 or newer, Cage, foot, wtype, wl-clipboard, Poppler tools, GTK4 ≥ 4.12,
    a C compiler, pkg-config, wayland-scanner, bubblewrap, Linux-PAM headers,
    GnuPG, FFmpeg, PipeWire with PipeWire-Pulse and WirePlumber, PulseAudio
    utilities, desktop-file-utils, the AT-SPI bus launcher and registry,
