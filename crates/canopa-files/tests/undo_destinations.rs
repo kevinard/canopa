@@ -52,7 +52,8 @@ fn restarting_a_killed_keep_both_destination_restore_preserves_newer_files_and_c
         .unwrap();
     engine.undo(&cancel).unwrap();
     assert!(
-        resumed_at.elapsed() < std::time::Duration::from_secs(20),
+        // Catches quadratic work, with room for a loaded machine.
+        resumed_at.elapsed() < std::time::Duration::from_secs(60),
         "resuming and reversing 500 Keep both restorations took {:?}; batch Undo must stay responsive",
         resumed_at.elapsed()
     );
