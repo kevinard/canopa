@@ -6,6 +6,7 @@ mod publication;
 mod publication_tests;
 mod recovery;
 mod retirement;
+mod slots;
 mod task;
 use super::{
     Capabilities, CustomSize, Destination, Document, Event, JobOptions, Media, Operation, Printer,
@@ -62,7 +63,8 @@ impl std::fmt::Debug for Recovered {
 }
 
 /// Two live documents and two active helpers; every helper is reaped even when
-/// the caller drops its future. Snapshot storage uses sealed memfds, not disk.
+/// the caller drops its future. [`slots`] also counts helpers of other processes.
+/// Snapshot storage uses sealed memfds, not disk.
 #[derive(Clone)]
 pub struct Client {
     process: DialogProcess,
@@ -72,6 +74,7 @@ pub struct Client {
     recovery: Option<RecoveryRegistration>,
     authentication: Option<Arc<crate::print::authentication::Broker>>,
     runtime: super::runtime::Runtime,
+    slots: slots::Slots,
     #[cfg(test)]
     reap_gate: Option<Arc<retirement::ReapGate>>,
 }
@@ -355,6 +358,7 @@ impl Client {
             recovery: None,
             authentication: None,
             runtime,
+            slots: slots::Slots::configured(),
             #[cfg(test)]
             reap_gate: None,
         }

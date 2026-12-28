@@ -3,7 +3,7 @@ use super::*;
 /// PID reuse and reboot do not make a former publisher active again.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Process {
+pub(in crate::print) struct Process {
     pid: u32,
     start: u64,
     boot: String,

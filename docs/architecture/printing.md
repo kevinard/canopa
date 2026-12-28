@@ -90,11 +90,17 @@ operations, plus 1 derived body per source.
   confirmed. Settlement, publication and partial-job cleanup wait for that
   confirmation. An observation error never counts as proof of exit.
 - Shutdown waits at most 15 seconds for workers, then logs the pending count.
+- Workers of every backend process together hold at most 8 slots under
+  `$XDG_RUNTIME_DIR/canopa/print-workers` (`print/worker/client/slots.rs`). A
+  worker that outlives its kill or its backend is stuck. While one is stuck, no
+  third worker starts and printing fails with an error until it exits
+  ([ADR 0171](../adr/0171-limit-stuck-print-workers-across-restarts.md)).
 
 Descriptor rules:
 
 - Workers inherit only the descriptors passed to them, re-marked close-on-exec.
-- Converters keep only standard I/O and their explicit inputs.
+- Converters keep only standard I/O, their explicit inputs and a read-only
+  descriptor that holds the worker's slot.
 - The sealed CUPS client image goes only to CUPS workers and the metadata
   helper; credential dialogs never receive it.
 - Credentials travel only on the private authentication channel, never in worker
@@ -253,6 +259,7 @@ Library and D-Bus tests cover the controller, tokens, workers and publication
 | Script | Covers |
 | --- | --- |
 | `scripts/test-print-supervisor.py` | Worker budgets, cancellation and descriptor ownership (`--mode controls`, `resources`, `deadlines`) |
+| `scripts/test-print-worker-limit.py` | Stuck workers stay limited across backend restarts, and printing resumes when they exit |
 | `scripts/test-print-dialog.py` | Dialog draft and printer discovery |
 | `scripts/test-cups-authentication.py` | Basic and Digest handling of the private client |
 | `scripts/test-print-ipp-receiver.py`, `test-print-ipp-backend.py` | Receiver and matching backend |
@@ -275,7 +282,7 @@ runtime dependency on bubblewrap, Ghostscript, qpdf, librsvg and Poppler.
 
 **Retire workers only after confirmed exit.** A signal does not prove a process
 has exited, so slots, pins and bodies stay owned until exit is confirmed. A stuck
-worker therefore keeps its slot.
+worker therefore keeps its slot, also after a backend restart.
 
 **Canopa makes physical copies.** A printer applying duplex cannot keep
 front/back pairing across copies, and GTK bakes layout into its PDF. CUPS always
@@ -328,7 +335,7 @@ constraints; four fixed controls are checked against IPP and the PPD.
 - The system `libcups` fallback has lower credential limits, mishandles some Digest and quoted fields and can stall on malformed replies until the worker budget expires.
 - The printer-job review lists jobs of the effective CUPS account only, so jobs created under another account can be hidden.
 - Cancellation is not an atomic conditional Cancel-Job against hostile servers or retargeting proxies.
-- Retained workers are not bounded across backend restarts: with workers stuck in uninterruptible I/O, each restart adds its own set (each holding a sealed PDF memfd), because admission limits are per process and the source-snapshot phase has no shared reservation; shutdown then waits its full 15 seconds.
+- With workers stuck in uninterruptible I/O, shutdown waits its full 15 seconds. Without `XDG_RUNTIME_DIR` the worker limit covers one backend process only.
 - A helper launch can block when the child must close an inherited application descriptor on a stalled filesystem before `execve`; other portal calls can wait behind it.
-- Converter descendants, runtime disposal and power loss are outside the worker retirement guarantees.
+- Runtime disposal and power loss are outside the worker retirement guarantees.
 - The private recovery directory does not protect against another process running as the same user.

@@ -2,6 +2,7 @@
 mod publication;
 #[cfg(test)]
 mod tests;
+pub(in crate::print) use publication::Process;
 pub use publication::{
     Disposition, Preparation, Prepared, Publication, PublicationInfo, RecoveryBody, RecoveryItem,
     RecoveryProtection, RecoveryStatus, RecoveryStore,

@@ -60,6 +60,7 @@ pub(super) async fn run(
         return execution;
     }
     let result = async {
+        let lease = client.slots.admit()?;
         let (cancel_read, cancel_write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
         let cancel_read = rustix::io::fcntl_dupfd_cloexec(&cancel_read, 3)?;
         let broker = broker.filter(|_| operation.uses_cups());
@@ -71,11 +72,15 @@ pub(super) async fn run(
         } else { None };
         let authentication = auth.as_ref().map(|(_,child,_)| child.as_raw_fd());
         let cups_runtime = if operation.uses_cups() { runtime.inherit(&mut descriptors)? } else { Default::default() };
-        let input = Input { cancel: cancel_read.as_raw_fd(), authentication, cups_runtime, operation: operation.clone() };
+        let input = Input { cancel: cancel_read.as_raw_fd(), authentication, cups_runtime, slot: lease.as_ref().map(|lease| lease.lock.as_raw_fd()), operation: operation.clone() };
         let deadline = if auth.is_some() { INTERACTIVE_DEADLINE } else { DEADLINE };
         let auth = auth.map(|(channel, child, broker)| { descriptors.push(child); (channel, broker) });
         let (auth_cancel, auth_cancelled) = watch::channel(false);
         descriptors.push(cancel_read);
+        let supervision = lease.map(|lease| {
+            descriptors.push(lease.lock);
+            lease.owner
+        });
         let inherited = descriptors.iter().map(AsFd::as_fd).collect::<Vec<_>>();
         let mut child = process.spawn_inheriting("--print-worker", None, &inherited)?;
         drop(descriptors);
@@ -187,6 +192,9 @@ pub(super) async fn run(
                 match tokio::time::timeout(REAP_GRACE, wait_child(&mut child, &operation, reporter)).await {
                     Ok(status) => status,
                     Err(_) => {
+                        if let Some(Err(error)) = supervision.as_ref().map(|owner| owner.abandon()) {
+                            eprintln!("level=warn component=print event=stuck_worker_unrecorded error={error}");
+                        }
                         reporter.pending(child.id(), response.as_ref().ok());
                         // The owning task keeps every guard until actual exit.
                         // Its caller is independently released by this notice.
