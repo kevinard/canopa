@@ -600,81 +600,29 @@ impl OperationEngine {
         let mut needs_review = false;
         let attempt = (|| -> io::Result<()> {
             check_cancel(cancellation)?;
-            let current = destination
-                .or(item.original.as_deref())
-                .ok_or_else(|| {
-                    invalid("choose a location for an item without valid Trash information")
-                })?
-                .to_owned();
-            validate_target(&current)?;
-            if current
-                .components()
-                .any(|component| matches!(component, Component::ParentDir))
-                || current.starts_with(&item.location.directory)
-            {
-                return Err(invalid("choose a destination outside Trash storage"));
-            }
+            let current = restore_target(item, destination)?;
             let mut state = self
                 .state
                 .lock()
                 .map_err(|_| io::Error::other("operation history failed"))?;
             recover(&mut state, cancellation)?;
             check_cancel(cancellation)?;
-            item.location.check_volume()?;
-            private_directory(&item.location.directory)?;
-            let info = item.info.clone().ok_or_else(|| {
-                invalid("Trash information is unavailable; use recovery to choose a location")
-            })?;
-            info.validate(&item.path)?;
-            info.require()?;
-            if !item.identity.matches(&item.path) {
-                return Err(io::Error::new(
-                    io::ErrorKind::WouldBlock,
-                    "the selected Trash item has been replaced or moved",
-                ));
-            }
+            let info = stored_info(item)?;
             let label = format!("restore {}", display_name(&current));
             let id = state.begin(&label)?;
-            let change = Change::Restored {
-                original: item.path.clone(),
-                current: current.clone(),
-                identity: item.identity,
-                info: info.clone(),
-            };
-            let ordinal = state.next_ordinal(id)?;
-            needs_review = true;
-            if let Err(error) = state.intent(&Pending::Forward {
+            if let Err(error) = restore_step(
+                &mut state,
                 id,
-                ordinal,
-                change: change.clone(),
-                stage: None,
-            }) {
-                // Intent may refuse before journalling, including a retained
-                // source guard. No payload work has started at this point.
-                // A remaining or unreadable journal still requires review.
-                if state.pending()?.is_none() {
-                    needs_review = false;
+                item,
+                &current,
+                info,
+                cancellation,
+                &mut needs_review,
+            ) {
+                if !needs_review {
                     state.discard_empty(id)?;
                 }
                 return Err(error);
-            }
-            let result = (|| {
-                check_cancel(cancellation)?;
-                rename_no_replace(&item.path, &current)?;
-                info.remove()?;
-                sync_change(&change)?;
-                state.append(id, ordinal, &change)
-            })();
-            if let Err(error) = result {
-                recover(&mut state, cancellation)?;
-                let committed = state.last_change(id)?.is_some_and(|(_, change)| {
-                    matches!(change, Change::Restored { original, current: restored, .. } if original == item.path && restored == current)
-                });
-                if !committed {
-                    needs_review = false;
-                    state.discard_empty(id)?;
-                    return Err(error);
-                }
             }
             summary = Some(OperationSummary {
                 id,
@@ -696,6 +644,118 @@ impl OperationEngine {
                 error,
                 needs_review,
             }),
+        }
+    }
+
+    /// Restore several stored items as one undoable operation, each to its
+    /// original location or into `folder`. An item that cannot be restored
+    /// stays in Trash and does not stop the others. Prefer the queued request;
+    /// this public seam serves headless tests.
+    pub fn restore_items(
+        &self,
+        items: &[TrashItem],
+        folder: Option<&Path>,
+        cancellation: &Cancellation,
+    ) -> io::Result<TrashOutcome> {
+        self.restore_items_observed(items, folder, None, cancellation)
+            .map_err(|failure| failure.error)
+    }
+
+    /// `paths` of the outcome are the restored locations; failures and
+    /// remaining items keep their stored path.
+    pub(crate) fn restore_items_observed(
+        &self,
+        items: &[TrashItem],
+        folder: Option<&Path>,
+        observed: Option<&super::transfer::ObservedSources>,
+        cancellation: &Cancellation,
+    ) -> Result<TrashOutcome, InterruptedTrash> {
+        let mut result = TrashOutcome::default();
+        let destination = |item: &TrashItem| {
+            folder.map_or_else(
+                || item.original.clone(),
+                |folder| Some(folder.join(item.name())),
+            )
+        };
+        let mut pending: Vec<_> = items.iter().collect();
+        // A folder returns before items that were deleted from inside it, and
+        // the latest deletion takes a name that several items share.
+        pending.sort_by_cached_key(|item| {
+            (
+                destination(item),
+                std::cmp::Reverse(item.deletion_date.clone()),
+            )
+        });
+        let mut pending = std::collections::VecDeque::from(pending);
+        let attempt = (|| -> io::Result<()> {
+            check_cancel(cancellation)?;
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| io::Error::other("operation history failed"))?;
+            recover(&mut state, cancellation)?;
+            let id = state.begin(&format!(
+                "restore {} {} from Trash",
+                items.len(),
+                if items.len() == 1 { "item" } else { "items" }
+            ))?;
+            while let Some(item) = pending.front().copied() {
+                if cancellation.is_cancelled() {
+                    result.cancelled = true;
+                    break;
+                }
+                let mut needs_review = false;
+                let step = (|| {
+                    if let Some(observed) = observed {
+                        observed.require(&item.path)?;
+                    }
+                    let current = restore_target(item, destination(item).as_deref())?;
+                    let info = stored_info(item)?;
+                    restore_step(
+                        &mut state,
+                        id,
+                        item,
+                        &current,
+                        info,
+                        cancellation,
+                        &mut needs_review,
+                    )?;
+                    Ok(current)
+                })();
+                match step {
+                    Ok(current) => {
+                        result.completed += 1;
+                        result.paths.push(current);
+                        result.id = Some(id);
+                    }
+                    // The journal protects this item; nothing else may run
+                    // before it is reviewed.
+                    Err(error) if needs_review => return Err(error),
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {
+                        result.cancelled = true;
+                        break;
+                    }
+                    // The stored name can differ from the one people know.
+                    Err(error) => result.failures.push((
+                        item.path.clone(),
+                        format!("“{}”: {error}", item.name().to_string_lossy()),
+                    )),
+                }
+                pending.pop_front();
+            }
+            state.discard_empty(id)?;
+            state.trim()
+        })();
+        result.remaining = pending.into_iter().map(|item| item.path.clone()).collect();
+        match attempt {
+            Ok(()) => Ok(result),
+            Err(error) => {
+                result.cancelled |= error.kind() == io::ErrorKind::Interrupted;
+                Err(InterruptedTrash {
+                    outcome: Box::new(result),
+                    error,
+                })
+            }
         }
     }
 
@@ -1142,6 +1202,92 @@ impl Info {
     pub(super) fn sync(&self) -> io::Result<()> {
         sync_parent(&self.path)
     }
+}
+
+/// Where an item goes: the chosen path or its recorded original location.
+fn restore_target(item: &TrashItem, destination: Option<&Path>) -> io::Result<PathBuf> {
+    let current = destination
+        .or(item.original.as_deref())
+        .ok_or_else(|| invalid("choose a location for an item without valid Trash information"))?
+        .to_owned();
+    validate_target(&current)?;
+    if current
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+        || current.starts_with(&item.location.directory)
+    {
+        return Err(invalid("choose a destination outside Trash storage"));
+    }
+    Ok(current)
+}
+
+/// The item's information, once its storage and payload are still the listed ones.
+fn stored_info(item: &TrashItem) -> io::Result<Info> {
+    item.location.check_volume()?;
+    private_directory(&item.location.directory)?;
+    let info = item.info.clone().ok_or_else(|| {
+        invalid("Trash information is unavailable; use recovery to choose a location")
+    })?;
+    info.validate(&item.path)?;
+    info.require()?;
+    if !item.identity.matches(&item.path) {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            "the selected Trash item has been replaced or moved",
+        ));
+    }
+    Ok(info)
+}
+
+/// Return one item from Trash as the next change of operation `id`. After an
+/// error, `needs_review` says whether its journal entry still protects it.
+fn restore_step(
+    state: &mut Store,
+    id: u64,
+    item: &TrashItem,
+    current: &Path,
+    info: Info,
+    cancellation: &Cancellation,
+    needs_review: &mut bool,
+) -> io::Result<()> {
+    let change = Change::Restored {
+        original: item.path.clone(),
+        current: current.to_owned(),
+        identity: item.identity,
+        info: info.clone(),
+    };
+    let ordinal = state.next_ordinal(id)?;
+    *needs_review = true;
+    if let Err(error) = state.intent(&Pending::Forward {
+        id,
+        ordinal,
+        change: change.clone(),
+        stage: None,
+    }) {
+        // Intent may refuse before journalling, including a retained source
+        // guard. No payload work has started at this point. A remaining or
+        // unreadable journal still requires review.
+        *needs_review = state.pending()?.is_some();
+        return Err(error);
+    }
+    let result = (|| {
+        check_cancel(cancellation)?;
+        rename_no_replace(&item.path, current)?;
+        info.remove()?;
+        sync_change(&change)?;
+        state.append(id, ordinal, &change)
+    })();
+    if let Err(error) = result {
+        recover(state, cancellation)?;
+        let committed = state.last_change(id)?.is_some_and(|(_, change)| {
+            matches!(change, Change::Restored { original, current: restored, .. } if original == item.path && restored == current)
+        });
+        if !committed {
+            *needs_review = false;
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn recover_forward(change: &Change) -> io::Result<()> {

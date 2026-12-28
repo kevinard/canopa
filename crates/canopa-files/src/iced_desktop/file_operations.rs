@@ -934,6 +934,7 @@ impl Desktop {
             .filter(|origin| origin.current(self))
             .map(|origin| (origin.window, origin.tab));
         let mut refresh = Vec::new();
+        let mut results = Vec::new();
         let mut columns = Vec::new();
         for (id, window) in &mut self.windows {
             for (index, tab) in window.tabs.iter_mut().enumerate() {
@@ -961,6 +962,8 @@ impl Desktop {
                     } else {
                         tab.needs_refresh = true;
                     }
+                } else if index == window.active {
+                    results.push(*id);
                 }
                 if submission.refresh_all
                     || tab.columns.iter().any(|(path, column)| {
@@ -985,6 +988,10 @@ impl Desktop {
         let mut tasks = Vec::new();
         for (window, selected) in refresh {
             tasks.push(self.refresh_operation_browser(window, selected));
+        }
+        // An item found in a subfolder is outside the tab's own folder.
+        for window in results {
+            tasks.push(self.check_results(window));
         }
         for window in columns {
             tasks.push(self.load_columns(window));

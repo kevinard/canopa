@@ -14,20 +14,23 @@ use std::sync::Mutex;
 #[derive(Clone, Debug)]
 pub(super) enum CopyOrigin {
     Browser(Arc<file_operations::Origin>),
-    Trash { window: window::Id, path: PathBuf },
+    Trash {
+        window: window::Id,
+        paths: Vec<PathBuf>,
+    },
 }
 impl CopyOrigin {
     fn paths(&self) -> Vec<PathBuf> {
         match self {
             Self::Browser(origin) => origin.selected.clone(),
-            Self::Trash { path, .. } => vec![path.clone()],
+            Self::Trash { paths, .. } => paths.clone(),
         }
     }
     fn current(&self, desktop: &Desktop) -> bool {
         match self {
             Self::Browser(origin) => origin.current(desktop),
-            Self::Trash { window, path } => desktop.trash_window.as_ref().is_some_and(|trash| {
-                trash.window == *window && trash.selected.as_ref() == Some(path)
+            Self::Trash { window, paths } => desktop.trash_window.as_ref().is_some_and(|trash| {
+                trash.window == *window && trash.selection.paths.iter().eq(paths)
             }),
         }
     }
@@ -214,16 +217,11 @@ impl Desktop {
         else {
             return Task::none();
         };
-        let Some(item) = trash.selected() else {
+        if trash.selection.paths.is_empty() {
             return Task::none();
-        };
-        self.copy_selection(
-            CopyOrigin::Trash {
-                window,
-                path: item.path.clone(),
-            },
-            false,
-        )
+        }
+        let paths = trash.selection.paths.iter().cloned().collect();
+        self.copy_selection(CopyOrigin::Trash { window, paths }, false)
     }
 
     fn copy_selection(&mut self, origin: CopyOrigin, cut: bool) -> Task<Message> {

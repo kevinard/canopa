@@ -77,6 +77,13 @@ pub enum Request {
         #[serde(with = "crate::path_serde::optional")]
         destination: Option<PathBuf>,
     },
+    /// Restore several Trash items as one undoable operation, each to its
+    /// original location or into `folder`.
+    RestoreItems {
+        items: Vec<crate::trash::TrashItem>,
+        #[serde(with = "crate::path_serde::optional")]
+        folder: Option<PathBuf>,
+    },
     /// Permanent, non-undoable removal of a confirmed selection.
     Delete {
         #[serde(with = "crate::path_serde::sequence")]
@@ -519,20 +526,11 @@ impl Completion {
         }
         if let Some(request @ Request::Trash { sources, .. }) = request {
             completion.summary.label = request.title();
-            completion.trash = Some(TrashReport {
-                operation: None,
-                completed: Vec::new(),
-                failures: Vec::new(),
-                remaining: sources
-                    .iter()
-                    .cloned()
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .collect(),
-                cancelled: true,
-                interrupted: None,
-                unavailable: Vec::new(),
-            });
+            completion.trash = Some(TrashReport::unstarted(false, sources.clone(), None));
+        }
+        if let Some(request @ Request::RestoreItems { items, .. }) = request {
+            completion.summary.label = request.title();
+            completion.trash = Some(TrashReport::unstarted(true, stored_paths(items), None));
         }
         if let Some(request @ Request::Recover { item, destination }) = request {
             completion.summary.label = request.title();
@@ -581,6 +579,10 @@ struct PreparedTransfer {
     observed: ObservedTransfer,
     destination: Option<storage::Snapshot>,
     destination_observation: Option<drag_drop::DestinationProof>,
+}
+
+fn stored_paths(items: &[crate::trash::TrashItem]) -> Vec<PathBuf> {
+    items.iter().map(|item| item.path.clone()).collect()
 }
 
 /// A batch that renamed anything finished: its completed steps are one Undo
@@ -1656,6 +1658,9 @@ impl Worker {
             Request::Restore { item, .. } => Some(crate::transfers::ObservedSources::capture(
                 std::slice::from_ref(&item.path),
             )?),
+            Request::RestoreItems { items, .. } => Some(
+                crate::transfers::ObservedSources::capture(&stored_paths(items))?,
+            ),
             Request::Delete { sources } => {
                 Some(crate::transfers::ObservedSources::capture(sources)?)
             }
@@ -1785,7 +1790,10 @@ impl Worker {
             matches!(request, Request::Reconcile | Request::KeepRecovery { .. });
         let is_recovery = matches!(request, Request::Recover { .. });
         let is_transfer = matches!(request, Request::Transfer(_));
-        let is_trash = matches!(request, Request::Trash { .. });
+        let is_trash = matches!(
+            request,
+            Request::Trash { .. } | Request::RestoreItems { .. }
+        );
         let is_restore = matches!(request, Request::Restore { .. });
         let is_delete = matches!(
             request,
@@ -1860,16 +1868,7 @@ impl Worker {
                     }
                     Request::Trash { data_home, sources } => {
                         let observed = observed_sources.ok_or_else(|| io::Error::other("Trash needs its original selected entries before execution."))?;
-                        let report = match engine.trash_observed(&data_home, &sources, &observed, &cancellation) {
-                            Ok(outcome) => TrashReport::from_outcome(outcome),
-                            Err(failure) => {
-                                let mut report = TrashReport::from_outcome(*failure.outcome);
-                                if failure.error.kind() != io::ErrorKind::Interrupted {
-                                    report.interrupted = Some(failure.error.to_string());
-                                }
-                                report
-                            }
-                        };
+                        let report = TrashReport::from_result(false, engine.trash_observed(&data_home, &sources, &observed, &cancellation));
                         Ok(Completion {
                             summary: OperationSummary { id: report.operation.unwrap_or(0), label: fl!("files-job-trash", count = sources.len()), paths: report.completed.clone() },
                             detail: Some(report.detail()), transfer: None, trash: Some(report), restore: None, delete: None, recovery: None, mutation_confirmation: None,
@@ -1885,6 +1884,15 @@ impl Worker {
                         Ok(Completion {
                             summary: OperationSummary { id: report.operation.unwrap_or(0), label: fl!("files-job-restore", name = item.name().to_string_lossy().into_owned()), paths: report.restored.iter().cloned().collect() },
                             detail: Some(report.detail()), transfer: None, trash: None, restore: Some(report), delete: None, recovery: None, mutation_confirmation: None,
+                        })
+                    }
+                    Request::RestoreItems { items, folder } => {
+                        let observed = observed_sources.ok_or_else(|| io::Error::other("Restore needs its original selected entries before execution."))?;
+                        let title = fl!("files-job-restore-items", count = items.len());
+                        let report = TrashReport::from_result(true, engine.restore_items_observed(&items, folder.as_deref(), Some(&observed), &cancellation));
+                        Ok(Completion {
+                            summary: OperationSummary { id: report.operation.unwrap_or(0), label: title, paths: report.completed.clone() },
+                            detail: Some(report.detail()), transfer: None, trash: Some(report), restore: None, delete: None, recovery: None, mutation_confirmation: None,
                         })
                     }
                     request @ (Request::Delete { .. } | Request::DeleteTrash { .. }) => {
@@ -2245,40 +2253,24 @@ impl Worker {
                         ),
                     },
                     Saved::Plan {
-                        request: request @ Request::Trash { sources, .. },
+                        request: request @ (Request::Trash { .. } | Request::RestoreItems { .. }),
                         ..
                     } => {
-                        let selected: Vec<_> = sources
-                            .iter()
-                            .cloned()
-                            .collect::<std::collections::BTreeSet<_>>()
-                            .into_iter()
-                            .collect();
+                        let (restored, selected) = match request {
+                            Request::RestoreItems { items, .. } => (true, stored_paths(items)),
+                            _ => (false, request.paths()),
+                        };
                         Saved::TrashResult {
                             version: 1,
                             title: request.title(),
-                            report: TrashReport {
-                                operation: None,
-                                completed: Vec::new(),
-                                failures: if before_execution {
-                                    selected
-                                        .iter()
-                                        .map(|source| TrashFailure {
-                                            source: source.clone(),
-                                            message: error.clone(),
-                                        })
-                                        .collect()
-                                } else {
-                                    Vec::new()
-                                },
-                                remaining: if before_execution {
-                                    Vec::new()
-                                } else {
-                                    selected
-                                },
-                                cancelled: false,
-                                interrupted: (!before_execution).then_some(error),
-                                unavailable: Vec::new(),
+                            report: if before_execution {
+                                TrashReport::unstarted(restored, selected, Some(error))
+                            } else {
+                                TrashReport {
+                                    cancelled: false,
+                                    interrupted: Some(error),
+                                    ..TrashReport::unstarted(restored, selected, None)
+                                }
                             },
                         }
                     }
@@ -2480,6 +2472,13 @@ impl Request {
                     .as_ref()
                     .or(item.original.as_ref())
                     .is_some_and(|path| path.file_name().is_some()),
+                Self::RestoreItems { items, folder } => {
+                    !items.is_empty()
+                        && items.iter().all(|item| {
+                            item.path.file_name().is_some()
+                                && (folder.is_some() || item.original.is_some())
+                        })
+                }
                 Self::Trash { data_home, sources } => {
                     data_home.is_absolute()
                         && !sources.is_empty()
@@ -2558,6 +2557,9 @@ impl Request {
                 "files-job-restore",
                 name = item.name().to_string_lossy().into_owned()
             ),
+            Self::RestoreItems { items, .. } => {
+                fl!("files-job-restore-items", count = items.len())
+            }
             Self::Trash { sources, .. } => fl!("files-job-trash", count = sources.len()),
             Self::Delete { sources } => fl!("files-job-delete", count = sources.len()),
             Self::DeleteTrash { items, empty: true } => {
@@ -2622,6 +2624,13 @@ impl Request {
             Self::Undo { .. } => Vec::new(),
             Self::Restore { item, destination } => std::iter::once(item.path.clone())
                 .chain(destination.as_ref().or(item.original.as_ref()).cloned())
+                .collect(),
+            Self::RestoreItems { items, folder } => stored_paths(items)
+                .into_iter()
+                .chain(items.iter().filter_map(|item| match folder {
+                    Some(folder) => Some(folder.join(item.name())),
+                    None => item.original.clone(),
+                }))
                 .collect(),
             Self::Trash { sources, .. } | Self::Delete { sources } => sources.clone(),
             Self::DeleteTrash { items, .. } => items.iter().map(|item| item.path.clone()).collect(),
@@ -2875,7 +2884,12 @@ impl Saved {
                 report
                     .failures
                     .first()
-                    .map(|failure| format!("{}: {}", failure.source.display(), failure.message))
+                    // A restore names the item in its message; its source is
+                    // the stored payload.
+                    .map(|failure| match report.restored {
+                        true => failure.message.clone(),
+                        false => format!("{}: {}", failure.source.display(), failure.message),
+                    })
             }),
         }
     }

@@ -1,4 +1,4 @@
-//! A destination draft captures the selected item before the user changes views.
+//! A destination draft captures the selected items before the user changes views.
 use super::*;
 use crate::trash::TrashItem;
 use iced::{
@@ -12,7 +12,7 @@ pub(super) struct Dialog {
     pub owner: window::Id,
     pub busy: bool,
     pub error: Option<String>,
-    item: TrashItem,
+    items: Vec<TrashItem>,
     folder: String,
 }
 
@@ -33,7 +33,7 @@ impl Desktop {
     pub(super) fn show_trash_restore(
         &mut self,
         owner: window::Id,
-        item: TrashItem,
+        items: Vec<TrashItem>,
     ) -> Task<Message> {
         if let Some(dialog) = &self.trash_restore {
             return window::gain_focus(dialog.window);
@@ -57,7 +57,7 @@ impl Desktop {
             owner,
             busy: false,
             error: None,
-            item,
+            items,
             folder: "~".into(),
         });
         opened.map(move |opened| Message::TrashRestore(Event::Opened(id, opened)))
@@ -171,10 +171,9 @@ impl Desktop {
                             return Task::none();
                         }
                     };
-                let destination = folder.join(dialog.item.name());
                 dialog.busy = true;
-                let (owner, item) = (dialog.owner, dialog.item.clone());
-                return self.restore_trash_item(owner, item, Some(destination), Some(id));
+                let (owner, items) = (dialog.owner, dialog.items.clone());
+                return self.restore_trash_items(owner, items, Some(folder), Some(id));
             }
             _ => {}
         }
@@ -262,7 +261,10 @@ pub(super) fn view<'a>(desktop: &'a Desktop, dialog: &'a Dialog) -> Element<'a, 
             desktop,
             chrome::Icon::Folder,
             fl!("files-restore-to-folder-title"),
-            dialog.item.name().to_string_lossy().into_owned()
+            match dialog.items.as_slice() {
+                [item] => item.name().to_string_lossy().into_owned(),
+                items => fl!("files-status-items", count = items.len()),
+            }
         ),
         column![
             chrome::section_title(appearance, fl!("files-destination-folder")),
@@ -274,6 +276,8 @@ pub(super) fn view<'a>(desktop: &'a Desktop, dialog: &'a Dialog) -> Element<'a, 
         location,
         text(dialog.error.clone().unwrap_or_else(|| if dialog.busy {
             fl!("files-accepting-operation")
+        } else if dialog.items.len() > 1 {
+            fl!("files-restore-names-taken")
         } else {
             fl!("files-restore-name-taken")
         }))

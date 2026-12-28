@@ -21,6 +21,8 @@ mod banner_interactions;
 mod compositor_suppression;
 
 mod control_adapters;
+#[cfg(feature = "gui")]
+mod display_recovery;
 mod notification_server;
 mod startup;
 #[cfg(test)]
@@ -354,9 +356,14 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
         }
     };
     tokio::pin!(shutdown);
+    #[cfg(feature = "gui")]
+    let display_recovery = display_recovery::restart_needed(&daemon);
+    #[cfg(not(feature = "gui"))]
+    let display_recovery = std::future::pending::<()>();
+    tokio::pin!(display_recovery);
     startup_trace::phase("ready");
 
-    loop {
+    let restart = loop {
         tokio::select! {
             incoming = ownership.listener.accept() => {
                 let (stream, _) = incoming?;
@@ -365,10 +372,11 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
             result = &mut shutdown => {
                 result?;
                 eprintln!("level=info component=daemon event=shutdown");
-                break;
+                break false;
             }
+            () = &mut display_recovery => break true,
         }
-    }
+    };
 
     #[cfg(feature = "gui")]
     if let Some(suppression) = suppression {
@@ -390,6 +398,11 @@ async fn run_daemon(args: DaemonArgs) -> anyhow::Result<()> {
             .await
             .map_err(|_| anyhow::anyhow!("notification bus close timed out"))??;
     }
+    // The failure status makes systemd start a daemon with a new renderer.
+    anyhow::ensure!(
+        !restart,
+        "banner renderer stopped; restarting to restore banners"
+    );
     Ok(())
 }
 

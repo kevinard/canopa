@@ -989,6 +989,17 @@ impl Browser {
         true
     }
 
+    /// Remove results whose items no longer exist, keeping the rest in place.
+    pub fn drop_results(&mut self, gone: &BTreeSet<PathBuf>) {
+        if let Some(search) = self.search.as_mut() {
+            search
+                .results
+                .entries
+                .retain(|entry| !gone.contains(&entry.path));
+            self.prune_selection();
+        }
+    }
+
     pub fn close_search(&mut self) {
         self.search = None;
         self.prune_selection();

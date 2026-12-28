@@ -1,9 +1,14 @@
 use super::*;
 
-/// Actual Trash results. These paths are presentation facts, never a retry plan.
+/// Actual results of moving items to Trash or restoring several of them. These
+/// paths are presentation facts, never a retry plan.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrashReport {
+    /// Items left Trash: `completed` holds their restored locations, while
+    /// failed and remaining items keep their stored path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub restored: bool,
     pub operation: Option<u64>,
     #[serde(with = "crate::path_serde::sequence")]
     pub completed: Vec<PathBuf>,
@@ -160,8 +165,60 @@ impl RestoreReport {
 }
 
 impl TrashReport {
-    pub(super) fn from_outcome(outcome: crate::trash::TrashOutcome) -> Self {
+    /// Nothing was confirmed: the selection failed with `error`, or stayed
+    /// unstarted without one.
+    pub(super) fn unstarted(
+        restored: bool,
+        selected: impl IntoIterator<Item = PathBuf>,
+        error: Option<String>,
+    ) -> Self {
+        let selected = selected
+            .into_iter()
+            .collect::<std::collections::BTreeSet<_>>();
+        let (failures, remaining): (Vec<_>, Vec<_>) = match &error {
+            Some(message) => (
+                selected
+                    .into_iter()
+                    .map(|source| TrashFailure {
+                        source,
+                        message: message.clone(),
+                    })
+                    .collect(),
+                Vec::new(),
+            ),
+            None => (Vec::new(), selected.into_iter().collect()),
+        };
         Self {
+            restored,
+            operation: None,
+            completed: Vec::new(),
+            failures,
+            cancelled: error.is_none(),
+            remaining,
+            interrupted: None,
+            unavailable: Vec::new(),
+        }
+    }
+
+    pub(super) fn from_result(
+        restored: bool,
+        result: Result<crate::trash::TrashOutcome, crate::trash::InterruptedTrash>,
+    ) -> Self {
+        match result {
+            Ok(outcome) => Self::from_outcome(restored, outcome),
+            Err(failure) => {
+                let mut report = Self::from_outcome(restored, *failure.outcome);
+                if failure.error.kind() != io::ErrorKind::Interrupted {
+                    report.interrupted = Some(failure.error.to_string());
+                }
+                report
+            }
+        }
+    }
+
+    fn from_outcome(restored: bool, outcome: crate::trash::TrashOutcome) -> Self {
+        Self {
+            restored,
             operation: outcome.id,
             completed: outcome.paths,
             failures: outcome
@@ -214,7 +271,11 @@ impl TrashReport {
 
     pub(super) fn detail(&self) -> String {
         let mut parts = vec![
-            fl!("files-report-trashed", count = self.completed.len()),
+            if self.restored {
+                fl!("files-report-restored", count = self.completed.len())
+            } else {
+                fl!("files-report-trashed", count = self.completed.len())
+            },
             fl!("files-report-failed", count = self.failures.len()),
             if self.interrupted.is_some() {
                 fl!("files-report-need-review", count = self.remaining.len())

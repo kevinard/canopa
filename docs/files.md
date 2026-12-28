@@ -98,7 +98,9 @@ Ctrl+F searches the current folder by name. Turn on **Include subfolders** to se
 everything below it. Results show their folder; **Show in folder** reveals one, and
 closing the search (Escape) returns to the folder with its selection and scroll.
 **Stop** keeps the results found so far; **More results** continues past the first
-50,000.
+50,000. Results that no longer exist leave the list when you return to the window or
+finish an operation; new matches appear after Refresh (F5). On network locations, only
+Refresh updates the list.
 
 Search filters:
 
@@ -254,10 +256,12 @@ unmounting are not undoable.
 
 ## Trash
 
-Delete moves the selection to Trash. Open the Trash place to see it:
+Delete moves the selection to Trash. Open the Trash place to see it. Ctrl+click,
+Shift+click, Shift with the arrow keys and Ctrl+A select several items:
 
 - **Restore** (Ctrl+R) puts items back; **Restore to…** (Ctrl+Shift+R) chooses
-  another folder. Restore never overwrites.
+  another folder. Restore never overwrites: an item whose name is taken stays in
+  Trash. One Undo returns everything a restore brought back.
 - **Copy** (Ctrl+C) puts the items on the clipboard so you can paste copies elsewhere.
 - **Delete permanently…** (Delete or Shift+Delete) and **Empty Trash…** remove items
   for good after a confirmation.

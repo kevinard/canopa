@@ -11,6 +11,7 @@ use iced::{
     Length,
     widget::{column, container, row, scrollable, space, text},
 };
+use std::collections::BTreeSet;
 
 #[derive(Clone, Debug)]
 pub(super) enum Event {
@@ -30,10 +31,60 @@ pub(super) enum Event {
     OpenFailed(window::Id, String),
 }
 
+/// The selected items, by stored path. Ranges extend from the anchor.
+#[derive(Default)]
+pub(super) struct Selection {
+    pub paths: BTreeSet<PathBuf>,
+    focus: Option<PathBuf>,
+    anchor: Option<PathBuf>,
+}
+
+impl Selection {
+    fn select(&mut self, items: &[TrashItem], path: &Path, mode: SelectionMode) {
+        let position = |path: &Path| items.iter().position(|item| item.path == path);
+        let Some(target) = position(path) else {
+            return;
+        };
+        match mode {
+            SelectionMode::Replace => self.paths = BTreeSet::from([path.to_owned()]),
+            SelectionMode::Toggle => {
+                if !self.paths.remove(path) {
+                    self.paths.insert(path.to_owned());
+                }
+            }
+            SelectionMode::Extend => {
+                let anchor = self.anchor.as_deref().and_then(position).unwrap_or(target);
+                self.paths = items[anchor.min(target)..=anchor.max(target)]
+                    .iter()
+                    .map(|item| item.path.clone())
+                    .collect();
+            }
+        }
+        if mode != SelectionMode::Extend || self.anchor.is_none() {
+            self.anchor = Some(path.to_owned());
+        }
+        self.focus = Some(path.to_owned());
+    }
+
+    fn select_all(&mut self, items: &[TrashItem]) {
+        self.paths = items.iter().map(|item| item.path.clone()).collect();
+    }
+
+    /// Forget items that left the listing.
+    fn retain(&mut self, items: &[TrashItem]) {
+        let listed: BTreeSet<_> = items.iter().map(|item| &item.path).collect();
+        self.paths.retain(|path| listed.contains(path));
+        for path in [&mut self.focus, &mut self.anchor] {
+            path.take_if(|path| !listed.contains(path));
+        }
+    }
+}
+
 pub(super) struct TrashWindow {
     pub window: window::Id,
     pub snapshot: Published,
-    pub selected: Option<PathBuf>,
+    pub selection: Selection,
+    pub modifiers: keyboard::Modifiers,
     pub error: Option<String>,
     reader: Reader,
     notices: catalog_notices::Notices,
@@ -42,14 +93,27 @@ pub(super) struct TrashWindow {
 }
 
 impl TrashWindow {
-    pub fn selected(&self) -> Option<&TrashItem> {
-        self.selected.as_ref().and_then(|path| {
-            self.snapshot
-                .catalog
-                .items
-                .iter()
-                .find(|item| &item.path == path)
-        })
+    pub fn selected(&self) -> impl Iterator<Item = &TrashItem> {
+        self.snapshot
+            .catalog
+            .items
+            .iter()
+            .filter(|item| self.selection.paths.contains(&item.path))
+    }
+
+    /// The selected item to preview: the focused one, or the first.
+    pub fn focused(&self) -> Option<&TrashItem> {
+        self.selected()
+            .find(|item| self.selection.focus.as_ref() == Some(&item.path))
+            .or_else(|| self.selected().next())
+    }
+
+    /// Whether every selected item knows where it came from.
+    fn restorable(&self) -> bool {
+        !self.selection.paths.is_empty()
+            && self
+                .selected()
+                .all(|item| item.problem.is_none() && item.original.is_some())
     }
     pub fn refresh(&self) {
         self.reader.refresh();
@@ -102,7 +166,8 @@ impl Desktop {
             snapshot: reader.snapshot(),
             reader,
             notices,
-            selected: None,
+            selection: Selection::default(),
+            modifiers: keyboard::Modifiers::default(),
             error: None,
             offset: 0.0,
             viewport: 360.0,
@@ -159,20 +224,33 @@ impl Desktop {
         )
     }
 
-    pub(super) fn restore_trash_item(
+    /// Restore items to their original locations, or into `folder`.
+    pub(super) fn restore_trash_items(
         &mut self,
         owner: window::Id,
-        item: TrashItem,
-        destination: Option<PathBuf>,
+        items: Vec<TrashItem>,
+        folder: Option<PathBuf>,
         dialog: Option<window::Id>,
     ) -> Task<Message> {
-        let mut affected = vec![item.path.clone()];
-        affected.extend(destination.as_ref().or(item.original.as_ref()).cloned());
-        self.submit_file_operation(
-            Request::Restore {
+        let affected = items
+            .iter()
+            .flat_map(|item| {
+                let destination = match &folder {
+                    Some(folder) => Some(folder.join(item.name())),
+                    None => item.original.clone(),
+                };
+                std::iter::once(item.path.clone()).chain(destination)
+            })
+            .collect();
+        let request = match <[TrashItem; 1]>::try_from(items) {
+            Ok([item]) => Request::Restore {
+                destination: folder.map(|folder| folder.join(item.name())),
                 item: Box::new(item),
-                destination,
             },
+            Err(items) => Request::RestoreItems { items, folder },
+        };
+        self.submit_file_operation(
+            request,
             file_operations::Submission {
                 origin: None,
                 owner,
@@ -214,9 +292,7 @@ impl Desktop {
             Event::Opened(_) => return window::gain_focus(id),
             Event::Poll(_) => {
                 trash.snapshot = trash.reader.snapshot();
-                if trash.selected().is_none() {
-                    trash.selected = None;
-                }
+                trash.selection.retain(&trash.snapshot.catalog.items);
                 let maximum = (trash.snapshot.catalog.items.len() as f32
                     * height(&self.configuration.appearance)
                     - trash.viewport)
@@ -235,7 +311,7 @@ impl Desktop {
             Event::Scope(_, scope) => {
                 trash.reader.set_scope(scope);
                 trash.snapshot = trash.reader.snapshot();
-                trash.selected = None;
+                trash.selection = Selection::default();
                 trash.error = None;
                 trash.offset = 0.0;
                 return iced::widget::operation::scroll_to(
@@ -247,15 +323,12 @@ impl Desktop {
                 );
             }
             Event::Select(_, revision, path) => {
-                if trash.snapshot.revision == revision
-                    && trash
-                        .snapshot
-                        .catalog
-                        .items
-                        .iter()
-                        .any(|item| item.path == path)
-                {
-                    trash.selected = Some(path);
+                if trash.snapshot.revision == revision {
+                    trash.selection.select(
+                        &trash.snapshot.catalog.items,
+                        &path,
+                        selection_mode(trash.modifiers),
+                    );
                 }
             }
             Event::Refresh(_) => {
@@ -283,30 +356,25 @@ impl Desktop {
                 let items: Vec<_> = if empty {
                     trash.snapshot.catalog.items.clone()
                 } else {
-                    trash.selected().cloned().into_iter().collect()
+                    trash.selected().cloned().collect()
                 };
                 let main = trash.snapshot.scope == Scope::Main;
                 trash.error = None;
                 return self.confirm_delete_trash(id, items, empty, main);
             }
             Event::Restore(_, elsewhere) => {
-                let Some(item) = trash
-                    .selected()
-                    .filter(|item| {
-                        !trash.snapshot.loading && item.problem.is_none() && item.original.is_some()
-                    })
-                    .cloned()
-                else {
+                if trash.snapshot.loading || !trash.restorable() {
                     return Task::none();
-                };
+                }
+                let items = trash.selected().cloned().collect();
                 trash.error = None;
                 if !self.file_operations.ready() {
                     return self.show_operations();
                 }
                 if elsewhere {
-                    return self.show_trash_restore(id, item);
+                    return self.show_trash_restore(id, items);
                 }
-                return self.restore_trash_item(id, item, None, None);
+                return self.restore_trash_items(id, items, None, None);
             }
         }
         Task::none()
@@ -330,6 +398,16 @@ impl Desktop {
                 keyboard::Key::Character("1") => Some(Event::Scope(id, Scope::Main)),
                 keyboard::Key::Character("r" | "R") => Some(Event::Restore(id, modifiers.shift())),
                 keyboard::Key::Character("c" | "C") => Some(Event::Copy(id)),
+                keyboard::Key::Character("a" | "A") => {
+                    if let Some(trash) = self
+                        .trash_window
+                        .as_mut()
+                        .filter(|trash| trash.window == id)
+                    {
+                        trash.selection.select_all(&trash.snapshot.catalog.items);
+                    }
+                    return Task::none();
+                }
                 keyboard::Key::Character("j" | "J") => return self.show_operations(),
                 keyboard::Key::Character("z" | "Z") => return self.command(id, Command::Undo),
                 _ => None,
@@ -353,6 +431,9 @@ impl Desktop {
             {
                 return self.toggle_preview(id);
             }
+        }
+        // Shift extends the selection from its anchor.
+        if (modifiers - keyboard::Modifiers::SHIFT).is_empty() {
             let Some(trash) = self
                 .trash_window
                 .as_mut()
@@ -365,7 +446,8 @@ impl Desktop {
                 return Task::none();
             }
             let current = trash
-                .selected
+                .selection
+                .focus
                 .as_ref()
                 .and_then(|path| items.iter().position(|item| &item.path == path));
             let page = (trash.viewport / height(&self.configuration.appearance))
@@ -386,7 +468,9 @@ impl Desktop {
                 keyboard::Key::Named(Named::PageUp) => current.unwrap_or(0).saturating_sub(page),
                 _ => return Task::none(),
             };
-            trash.selected = Some(items[next].path.clone());
+            trash
+                .selection
+                .select(items, &items[next].path, selection_mode(modifiers));
             let top = next as f32 * height(&self.configuration.appearance);
             let bottom = top + height(&self.configuration.appearance);
             let offset = if top < trash.offset {
@@ -425,9 +509,8 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
     let small = appearance.typography().label_size.px();
     let id = trash.window;
     let ready = desktop.file_operations.ready() && !trash.snapshot.loading;
-    let selected = trash.selected();
-    let restore =
-        ready && selected.is_some_and(|item| item.problem.is_none() && item.original.is_some());
+    let selected = trash.selection.paths.len();
+    let restore = ready && trash.restorable();
     let mut order = Vec::new();
     let mut action = |label: String, name: &'static str, message: Message, enabled: bool| {
         let widget = control(id, name);
@@ -488,13 +571,13 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
         fl!("files-trash-copy"),
         "copy",
         Message::Trash(Event::Copy(id)),
-        selected.is_some() && !trash.snapshot.loading && desktop.file_clipboard.ready(),
+        selected > 0 && !trash.snapshot.loading && desktop.file_clipboard.ready(),
     );
     let delete = action(
         fl!("files-menu-delete-permanently"),
         "delete",
         Message::Trash(Event::Delete(id)),
-        ready && selected.is_some(),
+        ready && selected > 0,
     );
     let buttons: Element<'a, Message> = if wide {
         column![
@@ -588,7 +671,7 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
                 })
             })
             .unwrap_or_else(|| fl!("files-trash-date-unknown"));
-        let selected = trash.selected.as_ref() == Some(&item.path);
+        let selected = trash.selection.paths.contains(&item.path);
         let select = Message::Trash(Event::Select(
             id,
             trash.snapshot.revision,
@@ -680,7 +763,8 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
             super::accessibility_ui::Node::list(fl!("files-trash-items"))
                 .key("files-trash-items")
                 .busy(trash.snapshot.loading)
-                .active_descendant(trash.selected.as_ref().map(|path| {
+                .multiselectable(true)
+                .active_descendant(trash.selection.focus.as_ref().map(|path| {
                     format!("files-trash-{}", super::accessibility_ui::path_key(path))
                 })),
             listing,
@@ -697,11 +781,17 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
         .unwrap_or_else(|| {
             if trash.snapshot.loading {
                 fl!("files-trash-loading")
-            } else if selected.is_some_and(|item| item.problem.is_some()) {
-                fl!("files-trash-original-unavailable")
+            } else if trash.selected().any(|item| item.problem.is_some()) {
+                if selected == 1 {
+                    fl!("files-trash-original-unavailable")
+                } else {
+                    fl!("files-trash-some-originals-unavailable")
+                }
             } else if items.is_empty() && trash.snapshot.catalog.warnings.is_empty() {
                 String::new()
-            } else if !wide && selected.is_none() {
+            } else if !wide && selected > 1 {
+                fl!("files-status-selected", count = selected)
+            } else if !wide && selected == 0 {
                 fl!("files-trash-count-select", count = items.len())
             } else {
                 fl!("files-status-items", count = items.len())
@@ -757,24 +847,30 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
     .padding(16)
     .height(Length::Fill);
     let buttons = if wide && !items.is_empty() {
-        let inspector = selected.map(|item| {
-            let original = item.original.as_deref().map_or_else(
-                || fl!("files-trash-original-unknown"),
-                |path| {
-                    super::question_dialog::display_location(
-                        &desktop.home,
-                        path.parent().unwrap_or(path),
-                    )
-                },
-            );
+        let inspector = trash.focused().map(|item| {
+            let (title, original) = if selected > 1 {
+                (fl!("files-status-selected", count = selected), None)
+            } else {
+                let original = item.original.as_deref().map_or_else(
+                    || fl!("files-trash-original-unknown"),
+                    |path| {
+                        super::question_dialog::display_location(
+                            &desktop.home,
+                            path.parent().unwrap_or(path),
+                        )
+                    },
+                );
+                (item.name().to_string_lossy().into_owned(), Some(original))
+            };
             let details = column![
-                chrome::section_title(appearance, item.name().to_string_lossy().into_owned())
-                    .wrapping(text::Wrapping::WordOrGlyph),
-                text(original)
-                    .size(small)
-                    .font(font)
-                    .style(canopa_ui::muted)
-                    .wrapping(text::Wrapping::WordOrGlyph),
+                chrome::section_title(appearance, title).wrapping(text::Wrapping::WordOrGlyph),
+                original.map(|original| {
+                    text(original)
+                        .size(small)
+                        .font(font)
+                        .style(canopa_ui::muted)
+                        .wrapping(text::Wrapping::WordOrGlyph)
+                }),
                 buttons,
             ]
             .spacing(10);
@@ -839,4 +935,50 @@ fn contents<'a>(desktop: &'a Desktop, trash: &'a TrashWindow, wide: bool) -> Ele
         reveal,
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selection_follows_clicks_ranges_and_the_listing() {
+        let root = tempfile::tempdir().unwrap();
+        let location = crate::trash::TrashLocation::home(root.path().join("data")).unwrap();
+        let engine =
+            crate::operations::OperationEngine::open(root.path().join("history.sqlite3")).unwrap();
+        let sources: Vec<_> = ["a", "b", "c", "d"]
+            .map(|name| root.path().join(name))
+            .into();
+        for source in &sources {
+            std::fs::write(source, b"x").unwrap();
+        }
+        engine
+            .trash(&location, &sources, &crate::Cancellation::default())
+            .unwrap();
+        let items = location.list(&crate::Cancellation::default()).unwrap();
+        let mut selection = Selection::default();
+        let names = |selection: &Selection| -> String {
+            items
+                .iter()
+                .filter(|item| selection.paths.contains(&item.path))
+                .map(|item| item.name().to_string_lossy().into_owned())
+                .collect()
+        };
+
+        selection.select(&items, &items[1].path, SelectionMode::Replace);
+        selection.select(&items, &items[3].path, SelectionMode::Extend);
+        assert_eq!(names(&selection), "bcd");
+        selection.select(&items, &items[0].path, SelectionMode::Extend);
+        assert_eq!(names(&selection), "ab", "a range keeps its anchor");
+        selection.select(&items, &items[0].path, SelectionMode::Toggle);
+        selection.select(&items, &items[3].path, SelectionMode::Toggle);
+        assert_eq!(names(&selection), "bd");
+        selection.select_all(&items);
+        assert_eq!(names(&selection), "abcd");
+
+        selection.retain(&items[..2]);
+        assert_eq!(names(&selection), "ab");
+        assert_eq!(selection.focus, None);
+    }
 }

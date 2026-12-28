@@ -783,11 +783,24 @@ impl PresentationCoordinator {
         Ok(())
     }
 
+    /// Resolves when the renderer stops. Never resolves without a renderer.
+    pub(crate) async fn renderer_stopped(&self) {
+        let Some(mut state) = self.renderer_state.clone() else {
+            return std::future::pending().await;
+        };
+        // An error means the renderer dropped its sender, so it has stopped too.
+        let _ = state
+            .wait_for(|state| *state == BannerRendererState::Stopped)
+            .await;
+    }
+
     pub(crate) fn error(&self) -> Option<String> {
         if self.renderer_state.as_ref().is_some_and(|state| {
             state.has_changed().is_err() || *state.borrow() == BannerRendererState::Stopped
         }) {
-            return Some("banner renderer stopped; restart the daemon to restore banners".into());
+            return Some(
+                "banner renderer stopped; the daemon restarts when a display is available".into(),
+            );
         }
         self.last_error.lock().unwrap().clone()
     }

@@ -627,6 +627,11 @@ impl Daemon {
         self.runtime.presentation_error()
     }
 
+    /// Resolves when the banner renderer stops. Never resolves without a renderer.
+    pub async fn banner_renderer_stopped(&self) {
+        self.runtime.banner_renderer_stopped().await;
+    }
+
     pub fn link_opening_status(&self) -> LinkOpeningStatus {
         self.runtime.link_opening_status()
     }

@@ -646,3 +646,46 @@ fn recent_files_open_as_a_query_free_search_without_the_subfolder_scope() {
     assert_eq!(session.scope(), SearchScope::Recent);
     assert!(desktop.title(window).contains(&fl!("files-place-recent")));
 }
+
+#[test]
+fn vanished_results_leave_the_list_and_a_late_check_is_ignored() {
+    let root = tempfile::tempdir().unwrap();
+    let nested = root.path().join("nested");
+    fs::create_dir(&nested).unwrap();
+    let (gone, kept) = (nested.join("match gone"), nested.join("match kept"));
+    fs::write(&gone, b"x").unwrap();
+    fs::write(&kept, b"x").unwrap();
+    let (mut desktop, window) = ready_desktop(root.path());
+    let _task = query(&mut desktop, window, "match");
+    let target = ticket(&desktop, window).target;
+    let _task = desktop.search_event(Event::Recursive(target, true));
+    let current = ticket(&desktop, window);
+    let results = SearchRequest::new(root.path(), "match", SearchScope::Recursive)
+        .run(&Cancellation::default());
+    deliver(&mut desktop, current, results, true);
+    let browser =
+        |desktop: &mut Desktop| desktop.active_mut(window).unwrap().browser.take().unwrap();
+    let mut listed = browser(&mut desktop);
+    listed.select(&gone, SelectionMode::Replace);
+    desktop.active_mut(window).unwrap().browser = Some(listed);
+
+    let late = Ticket {
+        serial: current.serial - 1,
+        ..current
+    };
+    let _task = desktop.search_event(Event::Vanished(late, Arc::new([kept.clone()].into())));
+    fs::remove_file(&gone).unwrap();
+    let check = desktop.check_results(window);
+    assert!(check.units() > 0, "returning to the results checks them");
+    let _task = desktop.search_event(Event::Vanished(current, Arc::new([gone].into())));
+    let listed = browser(&mut desktop);
+    assert_eq!(
+        listed
+            .visible_entries()
+            .iter()
+            .map(|entry| &entry.path)
+            .collect::<Vec<_>>(),
+        [&kept]
+    );
+    assert!(listed.selected().is_empty());
+}
