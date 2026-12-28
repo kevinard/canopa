@@ -1,8 +1,8 @@
 //! Parent ownership of an anonymous EI FD and its separately retained worker lease.
 use super::*;
-use crate::process::DialogProcess;
 use crate::process::fd::receive;
-use std::{process::Stdio, sync::Arc};
+use crate::process::{DialogProcess, Stream};
+use std::sync::Arc;
 use tokio::{
     io::unix::AsyncFd,
     sync::{Semaphore, oneshot},
@@ -284,15 +284,11 @@ async fn launch(
     // SAFETY: the stream owns its socket descriptor until the AsyncFd is dropped.
     let output = unsafe { AsyncFd::register(parent) }.map_err(std::io::Error::from)?;
     // The pipe lease, rather than PDEATHSIG, permits cleanup after backend death.
-    let mut child = tokio::process::Command::new(&process.executable)
-        .args(&process.arguments)
-        .arg("--remote-input-worker")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::from(OwnedFd::from(child_socket)))
-        .env_remove("XDG_ACTIVATION_TOKEN")
-        .env_remove("DESKTOP_STARTUP_ID")
-        .kill_on_drop(false)
-        .spawn()?;
+    let mut child = process.spawn_worker(
+        "--remote-input-worker",
+        Stream::Piped,
+        Stream::Connected(child_socket.into()),
+    )?;
     let pid = child.id().expect("spawned input worker");
     let mut pipe = child.stdin.take().expect("piped input");
     let (release, mut released) = oneshot::channel();

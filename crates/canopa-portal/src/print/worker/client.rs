@@ -16,7 +16,7 @@ use crate::print::{
     Format,
     file_target::{Disposition, Pinned},
 };
-use crate::process::DialogProcess;
+use crate::process::{ApplicationFile, DialogProcess};
 use std::{
     fs::File,
     os::fd::{AsFd, AsRawFd, OwnedFd},
@@ -380,8 +380,8 @@ impl Client {
         source: OwnedFd,
         cancelled: watch::Receiver<bool>,
     ) -> anyhow::Result<Option<Frozen>> {
+        let source = ApplicationFile::from(source);
         let permit = self.documents.clone().try_acquire_owned()?;
-        let source = duplicate(&source)?;
         let storage = Arc::new(Storage {
             file: File::from(rustix::fs::memfd_create(
                 c"canopa-print",
@@ -396,13 +396,16 @@ impl Client {
         });
         let target = duplicate(&storage.file)?;
         let operation = Operation::Snapshot {
-            source: source.as_raw_fd(),
+            source: source.as_fd().as_raw_fd(),
             target: target.as_raw_fd(),
         };
         let result = self
             .execute(
                 operation,
-                vec![source, target],
+                task::Descriptors {
+                    own: vec![target],
+                    source: Some(source),
+                },
                 cancelled,
                 Some(storage.clone()),
             )
@@ -510,10 +513,11 @@ impl Client {
     async fn execute(
         &self,
         operation: Operation,
-        descriptors: Vec<OwnedFd>,
+        descriptors: impl Into<task::Descriptors>,
         cancelled: watch::Receiver<bool>,
         keepalive: Option<Arc<Storage>>,
     ) -> anyhow::Result<Option<Event>> {
+        let descriptors = descriptors.into();
         let permit = self.operations.clone().try_acquire_owned()?;
         let client = self.clone();
         let recovery = self.recovery.clone();

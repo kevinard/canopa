@@ -1,5 +1,6 @@
 /* Read-only FUSE file whose close does not return until this program reads a
- * byte or end of input. MOUNT SOURCE [workers]: only stall print workers. */
+ * byte or end of input. MOUNT SOURCE [ARGUMENT...]: only stall processes that
+ * were started with one of these arguments. */
 #define FUSE_USE_VERSION 35
 #include <fuse3/fuse.h>
 #include <errno.h>
@@ -17,7 +18,8 @@
 static char *document;
 static size_t document_bytes;
 static atomic_int released;
-static int workers_only;
+static char **stalled_arguments;
+static int stalled_count;
 
 static int attributes(const char *path, struct stat *result, struct fuse_file_info *file) {
     (void)file;
@@ -53,19 +55,21 @@ static int read_source(const char *path, char *buffer, size_t bytes, off_t offse
 static int flush_source(const char *path, struct fuse_file_info *file) {
     (void)path; (void)file;
     const struct fuse_context *context = fuse_get_context();
-    if (workers_only) {
+    if (stalled_count > 0) {
         char name[64], command[512];
         snprintf(name, sizeof(name), "/proc/%d/cmdline", context->pid);
         int descriptor = open(name, O_RDONLY | O_CLOEXEC);
         ssize_t bytes = descriptor < 0 ? -1 : read(descriptor, command, sizeof(command));
         if (descriptor >= 0) close(descriptor);
-        int worker = 0;
+        int stalled = 0;
         for (ssize_t offset = 0; bytes > 0 && offset < bytes;) {
             size_t length = strnlen(command + offset, (size_t)(bytes - offset));
-            if (length == strlen("--print-worker") && memcmp(command + offset, "--print-worker", length) == 0) worker = 1;
+            for (int index = 0; index < stalled_count; index++)
+                if (length == strlen(stalled_arguments[index]) &&
+                    memcmp(command + offset, stalled_arguments[index], length) == 0) stalled = 1;
             offset += (ssize_t)length + 1;
         }
-        if (!worker) { printf("PASS_FLUSH %d\n", context->pid); return 0; }
+        if (!stalled) { printf("PASS_FLUSH %d\n", context->pid); return 0; }
     }
     printf("FLUSH %d\n", context->pid);
     if (!atomic_load(&released)) {
@@ -99,9 +103,10 @@ static int release_source(const char *path, struct fuse_file_info *file) {
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
-    if ((argc < 3 || argc > 4) || strncmp(argv[1], "/tmp/canopa-print-fuse-", 23) != 0) return 2;
-    workers_only = argc == 4 && strcmp(argv[3], "workers") == 0;
-    if ((argc == 4 && !workers_only) || fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK) != 0) return 2;
+    if (argc < 3 || strncmp(argv[1], "/tmp/canopa-print-fuse-", 23) != 0) return 2;
+    stalled_arguments = argv + 3;
+    stalled_count = argc - 3;
+    if (fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK) != 0) return 2;
     pid_t parent = getppid();
     if (prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || getppid() != parent) return 2;
     FILE *source = fopen(argv[2], "rb");
@@ -118,7 +123,7 @@ int main(int argc, char **argv) {
     };
     char *arguments[8] = { argv[0], argv[1], "-f" };
     int count = 3;
-    if (!workers_only) arguments[count++] = "-s";
+    if (stalled_count == 0) arguments[count++] = "-s";
     arguments[count++] = "-o";
     arguments[count++] = "attr_timeout=0,entry_timeout=0,negative_timeout=0";
     arguments[count] = NULL;

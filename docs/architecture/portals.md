@@ -34,7 +34,7 @@ backend code.
 | Bus name, object path, Settings | [`src/lib.rs`](../../crates/canopa-portal/src/lib.rs) |
 | Process startup, interface registration, signals | [`src/main.rs`](../../crates/canopa-portal/src/main.rs) |
 | Request admission and lifetime | [`src/requests.rs`](../../crates/canopa-portal/src/requests.rs) |
-| Helper process transport | [`src/process.rs`](../../crates/canopa-portal/src/process.rs), [`src/process/fd.rs`](../../crates/canopa-portal/src/process/fd.rs) |
+| Helper process transport | [`src/process.rs`](../../crates/canopa-portal/src/process.rs), [`src/process/`](../../crates/canopa-portal/src/process/) |
 | Off-UI-thread preparation | [`src/worker.rs`](../../crates/canopa-portal/src/worker.rs), [`src/icons.rs`](../../crates/canopa-portal/src/icons.rs) |
 | Choices shared by FileChooser and Access | [`src/choices.rs`](../../crates/canopa-portal/src/choices.rs) |
 | AT-SPI bridge for dialogs | [`src/accessibility_ui.rs`](../../crates/canopa-portal/src/accessibility_ui.rs) |
@@ -118,9 +118,14 @@ opened with.
 - **Transport.** The request goes to the helper's stdin as JSON; the result
   comes back on stdout. Messages are limited to 1 MiB. AppChooser uses
   newline-delimited JSON frames for live choice updates. Up to 16 extra
-  descriptors (sealed memfds for screenshots) can be inherited; CLOEXEC is
-  cleared only in the child, between fork and exec.
-- **Lifetime.** Helpers have `kill_on_drop`, request `PR_SET_PDEATHSIG` with
+  descriptors (sealed memfds for screenshots) can be inherited under the same
+  numbers.
+- **Launch.** One thread with a descriptor table of its own starts every helper
+  and worker (`process/launcher.rs`). A child therefore never copies, and never
+  has to close, a file that an application sent the backend: that close can block
+  for good. Inherited descriptors reach the child over a socket just before exec
+  ([ADR 0172](../adr/0172-start-portal-helpers-from-a-separate-descriptor-table.md)).
+- **Lifetime.** Dropping a helper kills it. Helpers request `PR_SET_PDEATHSIG` with
   SIGKILL and check their parent before exec, so a backend crash cannot leave
   an orphaned dialog. The backend validates every helper result again; a
   malformed result is a failure, never a grant.

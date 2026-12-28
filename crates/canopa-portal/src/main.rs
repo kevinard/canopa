@@ -163,6 +163,7 @@ fn main() {
     } else if args.print_authentication_dialog {
         print_authentication_dialog(args)
     } else {
+        canopa_portal::process::start_launcher();
         tokio::runtime::Runtime::new()
             .and_then(|runtime| runtime.block_on(run(args)).map_err(std::io::Error::other))
             .map_err(anyhow::Error::from)

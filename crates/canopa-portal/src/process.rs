@@ -1,11 +1,20 @@
 //! Anonymous-pipe dialog transport. The backend owns helper executable selection.
+mod child;
 #[cfg(feature = "desktop")]
 pub(crate) mod fd;
+mod launcher;
+pub(crate) use child::Child;
+pub use launcher::start as start_launcher;
+use rustix::pipe::{PipeFlags, pipe_with};
 use std::{
     ffi::OsString,
-    os::fd::{AsRawFd, BorrowedFd},
+    io,
+    os::{
+        fd::{AsFd, AsRawFd, BorrowedFd, OwnedFd},
+        unix::process::CommandExt,
+    },
     path::PathBuf,
-    process::Stdio,
+    process::{Command, Stdio},
 };
 
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -16,62 +25,69 @@ pub struct DialogProcess {
     pub arguments: Vec<OsString>,
 }
 
+/// One standard stream of a worker.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
+pub(crate) enum Stream {
+    Null,
+    /// The backend's end is in the returned [`Child`].
+    Piped,
+    Connected(OwnedFd),
+}
+
 impl DialogProcess {
-    pub(crate) fn spawn(
-        &self,
-        helper: &str,
-        activation_token: Option<&str>,
-    ) -> std::io::Result<tokio::process::Child> {
+    pub(crate) fn spawn(&self, helper: &str, activation_token: Option<&str>) -> io::Result<Child> {
         self.spawn_inheriting(helper, activation_token, &[])
     }
+    /// The helper ends with the backend, or when the returned child is dropped.
+    /// It receives `descriptors` under the numbers they have here.
     pub(crate) fn spawn_inheriting(
         &self,
         helper: &str,
         activation_token: Option<&str>,
         descriptors: &[BorrowedFd<'_>],
-    ) -> std::io::Result<tokio::process::Child> {
+    ) -> io::Result<Child> {
         if descriptors.len() > 16 || descriptors.iter().any(|fd| fd.as_raw_fd() < 3) {
-            return Err(std::io::Error::other("Invalid dialog descriptor set"));
+            return Err(io::Error::other("Invalid dialog descriptor set"));
         }
-        let mut command = tokio::process::Command::new(&self.executable);
-        command
-            .args(&self.arguments)
-            .arg(helper)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .env_remove("XDG_ACTIVATION_TOKEN")
-            .env_remove("DESKTOP_STARTUP_ID")
-            .kill_on_drop(true);
+        let mut command = self.command(helper);
         if let Some(token) = activation_token {
             command.env("XDG_ACTIVATION_TOKEN", token);
         }
-        #[cfg(target_os = "linux")]
-        {
-            let parent = rustix::process::getpid();
-            let inherited: Vec<_> = descriptors.iter().map(AsRawFd::as_raw_fd).collect();
-            // SAFETY: this runs only direct syscalls between fork and exec.
-            // The closure captures a numeric PID/FD list and performs no allocation,
-            // locking or access to other process state. Runtime worker threads
-            // that spawn helpers live until backend runtime shutdown.
-            unsafe {
-                command.pre_exec(move || {
-                    rustix::process::set_parent_process_death_signal(Some(
-                        rustix::process::Signal::KILL,
-                    ))?;
-                    if rustix::process::getppid() != Some(parent) {
-                        return Err(rustix::io::Errno::CHILD.into());
-                    }
-                    for descriptor in &inherited {
-                        // Borrowed input files remain alive until spawn returns.
-                        let fd = BorrowedFd::borrow_raw(*descriptor);
-                        let flags = rustix::io::fcntl_getfd(fd)?;
-                        rustix::io::fcntl_setfd(fd, flags & !rustix::io::FdFlags::CLOEXEC)?;
-                    }
-                    Ok(())
-                });
-            }
+        let parent = rustix::process::getpid();
+        // SAFETY: this only makes direct system calls between fork and exec. The
+        // launcher thread, whose end would send the signal, lives as long as the
+        // backend.
+        unsafe {
+            command.pre_exec(move || {
+                rustix::process::set_parent_process_death_signal(Some(
+                    rustix::process::Signal::KILL,
+                ))?;
+                if rustix::process::getppid() != Some(parent) {
+                    return Err(rustix::io::Errno::CHILD.into());
+                }
+                Ok(())
+            });
         }
-        command.spawn()
+        launch(command, Stream::Piped, Stream::Piped, descriptors, true)
+    }
+    /// The worker outlives the backend and the returned child, so that it can
+    /// clean up. It has to stop when its input closes.
+    pub(crate) fn spawn_worker(
+        &self,
+        helper: &str,
+        stdin: Stream,
+        stdout: Stream,
+    ) -> io::Result<Child> {
+        launch(self.command(helper), stdin, stdout, &[], false)
+    }
+    fn command(&self, helper: &str) -> Command {
+        let mut command = Command::new(&self.executable);
+        command
+            .args(&self.arguments)
+            .arg(helper)
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .env_remove("DESKTOP_STARTUP_ID");
+        command
     }
     pub(crate) async fn exchange<T: serde::Serialize, R: serde::de::DeserializeOwned>(
         &self,
@@ -137,6 +153,66 @@ impl DialogProcess {
             return Ok(None);
         }
         Ok(serde_json::from_slice(&bytes)?)
+    }
+}
+
+fn launch(
+    mut command: Command,
+    stdin: Stream,
+    stdout: Stream,
+    descriptors: &[BorrowedFd<'_>],
+    kill_on_drop: bool,
+) -> io::Result<Child> {
+    command.stdin(Stdio::null()).stdout(Stdio::null());
+    let (child_stdin, input) = match stdin {
+        Stream::Null => (None, None),
+        Stream::Connected(fd) => (Some(fd), None),
+        Stream::Piped => {
+            let (read, write) = pipe_with(PipeFlags::CLOEXEC)?;
+            (Some(read), Some(write))
+        }
+    };
+    let (child_stdout, output) = match stdout {
+        Stream::Null => (None, None),
+        Stream::Connected(fd) => (Some(fd), None),
+        Stream::Piped => {
+            let (read, write) = pipe_with(PipeFlags::CLOEXEC)?;
+            (Some(write), Some(read))
+        }
+    };
+    let child = launcher::spawn(
+        command,
+        child_stdin.as_ref().map(AsFd::as_fd),
+        child_stdout.as_ref().map(AsFd::as_fd),
+        descriptors,
+    )?;
+    Child::new(child, input, output, kill_on_drop)
+}
+
+/// A file an application opened. Closing it can block for good when its server
+/// is gone, so that happens on a thread of its own.
+#[cfg(feature = "desktop")]
+pub(crate) struct ApplicationFile(Option<OwnedFd>);
+#[cfg(feature = "desktop")]
+impl From<OwnedFd> for ApplicationFile {
+    fn from(file: OwnedFd) -> Self {
+        Self(Some(file))
+    }
+}
+#[cfg(feature = "desktop")]
+impl AsFd for ApplicationFile {
+    fn as_fd(&self) -> BorrowedFd<'_> {
+        self.0.as_ref().expect("present until dropped").as_fd()
+    }
+}
+#[cfg(feature = "desktop")]
+impl Drop for ApplicationFile {
+    fn drop(&mut self) {
+        let file = self.0.take();
+        // Without a thread the closure, and the file, are dropped here.
+        let _ = std::thread::Builder::new()
+            .name("file-close".into())
+            .spawn(move || drop(file));
     }
 }
 

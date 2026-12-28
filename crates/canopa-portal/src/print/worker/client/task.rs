@@ -1,6 +1,7 @@
 use super::super::{Event, Input, Operation};
 use super::authentication;
 use super::retirement::{Reporter, wait_child};
+use crate::process::ApplicationFile;
 use std::{
     os::fd::{AsFd, AsRawFd, OwnedFd},
     time::Duration,
@@ -23,6 +24,17 @@ pub(super) struct Execution {
     pub prepared: Option<crate::print::file_target::PublicationInfo>,
 }
 
+/// What a worker inherits: `source` is the document an application sent.
+pub(super) struct Descriptors {
+    pub own: Vec<OwnedFd>,
+    pub source: Option<ApplicationFile>,
+}
+impl From<Vec<OwnedFd>> for Descriptors {
+    fn from(own: Vec<OwnedFd>) -> Self {
+        Self { own, source: None }
+    }
+}
+
 async fn read_event(reader: &mut BufReader<tokio::process::ChildStdout>) -> anyhow::Result<Event> {
     let mut bytes = Vec::new();
     (&mut *reader)
@@ -39,12 +51,13 @@ async fn read_event(reader: &mut BufReader<tokio::process::ChildStdout>) -> anyh
 pub(super) async fn run(
     client: &super::Client,
     operation: Operation,
-    mut descriptors: Vec<OwnedFd>,
+    descriptors: impl Into<Descriptors>,
     mut cancelled: watch::Receiver<bool>,
     lifetime: &mut oneshot::Receiver<()>,
     reporter: &Reporter,
     broker: Option<std::sync::Arc<crate::print::authentication::Broker>>,
 ) -> Execution {
+    let mut descriptors = descriptors.into();
     let process = &client.process;
     let runtime = &client.runtime;
     let mut execution = Execution {
@@ -71,17 +84,17 @@ pub(super) async fn run(
             Some((tokio::net::UnixStream::from_std(parent)?, child, broker))
         } else { None };
         let authentication = auth.as_ref().map(|(_,child,_)| child.as_raw_fd());
-        let cups_runtime = if operation.uses_cups() { runtime.inherit(&mut descriptors)? } else { Default::default() };
+        let cups_runtime = if operation.uses_cups() { runtime.inherit(&mut descriptors.own)? } else { Default::default() };
         let input = Input { cancel: cancel_read.as_raw_fd(), authentication, cups_runtime, slot: lease.as_ref().map(|lease| lease.lock.as_raw_fd()), operation: operation.clone() };
         let deadline = if auth.is_some() { INTERACTIVE_DEADLINE } else { DEADLINE };
-        let auth = auth.map(|(channel, child, broker)| { descriptors.push(child); (channel, broker) });
+        let auth = auth.map(|(channel, child, broker)| { descriptors.own.push(child); (channel, broker) });
         let (auth_cancel, auth_cancelled) = watch::channel(false);
-        descriptors.push(cancel_read);
+        descriptors.own.push(cancel_read);
         let supervision = lease.map(|lease| {
-            descriptors.push(lease.lock);
+            descriptors.own.push(lease.lock);
             lease.owner
         });
-        let inherited = descriptors.iter().map(AsFd::as_fd).collect::<Vec<_>>();
+        let inherited = descriptors.own.iter().map(AsFd::as_fd).chain(descriptors.source.as_ref().map(AsFd::as_fd)).collect::<Vec<_>>();
         let mut child = process.spawn_inheriting("--print-worker", None, &inherited)?;
         drop(descriptors);
         let mut input_pipe = child.stdin.take().expect("piped stdin");
