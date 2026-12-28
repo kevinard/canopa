@@ -2,6 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 
 pub fn fixture(root: &Path) -> PathBuf {
@@ -32,14 +33,16 @@ pub fn no_live_helpers(root: &Path) {
     assert!(events.contains("begin"));
     for line in events.lines() {
         let pid = line.split_whitespace().next().unwrap();
-        if let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) {
-            // Grandchildren may await the test container's init reaper, but cannot run.
-            assert_eq!(
-                stat.rsplit_once(") ").unwrap().1.split_whitespace().next(),
-                Some("Z"),
-                "helper still running: {line}"
-            );
+        // A killed grandchild takes a moment to die and may then await the test
+        // container's init reaper, but it must not keep running.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) {
             assert!(!line.ends_with("begin"), "owned helper was not reaped");
+            if stat.rsplit_once(") ").unwrap().1.starts_with('Z') {
+                break;
+            }
+            assert!(Instant::now() < deadline, "helper still running: {line}");
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
