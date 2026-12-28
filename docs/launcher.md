@@ -120,8 +120,12 @@ keeps the panel open and names the application and reason, such as “Could not
 start htop: it runs in a terminal and no terminal launcher is installed; install
 xdg-terminal-exec”. A spawn that Niri rejects or does not acknowledge is reported
 the same way. Programs are resolved against Shell's `PATH`, while the app inherits
-Niri's environment. A program that starts and then exits or crashes is not
-reported, because Niri discards its output.
+Niri's environment.
+
+Until its window opens, for up to ten seconds, the taskbar marks the app as
+starting. If it exits with an error or crashes first, a notification names it and
+offers **Try again**. D-Bus-activatable apps are marked, but their crashes are not
+reported.
 
 Each app runs in its own systemd user scope named
 `app-canopa-<desktop id>-<random>.scope`, following systemd's naming convention
@@ -129,7 +133,8 @@ for desktop applications, for example
 `app-canopa-org.mozilla.firefox-3f2a9c1d0b7e4a65.scope`. Characters other than
 letters, digits, `:`, `_` and `.` in the id are escaped as `\xNN`. Niri spawns a
 small `canopa-shell --app-scope` helper, which waits for Niri to place it,
-moves itself into the named scope and then starts `gio launch`. Without a
+moves itself into the named scope, starts `gio launch` and leaves once the app has
+had time to start. Without a
 systemd user manager the app starts in Niri's scope. List them with
 `systemctl --user list-units 'app-canopa-*'`.
 

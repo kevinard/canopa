@@ -75,7 +75,13 @@ fn main() {
     let command = cli::parse();
     // Runs once per launch before the application; keep it free of logging setup.
     if let cli::Command::AppScope(request) = command {
-        std::process::exit(command::app_scope::run(request));
+        std::process::exit(command::app_scope::run(request, |launch, ending| {
+            // Without a Shell there is nobody to tell.
+            let _ = send_framed_request(
+                &ipc::protocol::IpcRequest::LaunchEnded { launch, ending },
+                Some(std::time::Duration::from_secs(2)),
+            );
+        }));
     }
     let diagnostics = diagnostics::init();
     diagnostics::log_startup(cli_mode_label(&command), &diagnostics);

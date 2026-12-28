@@ -61,6 +61,11 @@ pub enum IpcRequest {
     DeviceKey(canopa_shell::device_keys::Request),
     /// Switch bars between staying on screen and hiding automatically.
     ToggleBar,
+    /// The `--app-scope` helper's report on an application the Shell launched.
+    LaunchEnded {
+        launch: String,
+        ending: crate::command::app_scope::Ending,
+    },
     /// `canopa-shell clipboard ...`: read or manage clipboard history.
     Clipboard(ClipboardRequest),
 }

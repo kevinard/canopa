@@ -28,6 +28,8 @@ pub(crate) struct TaskbarEntry {
     pub layout_order: Vec<u64>,
     pub focused: bool,
     pub urgent: bool,
+    /// Started from the Shell, with no window yet.
+    pub starting: bool,
     /// The first running application after the pinned ones: the bar draws a
     /// short divider before it to set the two groups apart.
     pub after_pinned: bool,
@@ -391,6 +393,29 @@ fn entry_for(key: String, application: Option<&DesktopApplication>, pinned: bool
         layout_order: Vec::new(),
         focused: false,
         urgent: false,
+        starting: false,
+    }
+}
+
+/// Marks the applications that are starting, adding those the taskbar does not
+/// show yet at its end. One that already has a window is running, not starting.
+pub(crate) fn mark_starting<'a>(
+    entries: &mut Vec<TaskbarEntry>,
+    starting: impl Iterator<Item = &'a DesktopApplication>,
+    divider: bool,
+) {
+    for app in starting {
+        match entries.iter_mut().find(|entry| entry.key == app.id) {
+            Some(entry) => entry.starting = entry.windows.is_empty(),
+            None => {
+                let first = divider && !entries.is_empty() && entries.iter().all(|e| e.pinned);
+                entries.push(TaskbarEntry {
+                    starting: true,
+                    after_pinned: first,
+                    ..entry_for(app.id.clone(), Some(app), false)
+                });
+            }
+        }
     }
 }
 
@@ -502,9 +527,20 @@ impl TaskbarItemModule {
 
     /// A running application shows as a dot on the bar's screen edge, several
     /// windows as a short pill; the focused application's is a long pill in the
-    /// accent. Three clearly different shapes.
+    /// accent. Three clearly different shapes. One that is starting shows an
+    /// accent dash moving along a faint track.
     fn indicator(&self, horizontal: bool) -> iced::Element<'static, crate::app::Message> {
         let colors = crate::theme::palette();
+        if self.entry.starting {
+            let (width, height) = if horizontal { (24.0, 5.0) } else { (5.0, 24.0) };
+            return iced::widget::canvas(StartingMarker {
+                color: colors.accent,
+                animate: !crate::theme::appearance().reduced_motion(),
+            })
+            .width(width)
+            .height(height)
+            .into();
+        }
         let count = self.entry.windows.len();
         if count == 0 {
             return iced::widget::Space::new().into();
@@ -579,6 +615,75 @@ impl TaskbarItemModule {
         iced::widget::mouse_area(cell)
             .on_middle_press(crate::app::Message::Taskbar(TaskbarEvent::Launch { key }))
             .into()
+    }
+}
+
+/// The marker of a starting application. Reduced motion rests the dash midway.
+struct StartingMarker {
+    color: iced::Color,
+    animate: bool,
+}
+
+impl iced::widget::canvas::Program<crate::app::Message> for StartingMarker {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &iced::Event,
+        _bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Option<iced::widget::canvas::Action<crate::app::Message>> {
+        (self.animate
+            && matches!(
+                event,
+                iced::Event::Window(iced::window::Event::RedrawRequested(_))
+            ))
+        .then(iced::widget::canvas::Action::request_redraw)
+    }
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        static START: std::sync::LazyLock<std::time::Instant> =
+            std::sync::LazyLock::new(std::time::Instant::now);
+        let position = if self.animate {
+            // There and back in 2.2 seconds, slowing at both ends.
+            let phase = START.elapsed().as_secs_f32() / 2.2 * std::f32::consts::TAU;
+            (1.0 - phase.cos()) / 2.0
+        } else {
+            0.5
+        };
+        let mut frame = Frame::new(renderer, bounds.size());
+        let size = bounds.size();
+        let radius = size.width.min(size.height) / 2.0;
+        frame.fill(
+            &Path::rounded_rectangle(iced::Point::ORIGIN, size, radius.into()),
+            self.color.scale_alpha(0.2),
+        );
+        let dash = 9.0;
+        let (at, dash) = if size.width > size.height {
+            (
+                iced::Point::new((size.width - dash) * position, 0.0),
+                iced::Size::new(dash, size.height),
+            )
+        } else {
+            (
+                iced::Point::new(0.0, (size.height - dash) * position),
+                iced::Size::new(size.width, dash),
+            )
+        };
+        frame.fill(
+            &Path::rounded_rectangle(at, dash, radius.into()),
+            self.color,
+        );
+        vec![frame.into_geometry()]
     }
 }
 
@@ -752,6 +857,9 @@ impl crate::modules::render::ModuleRender for TaskbarItemModule {
         if self.entry.pinned {
             values.push(("pinned", "true".into()));
         }
+        if self.entry.starting {
+            values.push(("state", "starting".into()));
+        }
         if self.entry.urgent {
             values.push(("urgent", "true".into()));
         }
@@ -764,7 +872,12 @@ impl crate::modules::render::ModuleRender for TaskbarItemModule {
             0 => String::new(),
             count => fl!("shell-taskbar-windows", count = count),
         };
-        vec![("name", self.entry.name.clone()), ("windows", windows)]
+        let name = if self.entry.starting {
+            fl!("shell-taskbar-starting", name = self.entry.name.clone())
+        } else {
+            self.entry.name.clone()
+        };
+        vec![("name", name), ("windows", windows)]
     }
 
     fn render_collapsed_with_style(
@@ -883,6 +996,33 @@ mod tests {
     }
 
     #[test]
+    fn a_starting_app_is_marked_until_it_has_a_window() {
+        let apps = [
+            app("firefox.desktop", "Firefox", None),
+            app("foot.desktop", "Foot", None),
+            app("writer.desktop", "Writer", None),
+        ];
+        let window = window(1, "foot", 1);
+        let pinned = ["firefox.desktop".into()];
+        let mut shown = entries(&pinned, true, &[&window], &[], None, &apps);
+        mark_starting(&mut shown, apps.iter(), true);
+        let state: Vec<_> = (shown.iter())
+            .map(|entry| (&*entry.name, entry.starting, entry.after_pinned))
+            .collect();
+        assert_eq!(
+            state,
+            [
+                ("Firefox", true, false),
+                ("Foot", false, true),
+                ("Writer", true, false)
+            ]
+        );
+        let mut shown = entries(&pinned, true, &[], &[], None, &apps);
+        mark_starting(&mut shown, apps[2..].iter(), true);
+        assert!(shown[1].starting && shown[1].after_pinned);
+    }
+
+    #[test]
     fn unknown_app_ids_still_get_an_entry_without_a_launcher() {
         let windows = [window(1, "org.example.Unknown", 0)];
         let refs: Vec<_> = windows.iter().collect();
@@ -903,6 +1043,7 @@ mod tests {
             layout_order: Vec::new(),
             focused: true,
             urgent: false,
+            starting: false,
             after_pinned: false,
         };
         assert_eq!(window_to_focus(&entry, Some(4)), Some(6));
@@ -987,6 +1128,7 @@ mod tests {
             windows,
             focused: false,
             urgent: false,
+            starting: false,
             after_pinned: false,
         }
     }

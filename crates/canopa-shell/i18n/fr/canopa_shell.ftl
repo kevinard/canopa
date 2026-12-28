@@ -253,6 +253,7 @@ shell-taskbar-windows = { $count ->
 }
 shell-taskbar-open = Ouvrir
 shell-taskbar-new-window = Nouvelle fenêtre
+shell-taskbar-starting = Démarrage de { $name }…
 shell-taskbar-pin = Épingler à la barre des tâches
 shell-taskbar-unpin = Détacher de la barre des tâches
 shell-taskbar-quit = Quitter
@@ -277,6 +278,7 @@ shell-a11y-image = Image
 
 shell-notice-open-file = Ouvrir le fichier
 shell-notice-open-settings = Ouvrir les Paramètres
+shell-notice-try-again = Réessayer
 shell-config-notice-summary = Erreur dans la configuration du Shell
 shell-config-notice-defaults = Canopa Shell a démarré avec sa disposition intégrée. Corrigez le fichier et enregistrez-le pour appliquer votre configuration.
 shell-config-notice-previous = Canopa Shell a conservé la dernière configuration valide. Corrigez le fichier et enregistrez-le pour appliquer vos modifications.
@@ -579,6 +581,8 @@ shell-launcher-searching-files = Recherche de fichiers…
 shell-launcher-searching-extension = Recherche dans { $name }…
 shell-launcher-application-gone = L’application n’est plus disponible
 shell-launcher-could-not-start = Impossible de démarrer { $name } : { $error }
+shell-launch-failed = { $name } n’a pas démarré
+shell-launch-exited = L’application s’est fermée avant d’ouvrir une fenêtre.
 shell-launcher-action-failed = Impossible d’exécuter l’action ; vérifiez que l’application ou le fichier est disponible
 shell-launcher-more-matches = D’autres résultats existent ; affinez votre recherche
 shell-launcher-query-long = La recherche est trop longue

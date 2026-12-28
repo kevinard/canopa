@@ -12,6 +12,10 @@
 //! canopa-shell --app-scope ID --desktop-action FILE ACTION launch one [Desktop Action]
 //! ```
 //!
+//! With `--watch LAUNCH` after the id, the helper stays for up to
+//! [`WATCH`] and reports an application that exits while it should be starting
+//! (Shell ADR 0033). Otherwise it is gone as soon as the application runs.
+//!
 //! The scope step is best effort: without a systemd user manager the
 //! application starts where it is.
 use std::ffi::OsString;
@@ -19,6 +23,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const FLAG: &str = "--app-scope";
+const WATCH_FLAG: &str = "--watch";
+
+/// How long an application may take to open its first window.
+pub const WATCH: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Launch {
@@ -31,6 +39,8 @@ pub enum Launch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub id: String,
+    /// The Shell's name for this launch, when it wants to hear how it ends.
+    pub watch: Option<String>,
     pub launch: Launch,
 }
 
@@ -42,7 +52,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Request, String
         .and_then(|id| id.into_string().ok())
         .filter(|id| !id.is_empty())
         .ok_or("--app-scope requires a desktop id")?;
-    let launch = match args.next().as_ref().and_then(|word| word.to_str()) {
+    let mut word = args.next();
+    let mut watch = None;
+    if word.as_ref().is_some_and(|word| word == WATCH_FLAG) {
+        watch = Some(
+            args.next()
+                .and_then(|launch| launch.into_string().ok())
+                .ok_or("--watch requires a launch")?,
+        );
+        word = args.next();
+    }
+    let launch = match word.as_ref().and_then(|word| word.to_str()) {
         Some("--") => {
             let argv: Vec<_> = args.collect();
             if argv.is_empty() {
@@ -66,7 +86,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Request, String
         }
         _ => return Err("--app-scope expects -- PROGRAM or --desktop-action FILE ACTION".into()),
     };
-    Ok(Request { id, launch })
+    Ok(Request { id, watch, launch })
 }
 
 /// `helper --app-scope ID -- argv…`.
@@ -83,6 +103,12 @@ pub fn desktop_action(helper: &str, id: &str, file: &str, action: &str) -> Vec<S
     [helper, FLAG, id, "--desktop-action", file, action]
         .map(str::to_owned)
         .to_vec()
+}
+
+/// Makes a [`wrap`] or [`desktop_action`] command report how `launch` ends.
+pub fn watched(mut command: Vec<String>, launch: &str) -> Vec<String> {
+    command.splice(3..3, [WATCH_FLAG.to_owned(), launch.to_owned()]);
+    command
 }
 
 /// This executable, as the helper program.
@@ -113,7 +139,7 @@ pub fn scope_name(id: &str, random: &str) -> Option<String> {
 }
 
 /// A random suffix without dashes.
-fn random_suffix() -> String {
+pub fn random_suffix() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     hasher.write_u32(std::process::id());
@@ -262,27 +288,107 @@ pub fn launch_desktop_action(file: &std::path::Path, action: &str) -> Result<(),
     }
 }
 
-/// Runs the helper; returns only on failure, or after a desktop action started.
-pub fn run(request: Request) -> i32 {
+/// How a watched application ended while it should have been starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Ending {
+    /// It handed over to a running instance, or had nothing to show.
+    Finished,
+    /// It exited with an error or crashed.
+    Failed,
+}
+
+/// Waits for `launcher` (such as `gio launch`), then for the application it
+/// left behind, which this process adopted as their subreaper. `None` when the
+/// application is still running at `deadline`.
+fn watch(launcher: Option<std::process::Child>, deadline: Instant) -> Option<Ending> {
+    use rustix::process::Pid;
+    if let Some(launcher) = launcher
+        && !exit_success(Pid::from_child(&launcher), deadline)?
+    {
+        return Some(Ending::Failed);
+    }
+    // The application is adopted before anything it leaves behind itself.
+    let application = children().into_iter().next()?;
+    if !exit_success(application, deadline)? {
+        return Some(Ending::Failed);
+    }
+    // A wrapper that exits after starting the real program is not the end.
+    children().is_empty().then_some(Ending::Finished)
+}
+
+/// Whether child `pid` exited with status 0, or `None` if it still runs at `deadline`.
+fn exit_success(pid: rustix::process::Pid, deadline: Instant) -> Option<bool> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use rustix::process::{PidfdFlags, WaitOptions, pidfd_open, waitpid};
+    let process = pidfd_open(pid, PidfdFlags::empty()).ok()?;
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        let left = Timespec::try_from(left).ok()?;
+        match poll(&mut [PollFd::new(&process, PollFlags::IN)], Some(&left)) {
+            Ok(0) => return None,
+            Ok(_) => break,
+            Err(rustix::io::Errno::INTR) => {}
+            Err(_) => return None,
+        }
+    }
+    let (_, status) = waitpid(Some(pid), WaitOptions::empty()).ok()??;
+    Some(status.exit_status() == Some(0))
+}
+
+/// This process's children, oldest first.
+fn children() -> Vec<rustix::process::Pid> {
+    let pid = std::process::id();
+    std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children"))
+        .unwrap_or_default()
+        .split_whitespace()
+        .filter_map(|child| rustix::process::Pid::from_raw(child.parse().ok()?))
+        .collect()
+}
+
+/// Runs the helper. An unwatched program replaces it, so this returns only on
+/// failure or after a desktop action started; a watched launch that ends early
+/// is passed to `report`.
+pub fn run(request: Request, report: impl FnOnce(String, Ending)) -> i32 {
     if let Err(error) = enter_scope(&request.id) {
         // The application still starts, in the scope the compositor gave it.
         eprintln!("canopa-shell: application scope not created: {error}");
     }
-    match request.launch {
+    let started = Instant::now();
+    if request.watch.is_some()
+        && let Err(error) = rustix::process::set_child_subreaper(Some(rustix::process::getpid()))
+    {
+        eprintln!("canopa-shell: application not watched: {error}");
+    }
+    let launched = match request.launch {
         Launch::Exec(argv) => {
             use std::os::unix::process::CommandExt;
-            let error = std::process::Command::new(&argv[0]).args(&argv[1..]).exec();
-            eprintln!("canopa-shell: could not start the application: {error}");
-            1
-        }
-        Launch::DesktopAction { file, action } => match launch_desktop_action(&file, &action) {
-            Ok(()) => 0,
-            Err(error) => {
-                eprintln!("canopa-shell: {error}");
-                1
+            let mut command = std::process::Command::new(&argv[0]);
+            command.args(&argv[1..]);
+            if request.watch.is_some() {
+                command.spawn().map(Some)
+            } else {
+                Err(command.exec())
             }
-        },
+            .map_err(|error| format!("could not start the application: {error}"))
+        }
+        Launch::DesktopAction { file, action } => {
+            launch_desktop_action(&file, &action).map(|()| None)
+        }
+    };
+    let failed = launched.is_err();
+    let ending = match launched {
+        Ok(_) if request.watch.is_none() => None,
+        Ok(launcher) => watch(launcher, started + WATCH),
+        Err(error) => {
+            eprintln!("canopa-shell: {error}");
+            Some(Ending::Failed)
+        }
+    };
+    if let (Some(launch), Some(ending)) = (request.watch, ending) {
+        report(launch, ending);
     }
+    i32::from(failed)
 }
 
 #[cfg(test)]
@@ -328,6 +434,7 @@ mod tests {
             parse(argv.iter().skip(2).map(OsString::from)).unwrap(),
             Request {
                 id: "org.example.App.desktop".into(),
+                watch: None,
                 launch: Launch::Exec(
                     ["gio", "launch", "/a b.desktop", "--"]
                         .map(OsString::from)
@@ -335,6 +442,10 @@ mod tests {
                 ),
             }
         );
+        let argv = watched(argv, "ab12");
+        let request = parse(argv.iter().skip(2).map(OsString::from)).unwrap();
+        assert_eq!(request.watch.as_deref(), Some("ab12"));
+        assert!(matches!(request.launch, Launch::Exec(argv) if argv.len() == 4));
         let argv = desktop_action("canopa-shell", "app.desktop", "/x.desktop", "new-window");
         assert_eq!(
             parse(argv.iter().skip(2).map(OsString::from))
@@ -349,6 +460,8 @@ mod tests {
             &[][..],
             &["id"][..],
             &["id", "--"][..],
+            &["id", "--watch"][..],
+            &["id", "--watch", "ab12"][..],
             &["id", "--desktop-action", "/x"][..],
             &["id", "--desktop-action", "/x", "a", "b"][..],
             &["", "--", "true"][..],

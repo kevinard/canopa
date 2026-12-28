@@ -88,6 +88,7 @@ fn config_notice(message: &str) -> Notice {
         summary: "Shell configuration error".into(),
         body: format!("config.kdl:3:5\n{message} <b>"),
         persistent: true,
+        source: None,
         actions: vec![
             NoticeAction::OpenFile("/home/me/.config/canopa/config.kdl".into()),
             NoticeAction::OpenSettings(Some("widgets")),
@@ -233,6 +234,7 @@ async fn notices_wait_for_the_server_replace_close_and_report_actions() {
                 summary: "Couldn't suspend".into(),
                 body: "Blocked by Firefox".into(),
                 persistent: false,
+                source: None,
                 actions: Vec::new(),
             },
         ))
@@ -262,6 +264,7 @@ async fn notices_wait_for_the_server_replace_close_and_report_actions() {
                 summary: "Couldn't suspend".into(),
                 body: "Blocked by Firefox".into(),
                 persistent: false,
+                source: None,
                 actions: Vec::new(),
             },
         ))

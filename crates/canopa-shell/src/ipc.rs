@@ -325,6 +325,13 @@ fn ipc_message_for_request(
         protocol::IpcRequest::DeviceKey(request) => {
             Message::Ipc(crate::app::messages::IpcEvent::DeviceKey { request, responder })
         }
+        protocol::IpcRequest::LaunchEnded { launch, ending } => {
+            Message::Ipc(crate::app::messages::IpcEvent::LaunchEnded {
+                launch,
+                ending,
+                responder,
+            })
+        }
         protocol::IpcRequest::ToggleBar => {
             Message::Ipc(crate::app::messages::IpcEvent::ToggleBar { responder })
         }

@@ -197,6 +197,8 @@ pub enum Event {
         session: u64,
         generation: u64,
         key: Option<String>,
+        /// The application launch this selection made, if any.
+        launch: Option<String>,
         result: Result<(), String>,
     },
     Indexed {
@@ -1780,8 +1782,15 @@ impl super::App {
                 session,
                 generation,
                 key,
+                launch,
                 result,
             } => {
+                // The launcher names the reason itself.
+                if result.is_err()
+                    && let Some(launch) = launch
+                {
+                    self.end_launch(&launch);
+                }
                 if result.is_ok()
                     && let Some(key) = key
                 {
@@ -1947,9 +1956,32 @@ impl super::App {
             .launcher()
             .filter(|session| session.tracks_history())
             .and_then(|_| launcher::history::key(&named.action));
+        let target_application = match &named.action {
+            Action::Application { id } => Some((id, None)),
+            Action::AppActionLaunch {
+                application,
+                action,
+            } => Some((application, Some(action.clone()))),
+            _ => None,
+        }
+        .and_then(|(id, action)| {
+            Some(super::launches::Target {
+                application: super::launches::installed(id)?,
+                action,
+            })
+        });
+        let (launch, follow_launch) = match target_application {
+            Some(target) => {
+                let (launch, follow) = self.begin_launch(target.clone());
+                (Some((target, launch)), follow)
+            }
+            None => (None, iced::Task::none()),
+        };
+        let ended_launch = launch.as_ref().map(|(_, launch)| launch.clone());
         let finished = move |result| {
             Message::Panel(PanelEvent::Launcher(Event::SelectionFinished {
                 key: key.clone(),
+                launch: ended_launch.clone(),
                 session: target.session,
                 generation: target.generation,
                 result,
@@ -1972,6 +2004,7 @@ impl super::App {
             }
             action => iced::Task::batch([
                 request_token,
+                follow_launch,
                 iced::Task::perform(
                     async move {
                         let token = receive_token(token).await;
@@ -1989,59 +2022,14 @@ impl super::App {
                                     .map(|_| ())
                                 }
                             }
-                            Action::Application { id } => {
-                                #[cfg(not(test))]
-                                {
-                                    match installed_application(id).await {
-                                    Some(app) => {
-                                        crate::command::spawn_desktop_application_fire_and_forget(
-                                            &app, token,
-                                        )
-                                        .await
-                                        .map(|_| ())
-                                        .map_err(|error| launch_failure(&app.name, &error))
+                            Action::Application { .. } | Action::AppActionLaunch { .. } => {
+                                match launch {
+                                    Some((target, launch)) => {
+                                        super::launches::start(&target, &launch, token)
+                                            .await
+                                            .map_err(|error| launch_failure(&target.name(), &error))
                                     }
                                     None => Err(unavailable_application()),
-                                }
-                                }
-                                #[cfg(test)]
-                                {
-                                    let _ = (id, token);
-                                    Ok(())
-                                }
-                            }
-                            Action::AppActionLaunch {
-                                application,
-                                action,
-                            } => {
-                                #[cfg(not(test))]
-                                {
-                                    match installed_application(application).await {
-                                        Some(app) => {
-                                            let name = app
-                                                .actions
-                                                .iter()
-                                                .find(|known| known.id == action)
-                                                .map_or_else(
-                                                    || app.name.clone(),
-                                                    |known| {
-                                                        format!("{} — {}", app.name, known.name)
-                                                    },
-                                                );
-                                            crate::command::launch_desktop_action(
-                                                &app, &action, token,
-                                            )
-                                            .await
-                                            .map(|_| ())
-                                            .map_err(|error| launch_failure(&name, &error))
-                                        }
-                                        None => Err(unavailable_application()),
-                                    }
-                                }
-                                #[cfg(test)]
-                                {
-                                    let _ = (application, action, token);
-                                    Ok(())
                                 }
                             }
                             Action::SettingsPage { id } => {
@@ -2128,17 +2116,6 @@ async fn receive_token(
         })
 }
 
-#[cfg(not(test))]
-async fn installed_application(id: String) -> Option<crate::desktop_apps::DesktopApplication> {
-    // The catalog read when the launcher opened: no rescan, and no other
-    // entry that appeared since can answer for the chosen row.
-    crate::focused_window_icons::installed_applications()
-        .iter()
-        .find(|app| app.id == id)
-        .cloned()
-}
-
-#[cfg(not(test))]
 fn unavailable_application() -> std::io::Error {
     std::io::Error::other(LaunchFailure(fl!("shell-launcher-application-gone")))
 }
@@ -2251,9 +2228,7 @@ async fn open_with_application(
     }
     #[cfg(not(test))]
     {
-        let application = installed_application(id.to_owned())
-            .await
-            .ok_or_else(unavailable_application)?;
+        let application = super::launches::installed(id).ok_or_else(unavailable_application)?;
         crate::command::open_desktop_application(&application, &[file_uri(path)], token)
             .await
             .map(|_| ())

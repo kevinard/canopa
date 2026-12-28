@@ -158,7 +158,7 @@ skipped without one. It runs in the workspace gate.
 | `test-fork-desktop.py` | Shared fork behavior on private Sway outputs, including grabbed tray popups |
 | `verify-shell-appearance.py`, `verify-theme-customization.py`, `verify-configuration-reload.py` | Bar appearance, theme reload, short-bar geometry, click-through, reload |
 | `verify-drawer-modes.py`, `verify-panel-motion.py`, `verify-menu-scrolling.py`, `verify-overlay-placement.py` | Drawers, transitions and idle CPU, menu scrolling, two-bar placement |
-| `verify-content-rotation.py`, `verify-focused-window-icons.py`, `verify-shell-launcher.py` | Rotated text, focused-window icons, launcher |
+| `verify-content-rotation.py`, `verify-focused-window-icons.py`, `verify-shell-launcher.py`, `verify-launch-feedback.py` | Rotated text, focused-window icons, launcher, starting applications |
 | `verify-idle-inhibitor.py` | Manual idle inhibition (`--compositor sway` or `niri`) |
 | `verify-session-tools.py`, `verify-wallpaper-followups.py`, `verify-lockscreen-integration.py`, `verify-stasis.py` | Wallpaper, lock screen with logind and PAM fixtures, real Stasis |
 | `verify-greeter.py`, `verify-greeter-followups.py` | Greeter against `greetd.py` (`--compositor direct`, `niri`, `cage` or `weston`) |

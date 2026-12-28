@@ -25,6 +25,8 @@ const MAX_ATTEMPTS: u32 = 6;
 pub(crate) enum NoticeSlot {
     Configuration,
     Session,
+    /// An application that did not start.
+    Launch,
 }
 
 /// What a notice button does. The App performs it as a session-owned launch.
@@ -32,6 +34,8 @@ pub(crate) enum NoticeSlot {
 pub enum NoticeAction {
     OpenFile(PathBuf),
     OpenSettings(Option<&'static str>),
+    /// Start an application again.
+    Launch(Box<crate::app::launches::Target>),
 }
 
 impl NoticeAction {
@@ -39,6 +43,7 @@ impl NoticeAction {
         match self {
             Self::OpenFile(_) => "open-file",
             Self::OpenSettings(_) => "open-settings",
+            Self::Launch(_) => "launch",
         }
     }
 
@@ -46,11 +51,14 @@ impl NoticeAction {
         match self {
             Self::OpenFile(_) => fl!("shell-notice-open-file"),
             Self::OpenSettings(_) => fl!("shell-notice-open-settings"),
+            Self::Launch(_) => fl!("shell-notice-try-again"),
         }
     }
 
+    /// The command that opens a file or Settings.
     pub(crate) fn argv(&self) -> Vec<String> {
         match self {
+            Self::Launch(_) => Vec::new(),
             Self::OpenFile(path) => vec!["xdg-open".into(), path.display().to_string()],
             Self::OpenSettings(None) => vec!["canopa-settings".into()],
             Self::OpenSettings(Some(page)) => {
@@ -66,8 +74,19 @@ pub(crate) struct Notice {
     pub(crate) body: String,
     /// Critical, resident and without expiry: it stays until the Shell clears it.
     pub(crate) persistent: bool,
+    /// The application the notice is about, or the Shell itself.
+    pub(crate) source: Option<Source>,
     /// The first action is also the notification's default (body click) action.
     pub(crate) actions: Vec<NoticeAction>,
+}
+
+/// The application a notice is shown for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Source {
+    pub(crate) name: String,
+    pub(crate) icon: String,
+    /// The desktop ID without `.desktop`.
+    pub(crate) desktop_entry: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,14 +402,21 @@ async fn notify(
     if notice.persistent {
         hints.insert("resident", Value::Bool(true));
     }
+    if let Some(source) = &notice.source {
+        hints.insert("desktop-entry", Value::from(source.desktop_entry.as_str()));
+    }
+    let (name, icon) = match &notice.source {
+        Some(source) => (source.name.as_str(), source.icon.as_str()),
+        None => (APP_NAME, "dialog-warning"),
+    };
     let expire: i32 = if notice.persistent { 0 } else { -1 };
     call(
         connection,
         "Notify",
         &(
-            APP_NAME,
+            name,
             replaces,
-            "dialog-warning",
+            icon,
             notice.summary.as_str(),
             body.as_str(),
             actions,

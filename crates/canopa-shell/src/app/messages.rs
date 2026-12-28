@@ -47,6 +47,12 @@ pub enum IpcEvent {
     ToggleBar {
         responder: IpcResponder,
     },
+    /// The `--app-scope` helper saw an application it launched exit.
+    LaunchEnded {
+        launch: String,
+        ending: crate::command::app_scope::Ending,
+        responder: IpcResponder,
+    },
     Clipboard {
         request: crate::ipc::protocol::ClipboardRequest,
         responder: IpcResponder,
@@ -64,6 +70,7 @@ impl IpcEvent {
             IpcEvent::DmenuSelection { .. } => "Ipc::DmenuSelection",
             IpcEvent::DeviceKey { .. } => "Ipc::DeviceKey",
             IpcEvent::ToggleBar { .. } => "Ipc::ToggleBar",
+            IpcEvent::LaunchEnded { .. } => "Ipc::LaunchEnded",
             IpcEvent::Clipboard { .. } => "Ipc::Clipboard",
         }
     }

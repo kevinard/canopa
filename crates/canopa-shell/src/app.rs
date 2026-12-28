@@ -17,6 +17,7 @@ mod foreground;
 mod hover_card;
 mod idle_inhibitor;
 pub(crate) mod launcher;
+pub(crate) mod launches;
 mod layer_shell_message;
 mod layout;
 mod menu;
@@ -99,6 +100,7 @@ pub(crate) struct App {
     osd: osd::OsdRuntime,
     quick_toggles: quick_toggles::QuickToggles,
     taskbar: taskbar::TaskbarRuntime,
+    launches: launches::Launches,
     /// The workspace menu on screen, if any.
     workspace_menu: Option<workspace_menu::OpenWorkspaceMenu>,
     hover_cards: hover_card::HoverCardRuntime,
@@ -189,6 +191,8 @@ pub enum Message {
     QuickToggles(quick_toggles::Event),
     /// A taskbar application was clicked.
     Taskbar(crate::modules::taskbar::TaskbarEvent),
+    /// An application the Shell started.
+    Launch(launches::Event),
     /// A workspace pill's menu and rename prompt.
     Workspaces(crate::modules::workspaces::WorkspaceEvent),
     /// A window or column was chosen on the minimap.
@@ -244,6 +248,7 @@ impl Message {
             Message::VolumeToggleMute => "VolumeToggleMute",
             Message::QuickToggles(_) => "QuickToggles",
             Message::Taskbar(_) => "Taskbar",
+            Message::Launch(_) => "Launch",
             Message::Minimap(_) => "Minimap",
             Message::WindowSessionSave(_) => "WindowSessionSave",
             Message::DbusReady(_) => "DbusReady",
@@ -273,6 +278,7 @@ impl Message {
             Message::VolumeToggleMute => "VolumeToggleMute",
             Message::QuickToggles(_) => "QuickToggles",
             Message::Taskbar(_) => "Taskbar",
+            Message::Launch(_) => "Launch",
             Message::DbusReady(_) => "DbusReady",
             Message::Tray(messages::TrayRuntimeEvent::Host(_)) => "Tray::Host",
             Message::Tray(messages::TrayRuntimeEvent::Activate { .. }) => "Tray::Activate",
@@ -310,6 +316,18 @@ impl App {
                     crate::ipc::protocol::IpcResponse::Accepted,
                 );
                 task
+            }
+            messages::IpcEvent::LaunchEnded {
+                launch,
+                ending,
+                responder,
+            } => {
+                self.handle_launch_ending(&launch, ending);
+                app_effects::send_ipc_response(
+                    responder,
+                    crate::ipc::protocol::IpcResponse::Accepted,
+                );
+                Task::none()
             }
             messages::IpcEvent::ToggleMenu { name, responder } => {
                 self.handle_toggle_menu_request(name, responder)
@@ -404,6 +422,7 @@ impl App {
             session_restore: Default::default(),
             quick_toggles: Default::default(),
             taskbar: Default::default(),
+            launches: Default::default(),
             workspace_menu: None,
             hover_cards: Default::default(),
             notices: Default::default(),
@@ -578,6 +597,7 @@ impl App {
             ])),
             Message::QuickToggles(event) => self.handle_quick_toggle_event(event),
             Message::Taskbar(event) => self.handle_taskbar_event(event),
+            Message::Launch(event) => self.handle_launch_event(event),
             Message::Workspaces(event) => self.handle_workspace_event(event),
             Message::BarAutoHideFrame => Task::none(),
             Message::HoverCard(event) => self.handle_hover_card_event(event),

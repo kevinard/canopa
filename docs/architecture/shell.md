@@ -353,6 +353,11 @@ handed to the session, not run as bounded commands
   PROGRAM...`. The helper moves itself into `app-canopa-<desktop id>-<random>.scope`
   and execs the program, so applications survive a Shell restart and get their own
   systemd scope. Without a systemd user manager the scope step is skipped.
+- Applications started from the launcher, the taskbar and menus also pass
+  `--watch LAUNCH`. The Shell (`src/app/launches.rs`) marks them as starting until
+  their window opens or ten seconds pass; the helper adopts the application as a
+  subreaper meanwhile and sends `launch-ended` over the control socket if it exits
+  first ([Shell ADR 0033](../shell/adr/0033-show-starting-applications.md)).
 - Without a Niri socket, `systemd-run --user --scope` is used.
 - Desktop entries launch through GIO (`gio launch`); `DBusActivatable` entries get
   `org.freedesktop.Application.Activate` or `Open` directly. A failed handoff is
