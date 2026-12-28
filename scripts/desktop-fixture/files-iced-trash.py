@@ -226,6 +226,20 @@ def verify(session, fixture, browser, scheme, scale, process):
     session.run(["gio", "trash", *incoming, str(last)])
     focus(trash)
     time.sleep(.6)
+    several = [Path(path) for path in incoming[:3]]
+    key("Home")
+    for _ in range(2):
+        session.run(["wtype", "-M", "shift", "-k", "Down", "-m", "shift"])
+        time.sleep(.2)
+    session.capture("trash-several-selected.png")
+    chord("r")
+    session.wait_for(lambda: all(path.exists() for path in several), "Restore returns every selected item")
+    assert not Path(incoming[3]).exists(), "Restore must keep unselected items in Trash"
+    time.sleep(.4)
+    chord("z")
+    session.wait_for(lambda: not any(path.exists() for path in several), "one Undo returns the whole selection to Trash")
+    checks.append("Shift extends the selection; Restore and one Undo cover all of it")
+    time.sleep(.6)
     session.run(["niri", "msg", "action", "set-window-width", "340"])
     time.sleep(.4)
     key("End")

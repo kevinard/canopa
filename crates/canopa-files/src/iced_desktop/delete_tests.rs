@@ -149,6 +149,7 @@ fn a_volume_without_trash_offers_permanent_deletion_of_exactly_those_items() {
     let job = &mut desktop.file_operations.snapshot.jobs[0];
     job.phase = Phase::Stopped;
     job.trash = Some(Arc::new(TrashReport {
+        restored: false,
         operation: None,
         completed: Vec::new(),
         failures: vec![TrashFailure {

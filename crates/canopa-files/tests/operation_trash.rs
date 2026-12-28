@@ -246,6 +246,71 @@ fn restore_uses_the_selected_trash_item_preserves_an_occupied_name_and_can_be_un
 }
 
 #[test]
+fn restoring_several_items_reports_each_failure_and_is_one_undo() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let data = root.join("data");
+    let folder = root.join("documents");
+    let nested = folder.join("draft.txt");
+    let taken = root.join("taken.txt");
+    fs::create_dir(&folder).unwrap();
+    fs::write(&nested, b"draft").unwrap();
+    fs::write(&taken, b"stored").unwrap();
+    let queue = start(root);
+    // The draft leaves its folder first, so restoring needs the folder back.
+    for source in [&nested, &folder, &taken] {
+        let id = submit(
+            &queue,
+            Request::Trash {
+                data_home: data.clone(),
+                sources: vec![source.clone()],
+            },
+        );
+        assert_eq!(settled(&queue, id).phase, Phase::Finished);
+    }
+    fs::write(&taken, b"new occupant").unwrap();
+    let list = || {
+        TrashLocation::home(&data)
+            .unwrap()
+            .list(&Cancellation::default())
+            .unwrap()
+    };
+    let items = list();
+    assert_eq!(items.len(), 3);
+    let refused = items
+        .iter()
+        .find(|item| item.original.as_ref() == Some(&taken))
+        .unwrap()
+        .path
+        .clone();
+    let id = submit(
+        &queue,
+        Request::RestoreItems {
+            items,
+            folder: None,
+        },
+    );
+    let job = settled(&queue, id);
+    assert_eq!(job.phase, Phase::Stopped);
+    assert!(job.error.unwrap().starts_with("“taken.txt”: "));
+    let report = job.trash.unwrap();
+    assert!(report.restored);
+    assert_eq!(report.completed, [folder.clone(), nested.clone()]);
+    assert_eq!(report.failures.len(), 1);
+    assert_eq!(report.failures[0].source, refused);
+    assert_eq!(fs::read(&nested).unwrap(), b"draft");
+    assert_eq!(fs::read(&taken).unwrap(), b"new occupant");
+    assert_eq!(list().len(), 1);
+
+    let head = queue.snapshot().undo.unwrap();
+    assert_eq!(head.label, "Undo restore 3 items from Trash");
+    let undo = submit(&queue, Request::Undo { expected: head.id });
+    assert_eq!(settled(&queue, undo).phase, Phase::Finished);
+    assert!(!folder.exists());
+    assert_eq!(list().len(), 3);
+}
+
+#[test]
 fn a_refused_restore_into_a_leased_container_does_not_block_later_operations() {
     // Concurrent test-child launches can briefly inherit a close-on-exec flock
     // during this engine handoff. Create and retire the engines after exec in
