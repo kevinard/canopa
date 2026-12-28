@@ -601,6 +601,10 @@ files-job-rename-batch = { $count ->
    *[other] Rename { $count } items
 }
 files-job-restore = Restore { $name }
+files-job-restore-items = { $count ->
+    [one] Restore { $count } item
+   *[other] Restore { $count } items
+}
 files-job-trash = { $count ->
     [one] Move { $count } item to Trash
    *[other] Move { $count } items to Trash
@@ -740,6 +744,10 @@ files-history-move = move to { $destination }
 files-history-trash = { $count ->
     [one] move { $count } item to Trash
    *[other] move { $count } items to Trash
+}
+files-history-restore-items = { $count ->
+    [one] restore { $count } item from Trash
+   *[other] restore { $count } items from Trash
 }
 files-history-restore = restore { $name }
 files-history-recover = recover { $name }
@@ -993,6 +1001,7 @@ files-trash-items = Trash items
 files-trash-items-heading = Items in Trash
 files-trash-loading = Loading Trash…
 files-trash-original-unavailable = Original information is unavailable. Copy this item to recover its contents.
+files-trash-some-originals-unavailable = Some of these items have no original location. Copy them to recover their contents.
 files-trash-count-select = { $count ->
     [one] { $count } item · Select an item to see restore options
    *[other] { $count } items · Select an item to see restore options
@@ -1008,6 +1017,7 @@ files-folder-path = Folder path
 files-location-line = Location · { $location }
 files-destination-folder = Destination folder
 files-restore-name-taken = If this name is already taken, the item stays in Trash.
+files-restore-names-taken = An item whose name is already taken stays in Trash.
 files-restore-here = Restore here
 
 ## Recovery window, Recover a copy and the folder chooser
@@ -1578,6 +1588,7 @@ files-report-remaining-handed-off = remaining work handed off
 files-report-remaining-abandoned = remaining work abandoned
 files-report-confirmed-portion = { $detail } · confirmed portion; unfinished work needs reconciliation
 files-report-handed-to-request = { $detail } · remaining work handed to another request
+files-report-restored = { $count } restored
 files-report-trashed = { $count } moved to Trash
 files-report-deleted = { $count } deleted permanently
 files-report-need-review = { $count } need review

@@ -248,7 +248,7 @@ impl Desktop {
             .active(window)
             .is_some_and(|active| active.id == tab_id)
         {
-            return self.reload_tree(window);
+            return Task::batch([self.reload_tree(window), self.check_results(window)]);
         }
         Task::none()
     }

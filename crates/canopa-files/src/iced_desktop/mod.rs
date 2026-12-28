@@ -1124,8 +1124,14 @@ impl Desktop {
                 } else {
                     Task::none()
                 };
+                let results = if focused {
+                    self.check_results(id)
+                } else {
+                    Task::none()
+                };
                 Task::batch([
                     close,
+                    results,
                     self.auto_file_question(),
                     self.auto_device_question(),
                 ])
@@ -1473,6 +1479,12 @@ impl Desktop {
                 self.drag.modifiers(modifiers);
                 if let Some(window) = self.windows.get_mut(&id) {
                     window.modifiers = modifiers;
+                } else if let Some(trash) = self
+                    .trash_window
+                    .as_mut()
+                    .filter(|trash| trash.window == id)
+                {
+                    trash.modifiers = modifiers;
                 }
             }
             Message::Key(id, key, modifiers, text) => {
@@ -1687,7 +1699,12 @@ impl Desktop {
                 } else {
                     Task::none()
                 };
-                return Task::batch([self.restore_scroll(id), self.load_columns(id), stale]);
+                return Task::batch([
+                    self.restore_scroll(id),
+                    self.load_columns(id),
+                    stale,
+                    self.check_results(id),
+                ]);
             }
             Message::Location(id, value) => {
                 if let Some(tab) = self.active_mut(id) {

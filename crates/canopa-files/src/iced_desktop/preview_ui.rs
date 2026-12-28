@@ -519,7 +519,7 @@ impl Desktop {
                     .trash_window
                     .as_ref()
                     .filter(|trash| trash.window == source)?;
-                let item = trash.selected()?;
+                let item = trash.focused()?;
                 Some(Target {
                     context: TargetContext::Trash(item.version()),
                     path: item.path.clone(),

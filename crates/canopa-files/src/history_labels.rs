@@ -123,6 +123,16 @@ fn phrase(label: &str) -> Option<String> {
     {
         return Some(fl!("files-history-trash", count = count));
     }
+    if let Some(count) = label
+        .strip_prefix("restore ")
+        .and_then(|rest| {
+            rest.strip_suffix(" items from Trash")
+                .or_else(|| rest.strip_suffix(" item from Trash"))
+        })
+        .and_then(|count| count.parse::<u64>().ok())
+    {
+        return Some(fl!("files-history-restore-items", count = count));
+    }
     if let Some(name) = label.strip_prefix("restore ") {
         return Some(fl!("files-history-restore", name = name.to_owned()));
     }

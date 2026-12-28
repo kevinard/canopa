@@ -375,8 +375,10 @@ sources are never at risk and every outcome stays consistent.
   falls back to deletion; when a volume has no usable Trash, Files offers a new,
   confirmed permanent deletion of exactly those items. GVFS FUSE mounts get no Trash.
 - Restore never overwrites and validates inside the operation lock. Items with
-  missing info stay listed and can be copied out. One Trash batch is one Undo
-  entry; expiring history never empties Trash.
+  missing info stay listed and can be copied out. Restoring several items is one
+  operation: folders return before items deleted from inside them, a refused item
+  stays in Trash without stopping the rest, and the report lists it. One Trash or
+  Restore batch is one Undo entry; expiring history never empties Trash.
 - Delete permanently and Empty Trash (`operations/deletion.rs`) are confirmed
   queue jobs with Cancel focused. Removal is descriptor-relative, never follows
   links or crosses mounts (depth limit 384). For Trash items the payload goes first,
@@ -660,6 +662,12 @@ reads: Type (from the name's MIME type, no file read), Modified, Size, and Searc
 contents (text files up to 16 MiB with no NUL byte in their first 8 KiB). The
 initial budget is 50,000 results; More results extends it, Stop keeps what was
 found. There is no indexer.
+
+Results are a snapshot, and nothing watches the searched tree. When the window gets
+focus, the tab is shown, an operation finishes or the folder changes, `check_results`
+looks for results that no longer exist off the UI thread and removes them, keeping the
+selection and scroll position of the rest. Refresh runs the search again to find new
+matches. Remote folders skip the check.
 
 Recent (`recent.rs`) reads `$XDG_DATA_HOME/recently-used.xbel`: local `file:` items
 only, newest first, deduplicated, at most 500; a missing, malformed or oversized

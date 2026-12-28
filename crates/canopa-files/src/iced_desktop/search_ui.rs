@@ -2,6 +2,7 @@
 use super::*;
 use crate::search::{SearchFilters, SearchRequest, SearchResults, SearchScope};
 use iced::futures::{SinkExt, channel::mpsc};
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Target {
@@ -32,6 +33,19 @@ pub(super) enum Event {
     FailureScroll(Target, u64, f32),
     Ready(Ticket, Arc<SearchResults>, bool),
     Failed(Ticket, String),
+    /// Results that no longer exist.
+    Vanished(Ticket, Arc<BTreeSet<PathBuf>>),
+}
+
+/// Results are a snapshot: nothing watches a searched folder tree. Whether
+/// they still exist is checked when the person returns to them, and after
+/// operations and changes in the folder.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Check {
+    Idle,
+    Running,
+    /// Something changed during the check; run it once more.
+    Again,
 }
 
 pub(super) struct SearchSession {
@@ -48,6 +62,7 @@ pub(super) struct SearchSession {
     pub failure_scroll: f32,
     pub cancellation: Cancellation,
     focus_when_ready: bool,
+    check: Check,
     /// Keyboard focus left the query field for the results: the result cursor,
     /// not the field, is what an assistive technology reports as focused.
     pub results_focused: bool,
@@ -68,6 +83,7 @@ impl SearchSession {
             failure_scroll: 0.0,
             cancellation: Cancellation::default(),
             focus_when_ready: false,
+            check: Check::Idle,
             results_focused: false,
         }
     }
@@ -313,6 +329,7 @@ impl Desktop {
         session.cancellation.cancel();
         session.cancellation = Cancellation::default();
         session.stopping = false;
+        session.check = Check::Idle;
         tab.search_serial += 1;
         tab.error = None;
         tab.prefix.clear();
@@ -386,8 +403,83 @@ impl Desktop {
         ])
     }
 
+    /// Look for results of the active tab that no longer exist. New matches
+    /// need a new search (Refresh).
+    pub(super) fn check_results(&mut self, id: window::Id) -> Task<Message> {
+        let Some(tab) = self
+            .active_mut(id)
+            // One request per result is too slow on network shares.
+            .filter(|tab| !tab.loading && !tab.remote)
+        else {
+            return Task::none();
+        };
+        let Some(session) = tab.search.as_mut().filter(|session| !session.running) else {
+            return Task::none();
+        };
+        let Some(results) = tab
+            .browser
+            .as_ref()
+            .and_then(Browser::search)
+            .filter(|results| !results.entries.is_empty())
+        else {
+            return Task::none();
+        };
+        if session.check != Check::Idle {
+            session.check = Check::Again;
+            return Task::none();
+        }
+        session.check = Check::Running;
+        let paths: Vec<_> = results
+            .entries
+            .iter()
+            .map(|entry| entry.path.clone())
+            .collect();
+        let cancellation = session.cancellation.clone();
+        let ticket = Ticket {
+            target: Target {
+                window: id,
+                tab: tab.id,
+                instance: session.instance,
+            },
+            navigation: tab.revision,
+            serial: tab.search_serial,
+        };
+        Task::perform(
+            async move {
+                paths
+                    .into_iter()
+                    .take_while(|_| !cancellation.is_cancelled())
+                    .filter(|path| {
+                        std::fs::symlink_metadata(path).is_err_and(|error| {
+                            matches!(
+                                error.kind(),
+                                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                            )
+                        })
+                    })
+                    .collect()
+            },
+            move |gone: BTreeSet<_>| Message::Search(Event::Vanished(ticket, Arc::new(gone))),
+        )
+    }
+
     pub(super) fn search_event(&mut self, event: Event) -> Task<Message> {
         match event {
+            Event::Vanished(ticket, gone) => {
+                let Some(tab) = self.ticket_tab(ticket) else {
+                    return Task::none();
+                };
+                if !gone.is_empty()
+                    && let Some(browser) = tab.browser.as_mut()
+                {
+                    browser.drop_results(&gone);
+                }
+                if let Some(session) = tab.search.as_mut()
+                    && std::mem::replace(&mut session.check, Check::Idle) == Check::Again
+                {
+                    return self.check_results(ticket.target.window);
+                }
+            }
             Event::Ready(ticket, results, finished) => {
                 return self.accept_search(ticket, results, finished);
             }

@@ -579,6 +579,10 @@ files-job-rename-batch = { $count ->
    *[other] Renommer { $count } éléments
 }
 files-job-restore = Restaurer { $name }
+files-job-restore-items = { $count ->
+    [one] Restaurer { $count } élément
+   *[other] Restaurer { $count } éléments
+}
 files-job-trash = { $count ->
     [one] Mettre { $count } élément à la corbeille
    *[other] Mettre { $count } éléments à la corbeille
@@ -708,6 +712,10 @@ files-history-move = déplacement vers { $destination }
 files-history-trash = { $count ->
     [one] mise à la corbeille de { $count } élément
    *[other] mise à la corbeille de { $count } éléments
+}
+files-history-restore-items = { $count ->
+    [one] restauration de { $count } élément de la corbeille
+   *[other] restauration de { $count } éléments de la corbeille
 }
 files-history-restore = restauration de { $name }
 files-history-recover = récupération de { $name }
@@ -945,6 +953,7 @@ files-trash-items = Éléments de la corbeille
 files-trash-items-heading = Éléments dans la corbeille
 files-trash-loading = Chargement de la corbeille…
 files-trash-original-unavailable = Les informations d’origine sont indisponibles. Copiez cet élément pour récupérer son contenu.
+files-trash-some-originals-unavailable = Certains de ces éléments n’ont pas d’emplacement d’origine. Copiez-les pour récupérer leur contenu.
 files-trash-count-select = { $count ->
     [one] { $count } élément · Sélectionnez un élément pour voir les options de restauration
    *[other] { $count } éléments · Sélectionnez un élément pour voir les options de restauration
@@ -960,6 +969,7 @@ files-folder-path = Chemin du dossier
 files-location-line = Emplacement · { $location }
 files-destination-folder = Dossier de destination
 files-restore-name-taken = Si ce nom est déjà pris, l’élément reste dans la corbeille.
+files-restore-names-taken = Un élément dont le nom est déjà pris reste dans la corbeille.
 files-restore-here = Restaurer ici
 
 ## Recovery window, Recover a copy and the folder chooser
@@ -1522,6 +1532,10 @@ files-report-remaining-handed-off = travail restant transmis
 files-report-remaining-abandoned = travail restant abandonné
 files-report-confirmed-portion = { $detail } · partie confirmée ; le travail inachevé doit être réconcilié
 files-report-handed-to-request = { $detail } · travail restant transmis à une autre demande
+files-report-restored = { $count ->
+    [one] { $count } restauré
+   *[other] { $count } restaurés
+}
 files-report-trashed = { $count ->
     [one] { $count } mis à la corbeille
    *[other] { $count } mis à la corbeille
