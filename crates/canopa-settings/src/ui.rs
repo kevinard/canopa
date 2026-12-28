@@ -1893,10 +1893,13 @@ impl State {
                 self.idle.reload(&paths);
                 self.power_choices.reload(&paths);
             }
+            // `open_page` loads these again.
+            Page::Shortcuts => self.shortcuts = None,
+            Page::Widgets => self.widget_layouts.editor = None,
             _ => {}
         }
     }
-    /// Show `page`, loading what it needs the first time.
+    /// Show `page`, loading what it needs.
     fn open_page(&mut self, page: Page) -> Task<Message> {
         if page != self.page {
             // Typed passwords do not outlive the page, and one page's
@@ -1915,7 +1918,8 @@ impl State {
             self.shortcut_inhibition = None;
         }
         self.page = page;
-        if changed && !self.page_dirty() {
+        let reread = changed && !self.page_dirty();
+        if reread {
             self.reread_clean_page();
         }
         self.idle_available = false;
@@ -1924,6 +1928,9 @@ impl State {
             self.alert_sounds = Snapshot::load(self.paths.common())
                 .ok()
                 .and_then(|source| crate::sound::alert_sounds(&source.text).ok());
+        }
+        if page == Page::Launcher && reread {
+            return self.reload_page();
         }
         if page == Page::Widgets && self.widget_layouts.editor.is_none() {
             return widget_layouts::View::load(&self.paths);
@@ -4641,6 +4648,28 @@ mod tests {
         let _ = state.update(Message::ReloadSaved);
         assert_eq!(state.personal.value.accent, "");
         assert_eq!(state.input.value.layouts, "de");
+    }
+
+    #[test]
+    fn opening_the_launcher_page_reads_it_again_unless_it_holds_edits() {
+        let (_root, mut state) = fresh();
+        let loaded = crate::launcher::Model {
+            loaded: true,
+            ..Default::default()
+        };
+        let _ = state.update(Message::LauncherLoaded(Ok(loaded)));
+        let _ = state.update(Message::Page(Page::Launcher));
+        assert!(!state.launcher.loaded, "the page kept what it read earlier");
+
+        let mut edited = crate::launcher::Model {
+            loaded: true,
+            ..Default::default()
+        };
+        edited.draft.web_template = "https://example.org/?q={query}".into();
+        let _ = state.update(Message::LauncherLoaded(Ok(edited)));
+        let _ = state.update(Message::Page(Page::Sound));
+        let _ = state.update(Message::Page(Page::Launcher));
+        assert!(state.page_dirty(), "opening the page discarded an edit");
     }
 
     #[test]
