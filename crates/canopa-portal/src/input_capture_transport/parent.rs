@@ -3,8 +3,8 @@ use super::{
     wire::{self, Frame, ParentCommand, ParentRequest, ReadMessage, Reader},
     *,
 };
-use crate::process::{DialogProcess, fd};
-use std::{io::Write, os::fd::OwnedFd, process::Stdio, sync::Arc};
+use crate::process::{DialogProcess, Stream, fd};
+use std::{io::Write, os::fd::OwnedFd, sync::Arc};
 use tokio::{
     io::unix::AsyncFd,
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot},
@@ -163,15 +163,11 @@ async fn launch(
     parent.set_nonblocking(true)?;
     // SAFETY: the stream owns its socket descriptor until the AsyncFd is dropped.
     let output = unsafe { AsyncFd::register(parent) }.map_err(std::io::Error::from)?;
-    let mut child = tokio::process::Command::new(&process.executable)
-        .args(&process.arguments)
-        .arg("--input-capture-worker")
-        .stdin(Stdio::from(OwnedFd::from(child_socket)))
-        .stdout(Stdio::null())
-        .env_remove("XDG_ACTIVATION_TOKEN")
-        .env_remove("DESKTOP_STARTUP_ID")
-        .kill_on_drop(false)
-        .spawn()?;
+    let mut child = process.spawn_worker(
+        "--input-capture-worker",
+        Stream::Connected(child_socket.into()),
+        Stream::Null,
+    )?;
     let pid = child.id().expect("capture worker PID");
     let (stop, mut stopped) = watch::channel(false);
     let (closed, closed_state) = watch::channel(false);

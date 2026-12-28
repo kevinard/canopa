@@ -132,7 +132,7 @@ async fn present(
     Ok(())
 }
 
-async fn wait_for_exit(child: &mut tokio::process::Child) {
+async fn wait_for_exit(child: &mut crate::process::Child) {
     let mut reported = false;
     loop {
         match child.wait().await {

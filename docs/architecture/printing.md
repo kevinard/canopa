@@ -99,6 +99,8 @@ operations, plus 1 derived body per source.
 Descriptor rules:
 
 - Workers inherit only the descriptors passed to them, re-marked close-on-exec.
+- The backend closes the application's document on a thread of its own, because
+  that can block for good.
 - Converters keep only standard I/O, their explicit inputs and a read-only
   descriptor that holds the worker's slot.
 - The sealed CUPS client image goes only to CUPS workers and the metadata
@@ -258,8 +260,7 @@ Library and D-Bus tests cover the controller, tokens, workers and publication
 
 | Script | Covers |
 | --- | --- |
-| `scripts/test-print-supervisor.py` | Worker budgets, cancellation and descriptor ownership (`--mode controls`, `resources`, `deadlines`) |
-| `scripts/test-print-worker-limit.py` | Stuck workers stay limited across backend restarts, and printing resumes when they exit |
+| `scripts/test-print-worker-limit.py` | Beside a document that never finishes closing, the portal answers and starts helpers. Stuck workers stay limited across backend restarts, and printing resumes when they exit |
 | `scripts/test-print-dialog.py` | Dialog draft and printer discovery |
 | `scripts/test-cups-authentication.py` | Basic and Digest handling of the private client |
 | `scripts/test-print-ipp-receiver.py`, `test-print-ipp-backend.py` | Receiver and matching backend |

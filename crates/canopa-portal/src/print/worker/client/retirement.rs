@@ -69,7 +69,7 @@ impl Reporter {
 }
 
 pub(super) async fn wait_child(
-    child: &mut tokio::process::Child,
+    child: &mut crate::process::Child,
     operation: &Operation,
     reporter: &Reporter,
 ) -> std::process::ExitStatus {

@@ -1,5 +1,5 @@
 use super::*;
-use std::process::Stdio;
+use crate::process::Stream as Pipe;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 pub(super) async fn start(
@@ -16,15 +16,7 @@ pub(super) async fn start(
     anyhow::ensure!(bytes.len() < FRAME_BYTES, "Capture request too large");
     bytes.push(b'\n');
     // Unlike UI helpers this worker must survive backend death to send Stop.
-    let mut child = tokio::process::Command::new(&process.executable)
-        .args(&process.arguments)
-        .arg("--screencast-worker")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .env_remove("XDG_ACTIVATION_TOKEN")
-        .env_remove("DESKTOP_STARTUP_ID")
-        .kill_on_drop(false)
-        .spawn()?;
+    let mut child = process.spawn_worker("--screencast-worker", Pipe::Piped, Pipe::Piped)?;
     let mut input_pipe = child.stdin.take().expect("piped input");
     let output = child.stdout.take().expect("piped output");
     let (lease, mut released) = oneshot::channel();

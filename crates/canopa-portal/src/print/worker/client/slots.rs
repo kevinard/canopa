@@ -41,7 +41,8 @@ impl Supervision {
 }
 
 /// Serializes admission. Unlocking explicitly also covers a copy of the
-/// descriptor in another thread's child that has not reached exec.
+/// descriptor in a child that was started without the helper launcher and has
+/// not reached exec.
 struct Admission(File);
 impl Drop for Admission {
     fn drop(&mut self) {
@@ -68,8 +69,8 @@ impl Slots {
         Self(Some(directory))
     }
 
-    /// A child of another thread briefly keeps a released lock until its exec, so
-    /// a refusal only counts once it has lasted.
+    /// Such a child also briefly keeps a released slot, so a refusal only counts
+    /// once it has lasted.
     pub async fn reserve(&self) -> anyhow::Result<Option<Lease>> {
         let deadline = Instant::now() + SETTLE;
         loop {
