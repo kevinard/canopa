@@ -172,6 +172,9 @@ pub struct Input {
     pub authentication: Option<i32>,
     #[serde(default, skip_serializing_if = "runtime::Selection::is_system")]
     pub cups_runtime: runtime::Selection,
+    /// The worker's lock in the limit shared with other backends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<i32>,
     pub operation: Operation,
 }
 
@@ -333,9 +336,18 @@ fn inherited(descriptors: &[i32]) -> anyhow::Result<Vec<File>> {
         .collect()
 }
 
+static SLOT: std::sync::OnceLock<File> = std::sync::OnceLock::new();
+/// Converters hold the slot too, so one that outlives its worker still counts.
+pub(crate) fn slot() -> Option<&'static File> {
+    SLOT.get()
+}
+
 /// Entrypoint for the standalone helper, before starting any application runtime.
 pub fn run_worker() -> anyhow::Result<()> {
     let input: Input = crate::process::read_frame(&mut BufReader::new(std::io::stdin()))?;
+    if let Some(descriptor) = input.slot {
+        let _ = SLOT.set(inherited(&[descriptor])?.remove(0));
+    }
     if let runtime::Selection::Image { descriptor } = input.cups_runtime {
         anyhow::ensure!(
             descriptor != input.cancel && Some(descriptor) != input.authentication,

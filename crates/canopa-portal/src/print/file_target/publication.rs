@@ -4,6 +4,7 @@ use super::{Identity, Pinned, Selection, Version, changed, invalid};
 mod handoff;
 mod recovery;
 pub use handoff::{Preparation, Prepared};
+pub(in crate::print) use recovery::Process;
 pub use recovery::{RecoveryBody, RecoveryItem, RecoveryProtection, RecoveryStatus, RecoveryStore};
 use rustix::fs::{AtFlags, Mode, OFlags, RenameFlags, openat};
 use serde::{Deserialize, Serialize};

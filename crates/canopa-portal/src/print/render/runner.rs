@@ -108,6 +108,8 @@ fn run(
     let parent = rustix::process::getpid();
     let inherited = inherit
         .iter()
+        .copied()
+        .chain(crate::print::worker::slot())
         .map(|file| file.as_raw_fd())
         .collect::<Vec<_>>();
     // SAFETY: only syscalls and captured numeric values are used after fork.

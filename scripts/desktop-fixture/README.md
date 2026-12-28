@@ -327,6 +327,7 @@ python3 scripts/build-print-ipp-receiver.py --client-build target/cups-authentic
 | Script | Checks | Key options |
 | --- | --- | --- |
 | `test-print-dialog.py` | Print catalog and Iced draft against a disposable scheduler; `--file-only` expects an empty scheduler and checks the Save picker | `--binary`, `--niri`, `--parent`, `--harness` (each with `-sha256`), `--cups-server`, `--queue` (default `CanopaFixture`) |
+| `test-print-worker-limit.py` | Stuck workers stay limited across backend restarts and printing resumes; needs a C compiler, libfuse 3 and unprivileged user namespaces | `--harness` (library test executable) |
 | `test-print-custom-media.py` | Exact custom paper lookup through the worker (metadata requests only) | `--binary`, `--scheduler`, `--queue`, repeated `--size`/`--reject WIDTHxHEIGHT` in 1/100 mm, `--sides`, `--instance`, `--config-home`, `--library` with `--expected-library-sha256`, `--receipt` |
 | `test-print-cups-replies.py` | Worker acknowledgements; creates three jobs | `--binary`, `--scheduler`, `--queue`, `--document`, `--receipt` |
 | `test-print-cups-reconnect.py` | Recovery across reconnects; the relay `print-cups-proxy.py` closes the connection at libcups cancellation | `--binary`, `--scheduler`, `--replacement`, `--queue` (same on both), `--receipt` |

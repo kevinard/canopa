@@ -6,7 +6,7 @@ mod jobs;
 mod process;
 mod store;
 use export::{active, location};
-use process::Process;
+pub(in crate::print) use process::Process;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
