@@ -222,7 +222,10 @@ fn is_page_navigation(line: &str) -> bool {
     }) if action_key == super::pages::PAGE_KEY)
         || matches!(serde_json::from_str::<InteractionEvent>(line), Ok(InteractionEvent::Invoke {
             target: InteractionTarget::Section { .. }, action_key, ..
-        }) if action_key == super::pages::GROUP_KEY)
+        }) if action_key == super::pages::GROUP_KEY || action_key == super::pages::SNOOZED_KEY)
+        || matches!(serde_json::from_str::<InteractionEvent>(line), Ok(InteractionEvent::Invoke {
+            target: InteractionTarget::Item { .. }, action_key, ..
+        }) if action_key == super::pages::SNOOZE_MENU_KEY)
 }
 
 fn read_panel_interaction(reader: &mut impl BufRead) -> std::io::Result<Option<String>> {

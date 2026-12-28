@@ -664,6 +664,7 @@ async fn canopa_body_links_support_selection_clicks_and_replacement_guards() {
             primary: false,
             symbol: None,
             dismiss: false,
+            detail: None,
             key: "opaque-link".into(),
             label: "Read the page".into(),
             value: Some("old-revision".into()),
@@ -1042,5 +1043,120 @@ fn a_long_network_name_ends_in_an_ellipsis_before_the_trailing_columns() {
     assert_eq!(
         (title.as_str(), status.as_deref()),
         ("Home", Some(" · Saved"))
+    );
+}
+
+/// A message card whose clock is open, above a line for the snoozed ones.
+#[tokio::test]
+async fn card_choices_open_as_a_menu_and_a_single_option_is_one_line() {
+    use canopa_panel_protocol::{
+        PanelAttribution, PanelContent, PanelControl, PanelControlOption, PanelItem, PanelSection,
+    };
+    let renderer = iced::Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia"))
+        .await
+        .expect("software renderer");
+    let choice = PanelAction::new("snooze", "30 minutes").detail("3:24 PM");
+    let mut clock = PanelAction::new("menu", "Snooze").symbol("alarm-symbolic");
+    clock.pressed = Some(true);
+    let mut content = PanelContent::new("Notifications");
+    content.sections = vec![
+        PanelSection {
+            id: "timeline".into(),
+            title: String::new(),
+            icon: None,
+            items: vec![PanelItem {
+                id: "message".into(),
+                title: "Download finished".into(),
+                attribution: Some(PanelAttribution {
+                    label: "Firefox".into(),
+                    icon: None,
+                }),
+                actions: vec![clock, choice.clone()],
+                ..Default::default()
+            }],
+            controls: Vec::new(),
+        },
+        PanelSection {
+            id: "snoozed".into(),
+            title: String::new(),
+            icon: None,
+            items: Vec::new(),
+            controls: vec![PanelControl {
+                key: "snoozed".into(),
+                label: "1 snoozed".into(),
+                value: "hidden".into(),
+                symbol: Some("alarm-symbolic".into()),
+                options: vec![PanelControlOption {
+                    value: "shown".into(),
+                    label: "Show".into(),
+                }],
+            }],
+        },
+    ];
+    let snapshot = CanopaSession::default().prepare(content).await.unwrap();
+    let viewport = Rectangle::with_size(Size::new(400.0, 400.0));
+    let mut tree = Tree::empty();
+    let mut view = render(
+        &snapshot,
+        "notifications",
+        false,
+        crate::theme::ui(canopa_theme::UiKind::Panel),
+    );
+    tree.diff(view.as_widget());
+    let node = view.as_widget_mut().layout(
+        &mut tree,
+        &renderer,
+        &layout::Limits::new(Size::ZERO, viewport.size()),
+    );
+    let mut labels = TextBounds::default();
+    view.as_widget_mut()
+        .operate(&mut tree, Layout::new(&node), &renderer, &mut labels);
+    drop(view);
+    let bounds = |label: &str| {
+        labels
+            .0
+            .iter()
+            .find(|(text, _)| text == label)
+            .unwrap_or_else(|| panic!("{label} is not shown"))
+            .1
+    };
+    // The clock is an icon: its label is only a tooltip.
+    assert!(labels.0.iter().all(|(text, _)| text != "Snooze"));
+    let (time, detail) = (bounds("30 minutes"), bounds("3:24 PM"));
+    assert_eq!(time.y, detail.y);
+    let (line, show) = (bounds("1 snoozed"), bounds("Show"));
+    assert!((line.center_y() - show.center_y()).abs() < 1.0);
+    assert!(
+        line.y > time.y + time.height,
+        "the menu covers the next line"
+    );
+
+    let mut messages = Vec::new();
+    for event in [
+        iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+        iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+    ] {
+        messages.extend(pointer_event(
+            &snapshot,
+            &renderer,
+            &mut tree,
+            viewport,
+            detail.center(),
+            event,
+        ));
+    }
+    let expected = snapshot.action_id(
+        InteractionTarget::Item {
+            id: "message".into(),
+        },
+        &choice,
+    );
+    assert!(
+        matches!(
+            messages.as_slice(),
+            [Message::ExternalPanel(ExternalPanelEvent::ButtonActivated { element_id, .. })]
+                if *element_id == expected
+        ),
+        "the choice did not activate: {messages:?}"
     );
 }

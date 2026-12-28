@@ -90,6 +90,24 @@ notify-group-more = { $count ->
    *[other] et { $count } autres
 }
 
+## Rappel
+
+notify-snooze = Rappeler plus tard
+notify-snooze-minutes = { $count ->
+    [one] { $count } minute
+   *[other] { $count } minutes
+}
+notify-snooze-hours = { $count ->
+    [one] { $count } heure
+   *[other] { $count } heures
+}
+notify-snooze-tomorrow = Demain
+notify-snoozed-count = { $count } en attente
+notify-snoozed-show = Afficher
+notify-snoozed-hide = Masquer
+notify-snoozed-until = jusqu’à { $until }
+notify-snoozed-wake = Rappeler maintenant
+
 ## Ne pas déranger
 
 notify-dnd-title = Ne pas déranger

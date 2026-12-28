@@ -105,6 +105,16 @@ async fn action_signal(signals: &mut zbus::proxy::SignalStream<'_>) -> (u32, Str
         .unwrap()
 }
 
+/// Open or dismiss, past the clock button of stored notifications.
+fn lifecycle_action(
+    item: &canopa_panel_protocol::PanelItem,
+) -> &canopa_panel_protocol::PanelAction {
+    item.actions
+        .iter()
+        .find(|action| action.key != "canopa-notify:snooze-menu")
+        .unwrap()
+}
+
 async fn invoke_captured_action(
     socket: &Path,
     item: &canopa_panel_protocol::PanelItem,
@@ -485,12 +495,12 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
                 if let Some(old) = captured.as_ref() {
                     assert_eq!(item.id, old.id);
                     assert!(
-                        invoke_captured_action(&socket, old, &old.actions[0])
+                        invoke_captured_action(&socket, old, lifecycle_action(old))
                             .await
                             .starts_with("error ")
                     );
                     assert_eq!(
-                        invoke_captured_action(&socket, item, &item.actions[0]).await,
+                        invoke_captured_action(&socket, item, lifecycle_action(item)).await,
                         "ok\n"
                     );
                     let closure = tokio::time::timeout(Duration::from_secs(3), closures.next())
@@ -587,8 +597,9 @@ async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history()
             .unwrap();
         let content = provider.next().await;
         let item = &content.sections[0].items[0];
-        assert_eq!(item.actions.len(), 1);
-        let dismissal = &item.actions[0];
+        // Only a stored notification can be snoozed.
+        assert_eq!(item.actions.len(), 1 + usize::from(!transient));
+        let dismissal = item.actions.last().unwrap();
         assert_eq!(dismissal.key, "canopa-notify:dismiss-item");
         assert_eq!(dismissal.label, "Dismiss");
         assert!(dismissal.destructive);

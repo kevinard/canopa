@@ -7,7 +7,7 @@ use crate::{
     AppPermissionControl, BannerIconSettings, CategoryPermissionControl, NotificationCenterBatch,
     NotificationCenterCursor, NotificationCenterGroup, NotificationCenterItem,
     NotificationCenterProjection, NotificationCenterTarget, NotificationStatus, NotificationThread,
-    UserRule,
+    SnoozedNotification, UserRule,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -73,6 +73,16 @@ impl NotificationCenterReader {
         Ok(threads)
     }
 
+    pub fn icon_settings(&self) -> &BannerIconSettings {
+        &self.projection.icon_settings
+    }
+
+    /// Every snoozed notification, the next to return first (ADR 0059).
+    pub async fn snoozed(&self) -> anyhow::Result<Vec<SnoozedNotification>> {
+        let threads = self.storage.snoozed_threads().await?;
+        Ok(snoozed_notifications(threads, self.projection.instance))
+    }
+
     pub async fn read(
         &self,
         after: Option<NotificationCenterCursor>,
@@ -99,6 +109,43 @@ impl NotificationCenterReader {
             last: threads.last().map(NotificationCenterCursor::for_thread),
             projection: self.projection.project(threads),
         })
+    }
+}
+
+fn snoozed_notifications(
+    threads: Vec<NotificationThread>,
+    instance: [u8; 16],
+) -> Vec<SnoozedNotification> {
+    let mut snoozed: Vec<_> = threads
+        .into_iter()
+        .filter_map(|thread| {
+            let notification = thread.accepted_notification;
+            Some(SnoozedNotification {
+                until: thread.snoozed_until?,
+                target: NotificationCenterTarget {
+                    instance,
+                    notification_id: thread.id,
+                    revision: thread.revision,
+                },
+                app_identity: notification.app_identity,
+                app_name: notification.app_name,
+                app_icon: notification.app_icon,
+                summary: notification.summary,
+            })
+        })
+        .collect();
+    snoozed.sort_by_key(|item| (item.until, item.target.notification_id));
+    snoozed
+}
+
+impl NotificationCenterProjection {
+    pub(crate) fn with_snoozed(
+        mut self,
+        threads: Vec<NotificationThread>,
+        instance: [u8; 16],
+    ) -> Self {
+        self.snoozed = snoozed_notifications(threads, instance);
+        self
     }
 }
 
@@ -219,6 +266,7 @@ impl CenterProjection {
 
         NotificationCenterProjection {
             icon_settings: icon_settings.clone(),
+            snoozed: Vec::new(),
             groups: grouped
                 .into_iter()
                 .map(|(app_identity, items)| NotificationCenterGroup {

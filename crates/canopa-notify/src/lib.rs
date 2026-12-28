@@ -26,6 +26,7 @@ mod runtime;
 mod runtime_resources;
 mod runtime_timeouts;
 mod sender_events;
+mod snooze;
 mod sound;
 mod sqlite_persisted_state;
 #[doc(hidden)]
@@ -41,7 +42,7 @@ pub use control::{
     ControlReply, ControlStatus, NotificationCenterAction, NotificationCenterBatch,
     NotificationCenterCursor, NotificationCenterGroup, NotificationCenterItem,
     NotificationCenterProjection, NotificationCenterTarget, NotificationPreferences, NotifyControl,
-    PreferenceSource,
+    PreferenceSource, SnoozedNotification,
 };
 pub use delivery_policy::{
     DeliveryDecision, DeliveryDecisionLog, DeliveryDecisionReason, DeliveryPolicy,
@@ -88,6 +89,7 @@ pub use presentation::{
 };
 pub use runtime::NotificationStateSubscription;
 pub use sender_events::{SenderEventPublication, SenderEventPublisher};
+pub use snooze::SnoozeRequest;
 #[cfg(feature = "audio")]
 pub use sound::RodioSoundPresenter;
 pub use sound::{NoopSoundPresenter, SoundPresenter};

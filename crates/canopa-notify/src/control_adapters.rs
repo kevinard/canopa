@@ -20,6 +20,8 @@ const PANEL_NOTIFICATION_ACTION_KEY: &str = "canopa-notify:notification-action";
 const PANEL_ACKNOWLEDGE_ITEM_KEY: &str = "canopa-notify:acknowledge-item";
 const PANEL_DISMISS_ITEM_KEY: &str = "canopa-notify:dismiss-item";
 const PANEL_REMOVE_ITEM_KEY: &str = "canopa-notify:remove-item";
+const PANEL_SNOOZE_ITEM_KEY: &str = "canopa-notify:snooze-item";
+const PANEL_WAKE_ITEM_KEY: &str = "canopa-notify:wake-item";
 const PANEL_ACTIVATE_ITEM_KEY: &str = "canopa-notify:activate-item";
 const PANEL_APP_PERMISSION_KEY: &str = "canopa-notify:app-permission";
 const PANEL_CATEGORY_PERMISSION_KEY_PREFIX: &str = "canopa-notify:category-permission:";
@@ -379,7 +381,10 @@ fn parse_panel_interaction_request(json: &str) -> Option<SocketControlRequest> {
         };
         if matches!(
             action,
-            NotificationCenterAction::Acknowledge | NotificationCenterAction::Dismiss
+            NotificationCenterAction::Acknowledge
+                | NotificationCenterAction::Dismiss
+                | NotificationCenterAction::Snooze { .. }
+                | NotificationCenterAction::Wake
         ) {
             return None;
         }
@@ -591,37 +596,12 @@ fn panel_content_from_projection(projection: NotificationCenterProjection) -> Pa
                                             )
                                         }),
                                 )
-                                .chain(
-                                    (item.requires_attention
-                                        || item.status
-                                            == canopa_notify::NotificationStatus::Active)
-                                        .then(|| {
-                                            let active = item.status
-                                                == canopa_notify::NotificationStatus::Active;
-                                            let (action, label) = if active {
-                                                (
-                                                    NotificationCenterAction::Dismiss,
-                                                    fl!("notify-center-dismiss"),
-                                                )
-                                            } else {
-                                                (
-                                                    NotificationCenterAction::Acknowledge,
-                                                    fl!("notify-center-mark-read"),
-                                                )
-                                            };
-                                            panel_center_action(item.target.clone(), action, label)
-                                        }),
-                                )
-                                .chain(
-                                    (item.status != canopa_notify::NotificationStatus::Active)
-                                        .then(|| {
-                                            panel_center_action(
-                                                item.target.clone(),
-                                                NotificationCenterAction::Remove,
-                                                fl!("notify-center-remove"),
-                                            )
-                                        }),
-                                )
+                                .chain(standing_actions(
+                                    &item.target,
+                                    item.status == canopa_notify::NotificationStatus::Active,
+                                    item.requires_attention,
+                                    item.transient,
+                                ))
                                 .collect(),
                             ..Default::default()
                         })
@@ -735,6 +715,36 @@ fn cached_desktop_entry_icon(id: &str) -> Option<String> {
     icon
 }
 
+/// What the user can do with any notification: mark an unread one read, set it
+/// aside, and dismiss a live one or remove a finished one.
+fn standing_actions(
+    target: &NotificationCenterTarget,
+    active: bool,
+    unread: bool,
+    transient: bool,
+) -> impl Iterator<Item = PanelAction> {
+    let action = |action, label| panel_center_action(target.clone(), action, label);
+    let read = (!active && unread).then(|| {
+        action(
+            NotificationCenterAction::Acknowledge,
+            fl!("notify-center-mark-read"),
+        )
+    });
+    let snooze = ((active || unread) && !transient).then(|| pages::snooze_menu(target));
+    let end = if active {
+        action(
+            NotificationCenterAction::Dismiss,
+            fl!("notify-center-dismiss"),
+        )
+    } else {
+        action(
+            NotificationCenterAction::Remove,
+            fl!("notify-center-remove"),
+        )
+    };
+    read.into_iter().chain(snooze).chain([end])
+}
+
 fn panel_center_action(
     target: NotificationCenterTarget,
     action: NotificationCenterAction,
@@ -746,6 +756,8 @@ fn panel_center_action(
             NotificationCenterAction::Acknowledge
                 | NotificationCenterAction::Dismiss
                 | NotificationCenterAction::Remove
+                | NotificationCenterAction::Snooze { .. }
+                | NotificationCenterAction::Wake
         ),
         destructive: matches!(
             action,
@@ -756,6 +768,7 @@ fn panel_center_action(
         primary: false,
         symbol: None,
         dismiss: false,
+        detail: None,
         key: panel_center_action_key(&action).to_string(),
         label,
         value: Some(
@@ -775,6 +788,8 @@ fn panel_center_action_key(action: &NotificationCenterAction) -> &'static str {
         NotificationCenterAction::Acknowledge => PANEL_ACKNOWLEDGE_ITEM_KEY,
         NotificationCenterAction::Dismiss => PANEL_DISMISS_ITEM_KEY,
         NotificationCenterAction::Remove => PANEL_REMOVE_ITEM_KEY,
+        NotificationCenterAction::Snooze { .. } => PANEL_SNOOZE_ITEM_KEY,
+        NotificationCenterAction::Wake => PANEL_WAKE_ITEM_KEY,
         NotificationCenterAction::Activate => PANEL_ACTIVATE_ITEM_KEY,
         NotificationCenterAction::InvokeAction { .. } => PANEL_NOTIFICATION_ACTION_KEY,
         NotificationCenterAction::Reply => "canopa-notify:reply",
@@ -866,6 +881,7 @@ fn rich_body_image_source_from_notification_source(
 
 fn app_permission_control(permission: AppPermissionControl) -> PanelControl {
     PanelControl {
+        symbol: None,
         key: PANEL_APP_PERMISSION_KEY.to_string(),
         label: fl!("notify-center-app-permission"),
         value: permission.as_str().to_string(),
@@ -882,6 +898,7 @@ fn app_permission_control(permission: AppPermissionControl) -> PanelControl {
 
 fn category_permission_control(category: String, permission: AppPermissionControl) -> PanelControl {
     PanelControl {
+        symbol: None,
         key: format!("{PANEL_CATEGORY_PERMISSION_KEY_PREFIX}{category}"),
         label: fl!(
             "notify-center-category-permission",
@@ -1159,6 +1176,7 @@ mod tests {
     #[test]
     fn panel_content_uses_provider_owned_keys_for_controls_and_sender_actions() {
         let content = panel_content_from_projection(canopa_notify::NotificationCenterProjection {
+            snoozed: Vec::new(),
             icon_settings: Default::default(),
             groups: vec![canopa_notify::NotificationCenterGroup {
                 app_identity: "Mail".to_string(),

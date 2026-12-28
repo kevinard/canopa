@@ -200,12 +200,164 @@ pub(super) fn mini_switch<'a>(on: bool) -> Element<'a, Message> {
 
 /// A message card's round close control, the same one the banners use.
 pub(super) fn dismiss<'a>(id: String, provider: &str, focused: bool) -> Element<'a, Message> {
+    round(id, crate::theme::CLOSE_ICON, 14.0, provider, focused, false)
+}
+
+/// An icon button beside a message card's close control, its label the
+/// tooltip. `open` marks the one whose menu shows.
+pub(super) fn card_icon<'a>(
+    id: String,
+    glyph: &'static [u8],
+    label: &str,
+    provider: &str,
+    focused: bool,
+    open: bool,
+) -> Element<'a, Message> {
+    let button = round(id, glyph, 16.0, provider, focused, open);
+    if open {
+        return button;
+    }
+    iced::widget::tooltip(
+        button,
+        crate::theme::text(label.to_owned()).size(crate::theme::label_size()),
+        iced::widget::tooltip::Position::Bottom,
+    )
+    .style(crate::theme::card)
+    .padding(6)
+    .gap(4)
+    .into()
+}
+
+const MENU_WIDTH: f32 = 210.0;
+const MENU_PADDING: f32 = 6.0;
+const MENU_ROW_PADDING: [f32; 2] = [7.0, 10.0];
+
+/// `card` with a menu hanging from its header's icon buttons. The menu covers
+/// the card's text and may reach below it: the panel keeps that room, so
+/// scrolling never cuts the menu off.
+pub(super) fn card_menu<'a>(
+    snapshot: &CanopaSnapshot,
+    provider: &str,
+    item: &canopa_panel_protocol::PanelItem,
+    actions: &[&PanelAction],
+    card: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let size = crate::theme::body_size();
+    let row_height = (size * 1.3).ceil() + 2.0 * MENU_ROW_PADDING[0];
+    // Below the 28 px buttons, which sit inside the card's 12 px padding.
+    let top = 12.0 + 28.0 + 6.0;
+    let height = top + actions.len() as f32 * row_height + 2.0 * MENU_PADDING;
+    let rows = actions.iter().map(|action| {
+        let id = snapshot.action_id(
+            InteractionTarget::Item {
+                id: item.id.clone(),
+            },
+            action,
+        );
+        let focused = snapshot.focused_action_id() == Some(id.as_str());
+        container(menu_row(id.clone(), action, provider, focused, row_height))
+            .id(super::super::canopa_accessibility_bounds::widget_id(
+                &semantic_key(snapshot, provider, &SemanticNode::Action(id)),
+            ))
+            .into()
+    });
+    let menu = container(iced::widget::column(rows))
+        .width(MENU_WIDTH)
+        .padding(MENU_PADDING)
+        .style(|theme| {
+            let colors = canopa_ui::colors(theme);
+            container::Style::default()
+                .background(colors.surface)
+                .border(iced::Border {
+                    color: colors.text.scale_alpha(0.24),
+                    width: 1.0,
+                    radius: 14.0.into(),
+                })
+                .shadow(iced::Shadow {
+                    color: iced::Color::from_rgba(0.0, 0.0, 0.0, 0.5),
+                    offset: iced::Vector::new(0.0, 8.0),
+                    blur_radius: 20.0,
+                })
+        });
+    iced::widget::stack![
+        iced::widget::row![card, iced::widget::Space::new().height(height)],
+        container(iced::widget::opaque(menu))
+            .width(Length::Fill)
+            .align_x(canopa_ui::direction::end())
+            .padding(iced::Padding {
+                top,
+                right: 12.0,
+                left: 12.0,
+                ..Default::default()
+            }),
+    ]
+    .into()
+}
+
+/// One choice: its label, and what it leads to at the end of the row.
+fn menu_row<'a>(
+    id: String,
+    action: &PanelAction,
+    provider: &str,
+    focused: bool,
+    height: f32,
+) -> Element<'a, Message> {
     use iced::widget::button;
+    let size = crate::theme::body_size();
+    let text = |text: &str| {
+        crate::theme::text(text.to_owned())
+            .size(size)
+            .wrapping(iced::widget::text::Wrapping::None)
+    };
+    let content = button(iced::widget::row![
+        text(&action.label).width(Length::Fill),
+        text(action.detail.as_deref().unwrap_or_default()).style(canopa_ui::muted),
+    ])
+    .width(Length::Fill)
+    .height(height)
+    .padding(MENU_ROW_PADDING)
+    .on_press(Message::ExternalPanel(
+        ExternalPanelEvent::ButtonActivated {
+            provider_name: provider.to_owned(),
+            element_id: id.clone(),
+        },
+    ))
+    .style(move |theme, status| {
+        let colors = canopa_ui::colors(theme);
+        let engaged = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: engaged.then(|| colors.text.scale_alpha(0.12).into()),
+            text_color: colors.text,
+            border: iced::Border {
+                color: colors.focus,
+                width: if focused { 2.0 } else { 0.0 },
+                radius: 9.0.into(),
+            },
+            ..Default::default()
+        }
+    });
+    crate::surface::identity::identify(id, content)
+}
+
+fn round<'a>(
+    id: String,
+    glyph: &'static [u8],
+    size: f32,
+    provider: &str,
+    focused: bool,
+    filled: bool,
+) -> Element<'a, Message> {
+    use iced::widget::button;
+    let palette = crate::theme::palette();
     let content = button(
         container(crate::theme::icon(
-            crate::theme::CLOSE_ICON,
-            14.0,
-            crate::theme::palette().text,
+            glyph,
+            size,
+            if filled {
+                palette.on_accent
+            } else {
+                palette.text
+            },
         ))
         .center(28),
     )
@@ -221,10 +373,12 @@ pub(super) fn dismiss<'a>(id: String, provider: &str, focused: bool) -> Element<
         let engaged = matches!(status, button::Status::Hovered | button::Status::Pressed);
         button::Style {
             background: Some(
-                colors
-                    .text
-                    .scale_alpha(if engaged { 0.18 } else { 0.10 })
-                    .into(),
+                if filled {
+                    colors.accent
+                } else {
+                    colors.text.scale_alpha(if engaged { 0.18 } else { 0.10 })
+                }
+                .into(),
             ),
             border: iced::Border {
                 color: colors.focus,
@@ -312,6 +466,7 @@ pub(super) fn symbol_glyph(name: &str) -> Option<&'static [u8]> {
             Some(include_bytes!("../../../assets/settings.svg"))
         }
         "view-group" => Some(include_bytes!("../../../assets/group.svg")),
+        "alarm" => Some(include_bytes!("../../../assets/clock.svg")),
         "view-refresh" => Some(include_bytes!("../../../assets/refresh.svg")),
         _ => None,
     }

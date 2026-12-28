@@ -220,7 +220,7 @@ How the Shell renders it:
   an item's main action, and `"symbol": "<icon-name>"` for a symbolic icon the
   host may draw instead of the label (Canopa Shell draws
   `preferences-system-symbolic`, `emblem-system-symbolic`,
-  `view-group-symbolic` and `view-refresh-symbolic`; names are ASCII letters, digits, `-`, `_` and `.`).
+  `view-group-symbolic`, `view-refresh-symbolic` and `alarm-symbolic`; names are ASCII letters, digits, `-`, `_` and `.`).
   Content-level actions render as compact chips (a primary one filled with the
   accent) in a footer below the content, secondary ones in the panel heading
   beside Close (as round icon buttons where the shell draws their symbol, with
@@ -228,8 +228,13 @@ How the Shell renders it:
   while on), destructive content actions apart at the footer's end with danger
   text (and a danger wash under the pointer), and switches with an on/off switch. On an
   attributed item, a destructive item action becomes the card's round close
-  control. Presence statuses show their labels, and their actions keep separate
+  control, an action whose symbol the shell draws becomes a round icon button
+  beside it (filled with the accent while `pressed`), and actions with a
+  `"detail": "<text>"` open as a menu under those buttons, one row each with the
+  detail at its end. Presence statuses show their labels, and their actions keep separate
   labeled controls.
+- A control with a single option takes one line: its `symbol`, its label and the
+  option as a button.
 - A `slider` (`key`, `label`, `min`, `max`, `step`, `value`, `unit`) commits its
   value through the item's `invoke` as a decimal string.
 - An item with a `symbol` is a compact list row, about 36 px high: the symbol

@@ -408,6 +408,13 @@ pub enum NotificationCenterAction {
     },
     /// Reopen the live banner with its reply composer; the text stays in Notify.
     Reply,
+    /// Set the notification aside without telling its sender; it returns with a
+    /// new banner when the time is over (ADR 0059).
+    Snooze {
+        request: crate::SnoozeRequest,
+    },
+    /// End the notification's snooze now.
+    Wake,
     /// Delete one finished notification from the Center's history. Live
     /// notifications are dismissed through their sender's lifecycle instead.
     Remove,
@@ -493,6 +500,9 @@ pub struct AppPreferencesEntry {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NotificationCenterProjection {
     pub groups: Vec<NotificationCenterGroup>,
+    /// Notifications the user set aside, the next to return first. They are in no group.
+    #[serde(default)]
+    pub snoozed: Vec<SnoozedNotification>,
     #[serde(default)]
     pub icon_settings: crate::BannerIconSettings,
 }
@@ -564,6 +574,18 @@ pub struct NotificationCenterItem {
     pub status: NotificationStatus,
     pub delivery_outcome: DeliveryOutcome,
     pub actions: Vec<NotificationAction>,
+}
+
+/// One Snoozed Notification, as the Center lists it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SnoozedNotification {
+    pub target: NotificationCenterTarget,
+    pub app_identity: String,
+    pub app_name: String,
+    pub app_icon: Option<crate::NotificationVisualReference>,
+    pub summary: String,
+    /// Unix milliseconds when it returns.
+    pub until: i64,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

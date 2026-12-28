@@ -212,6 +212,45 @@ pub(super) fn render_with_back<'a>(
             });
         }
         for control in &section.controls {
+            // Nothing to compare: one line with its button.
+            if let [option] = control.options.as_slice() {
+                let action = PanelAction {
+                    value: Some(option.value.clone()),
+                    ..PanelAction::new(control.key.clone(), option.label.clone())
+                };
+                let glyph = control
+                    .symbol
+                    .as_deref()
+                    .and_then(action_widget::symbol_glyph)
+                    .map(|glyph| crate::theme::icon(glyph, 16.0, crate::theme::palette().text));
+                group = group.push(semantic(
+                    snapshot,
+                    provider,
+                    &SemanticNode::Control(section.id.clone(), control.key.clone()),
+                    row![]
+                        .push(glyph)
+                        .push(
+                            crate::theme::text(control.label.clone())
+                                .size(crate::theme::body_size())
+                                .width(Length::Fill),
+                        )
+                        .push(chip_button(
+                            snapshot,
+                            provider,
+                            InteractionTarget::Section {
+                                id: section.id.clone(),
+                            },
+                            &action,
+                        ))
+                        .spacing(10)
+                        .padding(iced::Padding {
+                            left: 12.0,
+                            ..Default::default()
+                        })
+                        .align_y(iced::Alignment::Center),
+                ));
+                continue;
+            }
             let mut options = row![].spacing(metrics::GAP);
             for option in &control.options {
                 let action = PanelAction {
@@ -222,6 +261,7 @@ pub(super) fn render_with_back<'a>(
                     primary: false,
                     symbol: None,
                     dismiss: false,
+                    detail: None,
                     key: control.key.clone(),
                     label: format!(
                         "{}{}",
@@ -317,12 +357,26 @@ pub(super) fn render_with_back<'a>(
             };
             let attributed = item.attribution.is_some();
             // On a message card, a destructive item action is the card's
-            // close control. Other actions keep their visible labels.
-            let (removals, card_actions): (Vec<&PanelAction>, Vec<&PanelAction>) = if attributed {
-                item.actions.iter().partition(|action| action.destructive)
-            } else {
-                (Vec::new(), item.actions.iter().collect())
+            // close control, an action with a symbol is an icon button beside
+            // it, and actions with a detail open below as a menu. Other
+            // actions keep their visible labels.
+            let (menu, actions_shown): (Vec<&PanelAction>, Vec<&PanelAction>) = item
+                .actions
+                .iter()
+                .partition(|action| attributed && action.detail.is_some());
+            let (removals, actions_shown): (Vec<&PanelAction>, Vec<&PanelAction>) = actions_shown
+                .into_iter()
+                .partition(|action| attributed && action.destructive);
+            let symbol = |action: &PanelAction| {
+                action
+                    .symbol
+                    .as_deref()
+                    .and_then(action_widget::symbol_glyph)
+                    .filter(|_| attributed)
             };
+            let (icons, card_actions): (Vec<&PanelAction>, Vec<&PanelAction>) = actions_shown
+                .into_iter()
+                .partition(|action| symbol(action).is_some());
             let statuses = row(item
                 .metadata
                 .iter()
@@ -390,7 +444,12 @@ pub(super) fn render_with_back<'a>(
                     ),
                 ));
                 // An unread dot leads the source line, before the app's name.
-                let mut identity = row![statuses, attribution].spacing(6).width(Length::Fill);
+                let has_status = item.metadata.iter().any(|entry| entry.value.is_empty());
+                let mut identity = row![]
+                    .push(has_status.then_some(statuses))
+                    .push(attribution)
+                    .spacing(6)
+                    .width(Length::Fill);
                 if let Some((index, metadata)) = inline_metadata {
                     identity = identity.push(
                         container(
@@ -427,8 +486,33 @@ pub(super) fn render_with_back<'a>(
                 }
                 .spacing(8)
                 .align_y(iced::Alignment::Center);
-                // The close control keeps the trailing corner to itself.
                 let mut source_row = source_row;
+                for action in &icons {
+                    let id = snapshot.action_id(
+                        InteractionTarget::Item {
+                            id: item.id.clone(),
+                        },
+                        action,
+                    );
+                    source_row = source_row.push(
+                        container(action_widget::card_icon(
+                            id.clone(),
+                            symbol(action).expect("partitioned by symbol"),
+                            &action.label,
+                            provider,
+                            snapshot.focused_action_id() == Some(id.as_str()),
+                            action.pressed == Some(true),
+                        ))
+                        .id(
+                            super::canopa_accessibility_bounds::widget_id(&semantic_key(
+                                snapshot,
+                                provider,
+                                &SemanticNode::Action(id),
+                            )),
+                        ),
+                    );
+                }
+                // The close control keeps the trailing corner to itself.
                 for removal in &removals {
                     let id = snapshot.action_id(
                         InteractionTarget::Item {
@@ -687,28 +771,29 @@ pub(super) fn render_with_back<'a>(
                     actions().into()
                 });
             }
-            group = group.push(
-                container(
-                    container(match leading_icon {
-                        Some(icon) => {
-                            Element::from(row![container(icon).width(40), card].spacing(8))
-                        }
-                        None => card.into(),
-                    })
-                    .id(super::canopa_accessibility_bounds::widget_id(
-                        &semantic_key(snapshot, provider, &SemanticNode::Item(item.id.clone())),
-                    ))
-                    .padding(canopa_ui::content_padding(canopa_theme::ResolvedStyle {
-                        padding: card_overrides
-                            .padding
-                            .unwrap_or(canopa_theme::Insets::all(12)),
-                        ..card_ui
-                    }))
-                    .width(Length::Fill)
-                    .style(crate::theme::card),
-                )
-                .padding(canopa_ui::padding(card_ui.margin)),
-            );
+            let card = container(
+                container(match leading_icon {
+                    Some(icon) => Element::from(row![container(icon).width(40), card].spacing(8)),
+                    None => card.into(),
+                })
+                .id(super::canopa_accessibility_bounds::widget_id(
+                    &semantic_key(snapshot, provider, &SemanticNode::Item(item.id.clone())),
+                ))
+                .padding(canopa_ui::content_padding(canopa_theme::ResolvedStyle {
+                    padding: card_overrides
+                        .padding
+                        .unwrap_or(canopa_theme::Insets::all(12)),
+                    ..card_ui
+                }))
+                .width(Length::Fill)
+                .style(crate::theme::card),
+            )
+            .padding(canopa_ui::padding(card_ui.margin));
+            group = group.push(if menu.is_empty() {
+                Element::from(card)
+            } else {
+                action_widget::card_menu(snapshot, provider, item, &menu, card.into())
+            });
         }
         let group = semantic(
             snapshot,

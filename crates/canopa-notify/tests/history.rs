@@ -186,7 +186,7 @@ async fn chronological_center_migration_preserves_history_and_sorts_by_date_befo
         .await
         .unwrap();
     // Model a v2 database and a clock adjustment: the lower ID has the later date.
-    sqlx::raw_sql("DROP INDEX notification_threads_center; CREATE INDEX notification_threads_center ON notification_threads(requires_attention DESC, created_at DESC, id DESC); PRAGMA user_version = 2;")
+    sqlx::raw_sql("DROP INDEX notification_threads_snoozed; ALTER TABLE notification_threads DROP COLUMN snoozed_until; DROP INDEX notification_threads_center; CREATE INDEX notification_threads_center ON notification_threads(requires_attention DESC, created_at DESC, id DESC); PRAGMA user_version = 2;")
         .execute(&pool).await.unwrap();
     sqlx::query("UPDATE notification_threads SET created_at = (SELECT MAX(created_at) + 120 FROM notification_threads) WHERE id = ?1")
         .bind(newer.notification_id.get())
@@ -250,7 +250,7 @@ async fn migration_preserves_archive_and_recovers_only_old_active_attention() {
         .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&database))
         .await
         .unwrap();
-    sqlx::raw_sql("DROP INDEX notification_threads_attention; DROP INDEX notification_threads_center; ALTER TABLE notification_threads DROP COLUMN requires_attention; ALTER TABLE notification_threads DROP COLUMN retained_bytes; PRAGMA user_version = 1;")
+    sqlx::raw_sql("DROP INDEX notification_threads_snoozed; ALTER TABLE notification_threads DROP COLUMN snoozed_until; DROP INDEX notification_threads_attention; DROP INDEX notification_threads_center; ALTER TABLE notification_threads DROP COLUMN requires_attention; ALTER TABLE notification_threads DROP COLUMN retained_bytes; PRAGMA user_version = 1;")
         .execute(&pool).await.unwrap();
     pool.close().await;
     let daemon = Daemon::open(DaemonOptions::headless(database).with_history_limit(0))
@@ -419,7 +419,7 @@ async fn legacy_body_backfill_bounds_interpretation_without_rewriting_original_c
     // Model an old row awaiting interpreted-content backfill, not a new receipt.
     sqlx::query("UPDATE notification_threads SET raw_body = ?1, body = 'Legacy plain body', body_content_json = NULL WHERE id = ?2")
         .bind(&raw_body).bind(receipt.notification_id.get()).execute(&pool).await.unwrap();
-    sqlx::raw_sql("DROP INDEX notification_threads_attention; DROP INDEX notification_threads_center; ALTER TABLE notification_threads DROP COLUMN requires_attention; ALTER TABLE notification_threads DROP COLUMN retained_bytes;")
+    sqlx::raw_sql("DROP INDEX notification_threads_snoozed; ALTER TABLE notification_threads DROP COLUMN snoozed_until; DROP INDEX notification_threads_attention; DROP INDEX notification_threads_center; ALTER TABLE notification_threads DROP COLUMN requires_attention; ALTER TABLE notification_threads DROP COLUMN retained_bytes;")
         .execute(&pool).await.unwrap();
     sqlx::query("PRAGMA user_version = 0")
         .execute(&pool)
