@@ -128,10 +128,10 @@ Control commands never start the daemon. Useful diagnostics:
   `timeout_failed`.
 - `ctl active --json` lists retained active notifications; the Center also shows
   live transient ones.
-- If the renderer stops after startup, status reports `banner renderer stopped;
-  restart the daemon to restore banners`. Receipt and the Center keep working. The
-  process keeps running, so `Restart=on-failure` does not recover it; restart the
-  unit explicitly.
+- If the renderer stops after startup, status reports `banner renderer stopped; the
+  daemon restarts when a display is available`. Receipt and the Center keep working
+  until then. The daemon then exits with status 1 and `Restart=on-failure` starts a
+  new one.
 - A `ctl` exchange has one 30 s deadline and is never retried. If it fails, check
   state before repeating a state-changing command such as `dnd toggle` or `clear`.
 
@@ -149,6 +149,19 @@ scripts/manual/watch-notification-signals.sh    # in a second terminal
 `CANOPA_NOTIFY_SOCKET` and `CANOPA_NOTIFY_DATABASE` (a test database under
 `$XDG_RUNTIME_DIR`). With the `actions` scenario, the signal watcher should show
 `ActivationToken` before `ActionInvoked` when the compositor provides a token.
+
+### Display recovery check
+
+`scripts/verify-notify-recovery.py` turns the monitors off, then replaces the
+compositor under a private daemon. It checks that notifications keep arriving, that
+the daemon exits with a failure status only when a display is back, and that the next
+one shows banners:
+
+```sh
+python3 scripts/verify-notify-recovery.py --output target/notify-recovery
+```
+
+It needs the `weston`, `niri` and `notify-send` commands.
 
 ### Legacy history import
 

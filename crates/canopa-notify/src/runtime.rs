@@ -1734,6 +1734,10 @@ impl NotificationRuntime {
         self.presentation.error()
     }
 
+    pub(crate) async fn banner_renderer_stopped(&self) {
+        self.presentation.renderer_stopped().await;
+    }
+
     pub(crate) async fn notification_summary(
         &self,
     ) -> anyhow::Result<canopa_notify_client::Summary> {

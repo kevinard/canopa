@@ -186,7 +186,9 @@ Banners are Iced layer-shell surfaces that never take keyboard focus
 - Banners expose AT-SPI semantics through AccessKit; the first displayed revision
   is announced politely once.
 - If the renderer stops after startup, status reports it and notifications are
-  still received and listed in the Center; restart the daemon to restore banners.
+  still received and listed in the Center. Once a display with an output is
+  available, the daemon exits with a failure status and systemd starts a new one
+  ([ADR 0058](../notify/adr/0058-restart-notify-after-renderer-loss.md)).
 
 The shared `appearance` block styles banners and repaints existing ones on reload.
 
@@ -352,7 +354,7 @@ values stay opaque to the Shell, and activation works only through `canopa-v5`.
 - Animated or multi-frame icons (`icon-multi`) are not supported.
 - XPM icons are not supported.
 - Configuration is not watched; reload with `canopa-notify ctl reload`.
-- A renderer failure after startup needs a daemon restart to restore banners.
+- A renderer failure after startup restarts the daemon to restore banners.
 - Restarting the daemon invalidates live sender IDs and drops transient notifications.
 - Sender `x`/`y` hints are ignored; banner placement is daemon-owned.
 - Fullscreen and screen-sharing suppression need Niri's IPC.
