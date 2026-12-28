@@ -54,8 +54,9 @@ A dot marks notifications that are still unread; an empty Center says
 heading beside Close (Group by app is accented while on); below the list,
 **Mark all read** leads the footer and **Clear all** sits apart at its end.
 
-Each notification offers **Open notification**, **Dismiss**, **Mark as read**,
-**Reply…** when supported, its own actions, and **Remove** for finished items.
+Each notification offers **Open notification**, **Dismiss**, **Snooze** (the clock),
+**Mark as read**, **Reply…** when supported, its own actions, and **Remove** for
+finished items.
 The application's own actions share the card's width as buttons, the first one
 filled, like on its banner. Open, Reply and the
 application's own actions appear only while the notification is still live, because the sender can no longer receive them once it has closed or
@@ -74,6 +75,30 @@ active, with quick choices **For 1 hour** and **Until tomorrow**.
 
 To place the bell on another bar, add `"notifications"` to a zone. Any module or
 menu can open the Center with `open-provider "notifications"`.
+
+### Snooze
+
+The clock on a card hides that notification until later: **30 minutes**,
+**3 hours** or **Tomorrow** at 09:00 (before 04:00, the coming morning). The time
+it returns is shown beside each choice. Its banner closes, and it no longer
+counts as unread or appears on the lock screen.
+
+Snoozed notifications fold into one line at the end of the list. **Show** lists
+them with the time each one returns, and **Wake** brings one back at once.
+
+- When the time comes, the notification returns to the list as unread, with a
+  banner and sound as if it had just arrived. While Do Not Disturb is on, it
+  returns to the list only.
+- The application is not told. If it updates the notification meanwhile, the
+  snoozed one is updated quietly; if it withdraws it, the notification does not
+  return.
+- Snoozes survive a restart, and end on time after suspend. A notification that
+  had expired, or was snoozed before a restart, returns without the
+  application's own actions.
+- **Mark all read**, **Clear all** and **Delete notification history** leave
+  snoozed notifications alone.
+- Up to 100 notifications can be snoozed. Temporary notifications and ones already
+  read cannot be.
 
 ## Do Not Disturb
 

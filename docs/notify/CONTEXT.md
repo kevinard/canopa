@@ -237,6 +237,10 @@ _Avoid_: Dismissed notification when the sender closed it
 A retained **Notification Thread** that was active before the **Notification Daemon** restarted and is no longer connected to a live sender lifecycle.
 _Avoid_: Active notification after daemon restart
 
+**Snoozed Notification**:
+A retained **Notification Thread** that the user hid until a chosen time. It is independent of the thread's status: the sender lifecycle continues and is not told. While snoozed it **Requires Attention** but is left out of the **Notification Status Summary** count, **Notification Banners** and the reading view, which lists it apart. It wakes at that time, or earlier when the user asks.
+_Avoid_: Silenced Notification, Do Not Disturb, dismissed until later
+
 **Clear Active Notifications**:
 A user action that dismisses retained **Active Notifications** without deleting them from **Notification History**.
 _Avoid_: Delete history, clear history
@@ -441,6 +445,10 @@ _Avoid_: Notification configuration when referring to UI-managed policy
 - **Notification History** retention pruning is persistence policy owned by **Notification History**, not **Notification Lifecycle** meaning.
 - **Active Notifications** and retained content that **Requires Attention** are exempt from **Notification History** archive pruning. Expiry and restart end or invalidate sender lifecycles without acknowledging content (ADR 0049).
 - **Notification History** does not store **Notification Banner** runtime visibility state.
+- Snoozing removes the **Notification Banner** and cancels the pending **Notification Timeout**. **Transient Notifications** and acknowledged inactive history cannot be snoozed.
+- A replacement of a **Snoozed Notification** updates it without a banner or sound and leaves its time unchanged. Dismissal, sender recall and acknowledgement end the snooze; it never brings withdrawn content back.
+- **Snoozed Notifications** survive **Notification Daemon** restart, and are exempt from **Clear Active Notifications**, **Delete Notification History**, Mark all read, Clear all and retention.
+- Waking gives a **Snoozed Notification** one banner opportunity under the **Loaded Delivery Policy State** of that moment, and a new **Notification Timeout**. When its sender lifecycle has already ended it returns without **Notification Actions**, and no second sender-visible closure is published (ADR 0059).
 - **Notification Daemon** restart does not restore old **Notification Banners**.
 - **Active Notifications** loaded after **Notification Daemon** restart become **Stale Notifications**.
 - Marking restart-loaded **Active Notifications** as **Stale Notifications** is **Notification Lifecycle** meaning; **Notification History** may query active threads but must not decide the stale thread shape.

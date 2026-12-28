@@ -300,6 +300,7 @@ mod tests {
             primary: false,
             symbol: None,
             dismiss: false,
+            detail: None,
             key: "opaque".into(),
             label: "Open".into(),
             value: Some("daemon/revision".into()),

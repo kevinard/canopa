@@ -123,6 +123,29 @@ notify-group-collapse = Collapse
 # number of other notifications.
 notify-group-more = and { $count } more
 
+## Snooze
+
+# The clock button on a notification, which opens the choices below. Each is
+# followed by the time it leads to, such as "14:30".
+notify-snooze = Snooze
+notify-snooze-minutes = { $count ->
+    [one] { $count } minute
+   *[other] { $count } minutes
+}
+notify-snooze-hours = { $count ->
+    [one] { $count } hour
+   *[other] { $count } hours
+}
+notify-snooze-tomorrow = Tomorrow
+# Line under the list, with a button that shows or hides them.
+notify-snoozed-count = { $count } snoozed
+notify-snoozed-show = Show
+notify-snoozed-hide = Hide
+# When a snoozed notification returns. $until is a time, or a date and time.
+notify-snoozed-until = until { $until }
+# Brings a snoozed notification back now.
+notify-snoozed-wake = Wake
+
 ## Do Not Disturb
 
 notify-dnd-title = Do Not Disturb

@@ -74,6 +74,9 @@ pub enum LifecycleEffect {
     ThreadExpired(NotificationThread),
     ThreadClosed(NotificationThread),
     ThreadStale(NotificationThread),
+    ThreadSnoozed(NotificationThread),
+    /// A snooze ended: the thread is active and may show one more banner.
+    ThreadWoken(NotificationThread),
     ThreadAttentionChanged {
         notification_id: InternalNotificationId,
         revision: i64,
@@ -233,10 +236,19 @@ impl LifecycleEffects {
 
     pub fn banner_changes(&self) -> impl Iterator<Item = BannerLifecycleChange> + '_ {
         self.effects.iter().filter_map(|effect| match effect {
-            LifecycleEffect::ThreadCreated(thread) | LifecycleEffect::ThreadRevised(thread) => {
+            LifecycleEffect::ThreadCreated(thread)
+            | LifecycleEffect::ThreadRevised(thread)
+            | LifecycleEffect::ThreadWoken(thread)
+                if thread.snoozed_until.is_none() =>
+            {
                 Some(BannerLifecycleChange::ConsiderOpportunity(thread.clone()))
             }
-            LifecycleEffect::ThreadSilenced(thread)
+            // The guard above leaves only revisions of a snoozed thread here.
+            LifecycleEffect::ThreadCreated(thread)
+            | LifecycleEffect::ThreadRevised(thread)
+            | LifecycleEffect::ThreadWoken(thread)
+            | LifecycleEffect::ThreadSnoozed(thread)
+            | LifecycleEffect::ThreadSilenced(thread)
             | LifecycleEffect::ThreadDismissed(thread)
             | LifecycleEffect::ThreadExpired(thread)
             | LifecycleEffect::ThreadClosed(thread)
@@ -518,6 +530,7 @@ where
         }
         if thread.requires_attention {
             thread.requires_attention = false;
+            thread.snoozed_until = None;
             thread.updated_at = self.now_millis();
             let committed = self
                 .persist_thread(thread, PersistPrecondition::ExpectedRevision(revision))
@@ -566,7 +579,11 @@ where
         revision: i64,
     ) -> anyhow::Result<LifecycleEffects> {
         let thread = self.thread(notification_id).await?;
-        if thread.status != NotificationStatus::Active || thread.revision != revision {
+        // An expiry already firing when the user snoozed the banner loses to the snooze.
+        if thread.status != NotificationStatus::Active
+            || thread.revision != revision
+            || thread.snoozed_until.is_some()
+        {
             return Ok(LifecycleEffects::empty());
         }
 
@@ -582,9 +599,82 @@ where
             .await
     }
 
+    /// Set a retained notification aside until `until`, without telling its
+    /// sender. Live and unread notifications qualify; transient ones, which are
+    /// never stored, do not.
+    pub async fn snooze(
+        &self,
+        notification_id: InternalNotificationId,
+        revision: i64,
+        until: i64,
+    ) -> anyhow::Result<LifecycleEffects> {
+        let mut thread = self.thread(notification_id).await?;
+        anyhow::ensure!(
+            thread.revision == revision,
+            "notification was replaced before snoozing"
+        );
+        anyhow::ensure!(
+            !thread.accepted_notification.transient
+                && (thread.status == NotificationStatus::Active || thread.requires_attention),
+            "notification {notification_id} cannot be snoozed"
+        );
+        thread.snoozed_until = Some(until);
+        // It still awaits the user, so history pruning leaves it alone.
+        thread.requires_attention = true;
+        thread.updated_at = self.now_millis();
+        let thread = self
+            .persist_thread(thread, PersistPrecondition::ExpectedRevision(revision))
+            .await?;
+        Ok(LifecycleEffects::new(vec![
+            LifecycleEffect::ThreadSnoozed(thread),
+            LifecycleEffect::NotificationTimeoutCancelledThroughRevision {
+                notification_id,
+                revision,
+            },
+        ]))
+    }
+
+    /// End a snooze: the notification is active again and gets one new banner
+    /// opportunity under `delivery`. Nothing happens unless it is snoozed.
+    pub async fn wake(
+        &self,
+        notification_id: InternalNotificationId,
+        delivery: LifecycleDelivery,
+        timeout: NotificationTimeout,
+    ) -> anyhow::Result<LifecycleEffects> {
+        let mut thread = self.thread(notification_id).await?;
+        if thread.snoozed_until.take().is_none() {
+            return Ok(LifecycleEffects::empty());
+        }
+        if thread.status != NotificationStatus::Active {
+            // Its sender was told that it closed, or belonged to an earlier
+            // daemon; `closed_at` records that and nobody answers its actions.
+            thread.status = NotificationStatus::Active;
+            thread.accepted_notification.actions.clear();
+        }
+        thread.delivery_outcome = delivery.outcome;
+        thread.rule_reference = delivery.rule_reference;
+        thread.updated_at = self.now_millis();
+        let revision = thread.revision;
+        let thread = self
+            .persist_thread(thread, PersistPrecondition::ExpectedRevision(revision))
+            .await?;
+        let mut effects = vec![LifecycleEffect::ThreadWoken(thread.clone())];
+        if thread.delivery_outcome == DeliveryOutcome::Silenced {
+            effects.push(LifecycleEffect::ThreadSilenced(thread.clone()));
+        }
+        self.push_timeout_effect(&mut effects, &thread, timeout, false);
+        Ok(LifecycleEffects::new(effects))
+    }
+
+    /// Dismiss every live notification except those the user set aside.
     pub async fn clear_active_notifications(&self) -> anyhow::Result<LifecycleBatch> {
         let mut effects = LifecycleEffects::empty();
-        for (completed, thread) in self.active_threads().await?.into_iter().enumerate() {
+        let live = self.active_threads().await?;
+        let live = live
+            .into_iter()
+            .filter(|thread| thread.snoozed_until.is_none());
+        for (completed, thread) in live.enumerate() {
             match self.dismiss(thread.id).await {
                 Ok(committed) => effects.extend(committed),
                 Err(error) => {
@@ -660,6 +750,7 @@ where
             );
         } else {
             thread.requires_attention = false;
+            thread.snoozed_until = None;
             let revision = thread.revision;
             let committed = self
                 .persist_thread(
@@ -717,6 +808,7 @@ where
         }
 
         let expected_revision = thread.revision;
+        let sender_waits = thread.closed_at.is_none();
         let thread = self.transitioned_thread(thread, status);
         let thread = self
             .persist_thread(
@@ -732,17 +824,20 @@ where
             NotificationStatus::Stale => LifecycleEffect::ThreadStale(thread),
             NotificationStatus::Active => unreachable!("active is not a lifecycle transition"),
         };
-        Ok(LifecycleEffects::new(vec![
+        let mut effects = vec![
             transition,
             LifecycleEffect::NotificationTimeoutCancelledThroughRevision {
                 notification_id,
                 revision,
             },
-            LifecycleEffect::SenderClosed {
+        ];
+        if sender_waits {
+            effects.push(LifecycleEffect::SenderClosed {
                 notification_id,
                 reason: status.into(),
-            },
-        ]))
+            });
+        }
+        Ok(LifecycleEffects::new(effects))
     }
 
     fn new_thread(
@@ -792,6 +887,8 @@ where
             NotificationStatus::Dismissed | NotificationStatus::Closed
         ) {
             thread.requires_attention = false;
+            // Handled or withdrawn content never comes back.
+            thread.snoozed_until = None;
         }
         thread.updated_at = now;
         thread.closed_at = Some(now);
@@ -895,6 +992,7 @@ where
             created_at: thread.created_at,
             updated_at: thread.updated_at,
             closed_at: None,
+            snoozed_until: None,
         };
         self.transient_threads
             .lock()
@@ -956,8 +1054,9 @@ where
         }
 
         // Silenced revisions register too: the runtime starts them at acceptance
-        // because they never get a banner.
+        // because they never get a banner. Waking a snoozed thread registers its own.
         if thread.status != NotificationStatus::Active
+            || thread.snoozed_until.is_some()
             || thread.delivery_outcome == DeliveryOutcome::Dropped
         {
             return;

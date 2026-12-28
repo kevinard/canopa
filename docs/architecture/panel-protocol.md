@@ -142,8 +142,8 @@ daemon-instance, notification-revision and per-view page checks.
 | `PanelSection` | `id`, `title`, optional `icon`, `items`, `controls` |
 | `PanelItem` | `id`, `title`, optional `attribution`, `body`, `styled_body`, `rich_body`, `metadata`, `actions`, optional `slider`; list-row `symbol`, `badge`, `current`, `busy`, `input` |
 | `PanelInput` | `key`, `label`, `secret`, optional `error`, `max_bytes` (1–1,024), `min_bytes` (submission disabled until reached), optional `too_short` (the reason shown meanwhile), optional `cancel` (an item action key) |
-| `PanelAction` | `key`, `label`, optional `value`, optional `request_activation_token`, `destructive`, `pressed`, `secondary`, `primary`, `symbol`, `dismiss` |
-| `PanelControl` | `key`, `label`, current `value`, `options` (value/label pairs) |
+| `PanelAction` | `key`, `label`, optional `value`, optional `request_activation_token`, `destructive`, `pressed`, `secondary`, `primary`, `symbol`, `dismiss`, `detail` |
+| `PanelControl` | `key`, `label`, current `value`, `options` (value/label pairs), optional `symbol` |
 | `PanelSlider` | `key`, `label`, `min`, `max`, `step`, `value` (all `u16`), `unit` |
 | `PanelAttribution` | nonempty `label`, optional `icon` |
 | `PanelIcon` | `local_path` (absolute) or `theme` (one or two names, theme name, scale 1–8) |
@@ -175,6 +175,13 @@ label, which stays the tooltip and accessible name, item
 `attribution` names the source of a card (the Center uses it for the sending
 application), and a section `icon` sits beside its title. The host owns how they
 look; see the provider reference for the current rendering.
+
+`detail` is a short text a choice leads to, such as the time a snooze ends. A host
+may draw consecutive item actions that carry one as a menu, with the detail at the
+end of each row. The provider opens and closes such a menu by publishing and
+withdrawing those actions, usually behind an action whose `pressed` says whether
+it is open. A control with one option is a button beside its label, not a choice,
+and its `symbol` leads that line.
 
 `dismiss` marks an action that opens something outside the panel, such as a
 settings window: the host closes the panel once it has sent the event, so the
@@ -257,7 +264,7 @@ updates rather than restarting it.
 
 - New optional fields serialize only when set: `attribution`, section `icon`,
   `slider`, `request_activation_token`, `destructive`, `pressed`, `secondary`,
-  `primary` and `symbol`, and the list-row fields `symbol`, `badge`, `current`,
+  `primary`, `symbol`, `detail` and a control's `symbol`, and the list-row fields `symbol`, `badge`, `current`,
   `busy` and `input` (with content `busy`). An older host draws a list row as a
   card and offers no input, so a provider that needs the input targets a host
   that draws it. Existing

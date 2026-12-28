@@ -29,6 +29,7 @@ use crate::presentation::{
 };
 use crate::runtime_resources::RuntimeResources;
 use crate::runtime_timeouts::RuntimeTimeouts;
+use crate::snooze::MAX_SNOOZED;
 use crate::sound::SoundPresenter;
 use crate::sqlite_persisted_state::SqlitePersistedState;
 use std::collections::{BTreeSet, VecDeque};
@@ -54,7 +55,8 @@ struct ClearUndo {
     unread: Vec<(InternalNotificationId, i64)>,
 }
 
-/// Runtime-only presentation state for one revision (ADR 0055).
+/// Runtime-only presentation state for one live revision (ADR 0055). Its timeout
+/// applies again when a snooze ends.
 #[derive(Clone, Debug)]
 pub(crate) struct ThreadHints {
     pub(crate) revision: i64,
@@ -67,6 +69,8 @@ pub(crate) struct ThreadHints {
 }
 
 const MAX_THREAD_HINTS: usize = 4096;
+/// How long the snooze clock waits before it tries a failed step again.
+const SNOOZE_RETRY: Duration = Duration::from_secs(30);
 
 /// An undo offer for the Center: its opaque token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +126,8 @@ pub(crate) struct NotificationRuntime {
     center_instance: [u8; 16],
     /// Wakes the Do Not Disturb clock after policy changes.
     dnd_wake: Arc<tokio::sync::Notify>,
+    /// Waits for the earliest snooze to end.
+    snooze_clock: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
     cleared_through: Arc<Mutex<Option<crate::NotificationCenterCursor>>>,
     clear_undo: Arc<Mutex<Option<ClearUndo>>>,
     /// Sender lock-screen limits (portal display hints), runtime-only and bounded.
@@ -211,7 +217,7 @@ impl NotificationRuntime {
         let activation_token_capable = activation_token_provider.available();
         let cooldown = BurstCooldown::new(configured.cooldown);
 
-        Ok(Self {
+        let runtime = Self {
             storage,
             lifecycle,
             presentation: PresentationCoordinator::new(!headless, banner_presenter),
@@ -239,6 +245,7 @@ impl NotificationRuntime {
             state_changes: Arc::new(state_changes),
             center_instance,
             dnd_wake: Arc::new(tokio::sync::Notify::new()),
+            snooze_clock: Arc::default(),
             cleared_through: Arc::new(Mutex::new(cleared_through)),
             clear_undo: Arc::default(),
             lock_hints: Arc::default(),
@@ -246,7 +253,11 @@ impl NotificationRuntime {
             quiet_banner: Arc::default(),
             pending_reply: Arc::default(),
         }
-        .with_dnd_clock())
+        .with_dnd_clock();
+        if runtime.storage.snoozed_count().await? > 0 {
+            runtime.start_snooze_clock();
+        }
+        Ok(runtime)
     }
 
     /// Publish a state change when a timer or scheduled window begins or ends,
@@ -386,15 +397,17 @@ impl NotificationRuntime {
             .lock()
             .unwrap()
             .record_receipt(&effects, image_data);
-        let revision = effects.raw().iter().find_map(|effect| match effect {
+        let committed = effects.raw().iter().find_map(|effect| match effect {
             crate::LifecycleEffect::ThreadCreated(thread)
             | crate::LifecycleEffect::ThreadRevised(thread)
                 if thread.id == receipt.notification_id =>
             {
-                Some(thread.revision)
+                Some((thread.revision, thread.snoozed_until.is_some()))
             }
             _ => None,
         });
+        let revision = committed.map(|(revision, _)| revision);
+        let snoozed = committed.is_some_and(|(_, snoozed)| snoozed);
         if let Some(revision) = revision {
             self.record_thread_hints(
                 receipt.notification_id,
@@ -413,7 +426,8 @@ impl NotificationRuntime {
         let sound = (decision.outcome == DeliveryOutcome::Shown
             && !sound_request.suppress
             && app_sound
-            && !quiet)
+            && !quiet
+            && !snoozed)
             .then_some(NotificationSoundPlayback {
                 notification_id: receipt.notification_id,
                 app_identity: sound_app_identity,
@@ -593,23 +607,19 @@ impl NotificationRuntime {
             self.lock_hints.lock().unwrap().remove(&notification_id);
         }
         let mut thread_hints = self.thread_hints.lock().unwrap();
-        if hints.keep_after_banner || hints.reply.is_some() {
-            thread_hints.insert(
-                notification_id,
-                ThreadHints {
-                    revision,
-                    keep_after_banner: hints.keep_after_banner,
-                    reply: hints.reply.clone(),
-                    compose: false,
-                    timeout,
-                    urgency,
-                },
-            );
-            while thread_hints.len() > MAX_THREAD_HINTS {
-                thread_hints.pop_first();
-            }
-        } else {
-            thread_hints.remove(&notification_id);
+        thread_hints.insert(
+            notification_id,
+            ThreadHints {
+                revision,
+                keep_after_banner: hints.keep_after_banner,
+                reply: hints.reply.clone(),
+                compose: false,
+                timeout,
+                urgency,
+            },
+        );
+        while thread_hints.len() > MAX_THREAD_HINTS {
+            thread_hints.pop_first();
         }
     }
 
@@ -830,6 +840,112 @@ impl NotificationRuntime {
         .await
     }
 
+    async fn snooze_notification(
+        &self,
+        target: NotificationCenterTarget,
+        until: i64,
+    ) -> anyhow::Result<()> {
+        self.mutate(move |runtime| async move {
+            anyhow::ensure!(
+                runtime.storage.snoozed_count().await? < MAX_SNOOZED,
+                "too many snoozed notifications"
+            );
+            let effects = runtime
+                .lifecycle
+                .snooze(target.notification_id, target.revision, until)
+                .await?;
+            runtime.start_snooze_clock();
+            runtime.apply_lifecycle_effects(&effects, None, None).await
+        })
+        .await
+    }
+
+    /// End a snooze within the current mutation. Today's delivery policy decides
+    /// whether the notification shows a banner or waits quietly in the Center.
+    async fn wake(&self, notification_id: InternalNotificationId) -> anyhow::Result<()> {
+        let thread = self.lifecycle.thread(notification_id).await?;
+        if thread.snoozed_until.is_none() {
+            return Ok(());
+        }
+        let notification = thread.accepted_notification;
+        let mut decision = self.delivery_policy().decide(&notification);
+        if decision.outcome == DeliveryOutcome::Dropped {
+            // A rule that drops new requests does not discard what the user kept.
+            let reference = decision.rule_reference.clone().unwrap_or_default();
+            let reason = decision.log.reason;
+            decision.silence(&reference, reason);
+        }
+        self.record_decision(decision.log.clone());
+        let timeout = self
+            .thread_hints(notification_id, thread.revision)
+            .map_or(NotificationTimeout::ServerDefault, |hints| hints.timeout);
+        let effects = self
+            .lifecycle
+            .wake(
+                notification_id,
+                LifecycleDelivery::from_decision(&decision),
+                timeout,
+            )
+            .await?;
+        let app_sound = self
+            .loaded_policy_state
+            .lock()
+            .unwrap()
+            .preferences()
+            .sound_enabled(&notification.app_identity);
+        // The sender's own sound belonged to its request; waking uses the default.
+        let sound = (decision.outcome == DeliveryOutcome::Shown && app_sound).then_some(
+            NotificationSoundPlayback {
+                notification_id,
+                app_identity: notification.app_identity,
+                summary: notification.summary,
+                requested_sound: None,
+            },
+        );
+        self.apply_lifecycle_effects(&effects, None, sound).await
+    }
+
+    /// Wake notifications as their snoozes end. One task serves them all, and
+    /// ends when none is left; a new snooze replaces it to follow its own time.
+    fn start_snooze_clock(&self) {
+        let runtime = self.clone();
+        let clock = tokio::spawn(async move {
+            loop {
+                let step = async {
+                    let Some(next) = runtime.storage.next_wake().await? else {
+                        return Ok(false);
+                    };
+                    crate::snooze::wait_until(next).await?;
+                    runtime
+                        .mutate(|runtime| async move {
+                            let due = runtime
+                                .storage
+                                .due_snoozes(crate::clock::now_millis())
+                                .await?;
+                            for id in due {
+                                runtime.wake(InternalNotificationId::try_from(id)?).await?;
+                            }
+                            Ok(true)
+                        })
+                        .await
+                };
+                let step: anyhow::Result<bool> = step.await;
+                match step {
+                    Ok(true) => {}
+                    Ok(false) => break,
+                    Err(_) => {
+                        // Storage error strings may contain notification data.
+                        eprintln!("level=warn component=snooze event=wake_failed");
+                        tokio::time::sleep(SNOOZE_RETRY).await;
+                    }
+                }
+            }
+        });
+        if let Some(previous) = self.snooze_clock.lock().unwrap().replace(clock) {
+            previous.abort();
+        }
+    }
+
     pub(crate) async fn activate_banner(
         &self,
         notification_id: InternalNotificationId,
@@ -946,6 +1062,16 @@ impl NotificationRuntime {
             NotificationCenterAction::Dismiss => {
                 self.dismiss_notification_for_revision(target.notification_id, target.revision)
                     .await
+            }
+            NotificationCenterAction::Snooze { request } => {
+                let until = request.until(&chrono::Local::now())?;
+                self.snooze_notification(target, until).await
+            }
+            NotificationCenterAction::Wake => {
+                self.mutate(
+                    move |runtime| async move { runtime.wake(target.notification_id).await },
+                )
+                .await
             }
             NotificationCenterAction::Remove => {
                 self.mutate(move |runtime| async move {
@@ -1112,6 +1238,9 @@ impl NotificationRuntime {
             self.stopping.store(true, Ordering::SeqCst);
             self.stopping_dnd_clock();
             self.timeouts.lock().unwrap().cancel_all();
+            if let Some(clock) = self.snooze_clock.lock().unwrap().take() {
+                clock.abort();
+            }
             self.sound_presenter.stop_all_sounds();
         }
         let publisher = self.sender_publisher.lock().unwrap().clone();
@@ -1758,7 +1887,12 @@ impl NotificationRuntime {
     pub(crate) async fn notification_center_projection(
         &self,
     ) -> anyhow::Result<NotificationCenterProjection> {
-        let mut threads = self.snapshot().await?.history;
+        let (snoozed, mut threads): (Vec<_>, Vec<_>) = self
+            .snapshot()
+            .await?
+            .history
+            .into_iter()
+            .partition(|thread| thread.snoozed_until.is_some());
         threads.extend(self.lifecycle.transient_threads());
         let cleared = *self.cleared_through.lock().unwrap();
         threads.retain(|thread| {
@@ -1777,7 +1911,8 @@ impl NotificationRuntime {
             self.presentation.icon_settings(),
         )
         .with_replies(self.reply_actions())
-        .project(threads))
+        .project(threads)
+        .with_snoozed(snoozed, self.center_instance))
     }
 
     pub(crate) fn subscribe_notification_state(&self) -> NotificationStateSubscription {

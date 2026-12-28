@@ -55,6 +55,7 @@ impl NotificationHistory for MemoryHistory {
             created_at: thread.created_at,
             updated_at: thread.updated_at,
             closed_at: None,
+            snoozed_until: None,
         };
         threads.push(thread.clone());
         Ok(thread)

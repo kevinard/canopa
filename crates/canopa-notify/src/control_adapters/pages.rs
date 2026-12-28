@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 pub(super) const PAGE_KEY: &str = "canopa-notify:page";
 /// Section control that collapses or expands one app group; view-local.
 pub(super) const GROUP_KEY: &str = "canopa-notify:group";
+/// A card's clock button, which opens or closes its snooze menu; view-local.
+pub(super) const SNOOZE_MENU_KEY: &str = "canopa-notify:snooze-menu";
+/// Shows or hides the snoozed notifications under the list; view-local.
+pub(super) const SNOOZED_KEY: &str = "canopa-notify:snoozed";
+const SNOOZED_SECTION_ID: &str = "snoozed";
+const SNOOZE_SYMBOL: &str = "alarm-symbolic";
+/// Enough of a snoozed summary to recognise it; the rest returns on waking.
+const SNOOZED_TITLE_CHARS: usize = 200;
 const DND_SECTION_ID: &str = "do-not-disturb";
 const MAX_COLLAPSED_GROUPS: usize = 256;
 const NAVIGATION_RESERVE: usize = 8192;
@@ -41,6 +49,8 @@ struct Page {
     content: PanelContent,
     next: Option<Position>,
     order: std::collections::BTreeMap<String, NotificationCenterCursor>,
+    /// On the last page: the snoozed notifications, folded or listed.
+    snoozed: Option<PanelSection>,
 }
 
 #[derive(Default)]
@@ -52,6 +62,9 @@ pub(super) struct Session {
     settings: bool,
     grouped: bool,
     collapsed: std::collections::BTreeSet<String>,
+    /// The item whose snooze menu is open.
+    snooze_menu: Option<String>,
+    show_snoozed: bool,
 }
 
 impl Session {
@@ -74,6 +87,27 @@ impl Session {
                 "expanded" => self.collapsed.remove(app),
                 _ => false,
             };
+        }
+        if let Ok(InteractionEvent::Invoke {
+            target,
+            action_key,
+            value: Some(value),
+        }) = &event
+        {
+            match target {
+                InteractionTarget::Item { id } if action_key == SNOOZE_MENU_KEY => {
+                    let open = self.snooze_menu.as_ref() == Some(id);
+                    self.snooze_menu = (!open).then(|| id.clone());
+                    return true;
+                }
+                InteractionTarget::Section { id }
+                    if action_key == SNOOZED_KEY && id == SNOOZED_SECTION_ID =>
+                {
+                    self.show_snoozed = value == "shown";
+                    return true;
+                }
+                _ => {}
+            }
         }
         let Ok(InteractionEvent::Invoke {
             target: InteractionTarget::Content,
@@ -135,15 +169,22 @@ impl Session {
             .generation
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("panel generation exhausted"))?;
-        let mut page = page(control, self.current).await?;
-        if page.content.sections.is_empty() && self.current.after.is_some() {
+        let mut page = page(control, self.current, self.show_snoozed).await?;
+        if page.content.sections.is_empty()
+            && page.snoozed.is_none()
+            && self.current.after.is_some()
+        {
             self.current = Position::default();
             self.previous.clear();
-            page = self::page(control, self.current).await?;
+            page = self::page(control, self.current, self.show_snoozed).await?;
         }
         self.next = page.next;
+        let snoozed = page.snoozed.take();
         let grouped = self.grouped && !self.settings;
         let mut content = present(page, self.settings, grouped, &self.collapsed);
+        if !self.settings {
+            self.open_snooze_menu(&mut content);
+        }
         // Back leads the Settings view; in the reading view everyday actions
         // come first and Settings follows them.
         if self.settings {
@@ -161,6 +202,7 @@ impl Session {
                     primary: false,
                     symbol: None,
                     dismiss: false,
+                    detail: None,
                     key: PANEL_UNDO_CLEAR_KEY.into(),
                     label: fl!("notify-center-undo-clear"),
                     value: Some(token.to_string()),
@@ -224,6 +266,10 @@ impl Session {
                 controls: Vec::new(),
             });
         }
+        // They wait below the list, or below the words that it is empty.
+        if !self.settings {
+            content.sections.extend(snoozed);
+        }
         if self.current.after.is_some() || self.current.action_offset > 0 {
             content
                 .actions
@@ -243,6 +289,148 @@ impl Session {
         encode(&content, canopa_panel_protocol::MAX_FRAME_BYTES)?
             .ok_or_else(|| anyhow::anyhow!("panel navigation exceeded reserved frame space"))
     }
+
+    /// Follow the pressed clock button with its choices. The menu closes when
+    /// its notification leaves the page.
+    fn open_snooze_menu(&mut self, content: &mut PanelContent) {
+        let Some(open) = &self.snooze_menu else {
+            return;
+        };
+        let item = content
+            .sections
+            .iter_mut()
+            .flat_map(|section| &mut section.items)
+            .find(|item| item.id == *open);
+        let menu = item.and_then(|item| {
+            let index = item
+                .actions
+                .iter()
+                .position(|action| action.key == SNOOZE_MENU_KEY)?;
+            let target = serde_json::from_str(item.actions[index].value.as_deref()?).ok()?;
+            Some((&mut item.actions, index, target))
+        });
+        let Some((actions, index, target)) = menu else {
+            self.snooze_menu = None;
+            return;
+        };
+        actions[index].pressed = Some(true);
+        let choices = snooze_choices(&target, chrono::Local::now());
+        actions.splice(index + 1..index + 1, choices);
+    }
+}
+
+/// The clock button beside a card's close control.
+pub(super) fn snooze_menu(target: &NotificationCenterTarget) -> PanelAction {
+    PanelAction {
+        value: Some(serde_json::to_string(target).expect("center target serialization")),
+        ..PanelAction::new(SNOOZE_MENU_KEY, fl!("notify-snooze"))
+    }
+    .symbol(SNOOZE_SYMBOL)
+    .pressed(false)
+}
+
+/// The snooze choices, each with the time it leads to.
+fn snooze_choices(
+    target: &NotificationCenterTarget,
+    now: chrono::DateTime<chrono::Local>,
+) -> impl Iterator<Item = PanelAction> {
+    use canopa_notify::SnoozeRequest;
+    SnoozeRequest::CHOICES
+        .into_iter()
+        .filter_map(move |request| {
+            let until = local_time(request.until(&now).ok()?)?;
+            let label = match request {
+                SnoozeRequest::For { minutes } if minutes % 60 == 0 => {
+                    let hours = minutes / 60;
+                    fl!("notify-snooze-hours", count = hours)
+                }
+                SnoozeRequest::For { minutes } => fl!("notify-snooze-minutes", count = minutes),
+                SnoozeRequest::UntilTomorrow => fl!("notify-snooze-tomorrow"),
+            };
+            Some(
+                panel_center_action(
+                    target.clone(),
+                    NotificationCenterAction::Snooze { request },
+                    label,
+                )
+                .detail(canopa_i18n::format::time(until.time())),
+            )
+        })
+}
+
+fn local_time(millis: i64) -> Option<chrono::NaiveDateTime> {
+    Some(
+        chrono::DateTime::from_timestamp_millis(millis)?
+            .with_timezone(&chrono::Local)
+            .naive_local(),
+    )
+}
+
+/// One line that counts the snoozed notifications and, once shown, a compact
+/// card for each with the time it returns. None are snoozed: no section.
+fn snoozed_section(
+    snoozed: Vec<canopa_notify::SnoozedNotification>,
+    icon_settings: &canopa_notify::BannerIconSettings,
+    shown: bool,
+) -> Option<PanelSection> {
+    let count = snoozed.len();
+    if count == 0 {
+        return None;
+    }
+    let (next, label) = if shown {
+        ("hidden", fl!("notify-snoozed-hide"))
+    } else {
+        ("shown", fl!("notify-snoozed-show"))
+    };
+    let now = chrono::Local::now().naive_local();
+    let items = snoozed
+        .into_iter()
+        .filter(|_| shown)
+        .map(|item| {
+            let name = [item.app_name.trim(), item.app_identity.trim()]
+                .into_iter()
+                .find(|name| !name.is_empty())
+                .map_or_else(|| fl!("notify-center-unknown-app"), str::to_owned);
+            PanelItem {
+                id: item.target.notification_id().to_string(),
+                title: item.summary.chars().take(SNOOZED_TITLE_CHARS).collect(),
+                attribution: Some(PanelAttribution {
+                    label: name,
+                    icon: panel_app_icon(item.app_icon.as_ref(), &item.app_identity, icon_settings),
+                }),
+                metadata: local_time(item.until)
+                    .map(|until| PanelMetadata {
+                        key: "snoozed".into(),
+                        label: fl!("notify-snooze"),
+                        value: fl!("notify-snoozed-until", until = moment_text(until, now)),
+                    })
+                    .into_iter()
+                    .collect(),
+                actions: vec![panel_center_action(
+                    item.target,
+                    NotificationCenterAction::Wake,
+                    fl!("notify-snoozed-wake"),
+                )],
+                ..Default::default()
+            }
+        })
+        .collect();
+    Some(PanelSection {
+        id: SNOOZED_SECTION_ID.into(),
+        title: String::new(),
+        icon: None,
+        items,
+        controls: vec![PanelControl {
+            symbol: Some(SNOOZE_SYMBOL.into()),
+            key: SNOOZED_KEY.into(),
+            label: fl!("notify-snoozed-count", count = count),
+            value: if shown { "shown" } else { "hidden" }.into(),
+            options: vec![PanelControlOption {
+                value: next.into(),
+                label,
+            }],
+        }],
+    })
 }
 
 /// The Center's Do Not Disturb header: current state and quick choices.
@@ -269,6 +457,7 @@ fn do_not_disturb_section(
         icon: None,
         items: Vec::new(),
         controls: vec![PanelControl {
+            symbol: None,
             key: PANEL_DND_KEY.into(),
             label,
             value: if status.active { "on" } else { "off" }.into(),
@@ -344,6 +533,7 @@ fn group_sections(
                 fl!("notify-group-summary", count = count)
             };
             section.controls = vec![PanelControl {
+                symbol: None,
                 key: GROUP_KEY.into(),
                 label,
                 value: if is_collapsed {
@@ -464,6 +654,7 @@ fn navigation(generation: u64, direction: Direction) -> PanelAction {
         primary: false,
         symbol: None,
         dismiss: false,
+        detail: None,
         key: PAGE_KEY.into(),
         label: match direction {
             Direction::First => fl!("notify-center-first-page"),
@@ -485,10 +676,15 @@ fn navigation(generation: u64, direction: Direction) -> PanelAction {
 }
 
 const READ_BATCH: u8 = 16;
-/// First/Previous/Next, view toggles, Undo and the Do Not Disturb choices.
-const NAVIGATION_ACTIONS: usize = 16;
+/// First/Previous/Next, view toggles, Undo, the Do Not Disturb choices and an
+/// open snooze menu.
+const NAVIGATION_ACTIONS: usize = 24;
 
-async fn page(control: &NotifyControl, mut position: Position) -> anyhow::Result<Page> {
+async fn page(
+    control: &NotifyControl,
+    mut position: Position,
+    show_snoozed: bool,
+) -> anyhow::Result<Page> {
     let reader = control.notification_center_reader().await?;
     let mut page = PageBuilder::new()?;
     loop {
@@ -496,7 +692,21 @@ async fn page(control: &NotifyControl, mut position: Position) -> anyhow::Result
         work::read();
         let rows = reader.read(position.after, READ_BATCH).await?;
         if rows.is_empty() {
-            return Ok(page.finish(None));
+            let section = snoozed_section(
+                reader.snoozed().await?,
+                reader.icon_settings(),
+                show_snoozed,
+            );
+            // The snoozed list is bounded, so it fits a page of its own.
+            if let Some(section) = &section
+                && page.items > 0
+                && !page.fits(measured_bytes(section)?, section.items.len() + 1)
+            {
+                return Ok(page.finish(Some(position)));
+            }
+            let mut page = page.finish(None);
+            page.snoozed = section;
+            return Ok(page);
         }
         for row in rows {
             let mut projected = panel_content_from_projection(row.projection);
@@ -692,6 +902,7 @@ impl PageBuilder {
             content: self.content,
             next,
             order: self.order,
+            snoozed: None,
         }
     }
 }
@@ -804,6 +1015,7 @@ mod tests {
                 ],
             );
             second.controls.push(PanelControl {
+                symbol: None,
                 key: "category/new".into(),
                 label: "New category".into(),
                 value: "allow".into(),
@@ -1024,6 +1236,132 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn clock_button_offers_times_and_snoozed_items_fold_below_the_list() {
+        let _english = crate::test_language::english();
+        let directory = tempfile::tempdir().unwrap();
+        let daemon = canopa_notify::Daemon::open(canopa_notify::DaemonOptions::headless(
+            directory.path().join("history.db"),
+        ))
+        .await
+        .unwrap();
+        for (app, summary) in [("Mail", "Planning"), ("Chat", "Hello")] {
+            daemon
+                .receive_notification(canopa_notify::NotificationInput {
+                    app_name: app.into(),
+                    summary: summary.into(),
+                    expire_timeout: canopa_notify::NotificationTimeout::Never,
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+        }
+        let control = NotifyControl::new(daemon.clone());
+        let mut session = Session::default();
+        let keys = |item: &PanelItem| -> Vec<String> {
+            item.actions
+                .iter()
+                .map(|action| action.key.clone())
+                .collect()
+        };
+        let resting = frame_content(&session.frame(&control, false).await.unwrap());
+        let chat = resting.sections[0].items[0].clone();
+        assert_eq!(keys(&chat), [SNOOZE_MENU_KEY, PANEL_DISMISS_ITEM_KEY]);
+        let press = |item: &PanelItem| {
+            let clock = &item.actions[0];
+            invoke(
+                InteractionTarget::Item {
+                    id: item.id.clone(),
+                },
+                &clock.key,
+                clock.value.as_deref().unwrap(),
+            )
+        };
+        assert!(session.navigate(&press(&chat)));
+        let open = frame_content(&session.frame(&control, false).await.unwrap());
+        let card = &open.sections[0].items[0];
+        assert_eq!(card.actions[0].pressed, Some(true));
+        assert_eq!(
+            card.actions[0].value, chat.actions[0].value,
+            "the button keeps its identity, so it keeps keyboard focus"
+        );
+        let choices = &card.actions[1..4];
+        assert_eq!(
+            choices
+                .iter()
+                .map(|choice| choice.label.as_str())
+                .collect::<Vec<_>>(),
+            ["30 minutes", "3 hours", "Tomorrow"]
+        );
+        assert!(choices.iter().all(|choice| choice.detail.is_some()));
+        assert_eq!(keys(&open.sections[0].items[1]).len(), 2, "one menu only");
+        assert!(session.navigate(&press(&chat)));
+        let closed = frame_content(&session.frame(&control, false).await.unwrap());
+        assert_eq!(closed.sections, resting.sections);
+
+        let command = control_command_from_panel_interaction(InteractionEvent::Invoke {
+            target: InteractionTarget::Item {
+                id: card.id.clone(),
+            },
+            action_key: choices[0].key.clone(),
+            value: choices[0].value.clone(),
+        })
+        .unwrap();
+        control.execute(command).await.unwrap();
+        let folded = frame_content(&session.frame(&control, true).await.unwrap());
+        assert_eq!(folded.sections[0].items.len(), 1);
+        let fold = &folded.sections[1];
+        assert!(fold.items.is_empty());
+        assert_eq!(fold.controls[0].label, "1 snoozed");
+        assert_eq!(fold.controls[0].options.len(), 1);
+        assert_eq!(fold.controls[0].options[0].label, "Show");
+
+        let section = InteractionTarget::Section {
+            id: fold.id.clone(),
+        };
+        assert!(session.navigate(&invoke(section, SNOOZED_KEY, "shown")));
+        let shown = frame_content(&session.frame(&control, false).await.unwrap());
+        assert_eq!(shown.sections[1].controls[0].options[0].label, "Hide");
+        let item = &shown.sections[1].items[0];
+        assert_eq!(item.title, "Hello");
+        assert!(item.metadata[0].value.starts_with("until "));
+        assert_eq!(keys(item), [PANEL_WAKE_ITEM_KEY]);
+        shown.validate().unwrap();
+
+        // With everything set aside, the list says it is empty above the fold.
+        control
+            .execute(ControlCommand::ClearActiveNotifications)
+            .await
+            .unwrap();
+        control
+            .execute(ControlCommand::DeleteNotificationHistory)
+            .await
+            .unwrap();
+        let alone = frame_content(&session.frame(&control, true).await.unwrap());
+        assert_eq!(
+            alone
+                .sections
+                .iter()
+                .map(|section| section.id.as_str())
+                .collect::<Vec<_>>(),
+            ["empty", SNOOZED_SECTION_ID]
+        );
+        let wake = &alone.sections[1].items[0];
+        let command = control_command_from_panel_interaction(InteractionEvent::Invoke {
+            target: InteractionTarget::Item {
+                id: wake.id.clone(),
+            },
+            action_key: wake.actions[0].key.clone(),
+            value: wake.actions[0].value.clone(),
+        })
+        .unwrap();
+        control.execute(command).await.unwrap();
+        let woken = frame_content(&session.frame(&control, true).await.unwrap());
+        assert_eq!(woken.sections.len(), 1);
+        assert_eq!(woken.sections[0].items[0].title, "Hello");
+        daemon.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn many_small_rows_use_bounded_batches_and_linear_serialization_work() {
         let directory = tempfile::tempdir().unwrap();
         let daemon = canopa_notify::Daemon::open(canopa_notify::DaemonOptions::headless(
@@ -1044,9 +1382,13 @@ mod tests {
                 .unwrap();
         }
         work::COUNTS.set(work::Counts::default());
-        let page = page(&NotifyControl::new(daemon.clone()), Position::default())
-            .await
-            .unwrap();
+        let page = page(
+            &NotifyControl::new(daemon.clone()),
+            Position::default(),
+            false,
+        )
+        .await
+        .unwrap();
         assert!(page.next.is_none());
         assert_eq!(
             page.content

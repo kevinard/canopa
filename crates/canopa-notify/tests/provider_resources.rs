@@ -419,9 +419,11 @@ async fn large_history(protocol: &str) {
     let seed = Daemon::open(DaemonOptions::headless(database.clone()))
         .await
         .unwrap();
+    // Pages end well between two items: about 17.5 fit in a frame.
+    const BODY: usize = 58_000;
     for index in 0..24 {
         let mut input =
-            notification_with_body(app(index), format!("Message {index}"), "x".repeat(60_000));
+            notification_with_body(app(index), format!("Message {index}"), "x".repeat(BODY));
         input.category = Some(
             if index % 2 == 0 {
                 "email.arrived"
@@ -609,7 +611,7 @@ async fn large_history(protocol: &str) {
                         _ => None,
                     })
                     .sum::<usize>(),
-                60_000
+                BODY
             );
         }
         if !content
@@ -910,6 +912,7 @@ fn v5_provider_rejects_retired_actions_and_exits_on_close_or_stdin_eof() {
             primary: false,
             symbol: None,
             dismiss: false,
+            detail: None,
             key: "opaque-action".into(),
             label: "Invoke".into(),
             value: Some("same-domain-value".into()),

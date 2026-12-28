@@ -385,14 +385,14 @@ impl DoNotDisturbRequest {
                 );
                 next.until = Some(until);
             }
-            Self::UntilTomorrow => next.until = Some(tomorrow_morning(now)),
+            Self::UntilTomorrow => next.until = Some(next_morning(now, TOMORROW_MORNING_HOUR)),
         }
         Ok(next)
     }
 }
 
-/// 08:00 local on the next day; between midnight and 04:00 the coming morning.
-pub(crate) fn tomorrow_morning<Tz: TimeZone>(now: &DateTime<Tz>) -> i64 {
+/// `hour` local on the next day; between midnight and 04:00 the coming morning.
+pub(crate) fn next_morning<Tz: TimeZone>(now: &DateTime<Tz>, hour: u32) -> i64 {
     let zone = now.timezone();
     let today = now.date_naive();
     let date = if now.hour() < NIGHT_ENDS_HOUR {
@@ -400,7 +400,7 @@ pub(crate) fn tomorrow_morning<Tz: TimeZone>(now: &DateTime<Tz>) -> i64 {
     } else {
         today.succ_opt().unwrap_or(today)
     };
-    let morning = NaiveTime::from_hms_opt(TOMORROW_MORNING_HOUR, 0, 0).expect("valid hour");
+    let morning = NaiveTime::from_hms_opt(hour, 0, 0).expect("valid hour");
     resolve_local(&zone, date, morning).unwrap_or(now.timestamp_millis() + 12 * 3_600_000)
 }
 
@@ -846,7 +846,7 @@ mod tests {
             .unwrap();
         assert_eq!(local_text(spring.until.unwrap()), "2026-03-29 08:00 +02:00");
         let utc_now = Utc::now();
-        assert!(tomorrow_morning(&utc_now) > utc_now.timestamp_millis());
+        assert!(next_morning(&utc_now, TOMORROW_MORNING_HOUR) > utc_now.timestamp_millis());
     }
 
     #[test]

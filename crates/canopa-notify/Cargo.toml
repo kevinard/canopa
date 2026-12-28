@@ -43,7 +43,7 @@ image = { workspace = true, optional = true }
 kdl.workspace = true
 libc = { workspace = true, optional = true }
 rodio = { workspace = true, optional = true }
-rustix.workspace = true
+rustix = { workspace = true, features = ["time"] }
 tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true

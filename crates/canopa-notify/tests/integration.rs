@@ -32,6 +32,7 @@ mod renderer_startup;
 mod replacements;
 mod service_lifecycle;
 mod shutdown;
+mod snooze;
 mod sound;
 mod storage_failures;
 mod summary;

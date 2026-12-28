@@ -84,6 +84,7 @@ impl PanelContent {
             for control in &section.controls {
                 if control.key.is_empty()
                     || control.label.is_empty()
+                    || !control.symbol.as_deref().is_none_or(valid_symbol)
                     || !controls.insert(&control.key)
                 {
                     return Err(InvalidPanelContent);
@@ -530,6 +531,11 @@ pub struct PanelAction {
     /// finishes handling it before it exits. Older hosts ignore it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dismiss: bool,
+    /// What choosing the action leads to, such as the time a snooze ends
+    /// (`14:30`). Hosts may draw consecutive item actions that carry one as a
+    /// menu, with the detail at the end of each row. Older hosts ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -553,6 +559,7 @@ impl PanelAction {
             primary: false,
             symbol: None,
             dismiss: false,
+            detail: None,
         }
     }
 
@@ -581,6 +588,12 @@ impl PanelAction {
         self
     }
 
+    /// Show what the action leads to ([`Self::detail`]).
+    pub fn detail(mut self, text: impl Into<String>) -> Self {
+        self.detail = Some(text.into());
+        self
+    }
+
     /// Close the panel once the host sends this action ([`Self::dismiss`]).
     pub fn dismisses(mut self) -> Self {
         self.dismiss = true;
@@ -601,6 +614,10 @@ fn validate_actions<'a>(
         if action.key.is_empty()
             || action.label.is_empty()
             || !action.symbol.as_deref().is_none_or(valid_symbol)
+            || action
+                .detail
+                .as_ref()
+                .is_some_and(|text| text.trim().is_empty())
             || !keys.insert((&action.key, &action.value))
         {
             return Err(InvalidPanelContent);
@@ -618,12 +635,17 @@ fn valid_symbol(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
 }
 
+/// A section setting and its choices. With a single option there is nothing to
+/// compare: hosts may draw the label and that option as one line with a button.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PanelControl {
     pub key: String,
     pub label: String,
     pub value: String,
     pub options: Vec<PanelControlOption>,
+    /// A symbolic icon name that leads the label. Older hosts ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -680,6 +702,7 @@ mod tests {
             primary: false,
             symbol: None,
             dismiss: false,
+            detail: None,
         });
         assert!(
             content.validate().is_err(),
@@ -789,6 +812,41 @@ mod tests {
         assert!(encoded.contains("\"kind\":\"image\""));
         assert!(encoded.contains("\"path\":\"/tmp/chart.png\""));
         assert!(!encoded.contains("<img"));
+    }
+
+    #[test]
+    fn details_and_control_symbols_are_sent_only_when_set() {
+        let plain = serde_json::to_value(PanelAction::new("a", "A")).unwrap();
+        assert!(plain.get("detail").is_none());
+        let mut content = PanelContent::new("Panel");
+        content
+            .actions
+            .push(PanelAction::new("a", "30 minutes").detail("14:30"));
+        content.sections.push(PanelSection {
+            id: "s".into(),
+            title: String::new(),
+            icon: None,
+            items: Vec::new(),
+            controls: vec![PanelControl {
+                key: "fold".into(),
+                label: "1 snoozed".into(),
+                value: "hidden".into(),
+                options: Vec::new(),
+                symbol: Some("alarm-symbolic".into()),
+            }],
+        });
+        content.validate().unwrap();
+        let value = serde_json::to_value(&content).unwrap();
+        assert_eq!(value["actions"][0]["detail"], "14:30");
+        assert_eq!(
+            serde_json::from_value::<PanelContent>(value).unwrap(),
+            content
+        );
+        content.sections[0].controls[0].symbol = Some("../clock".into());
+        assert!(content.validate().is_err(), "a symbol is a name");
+        content.sections.clear();
+        content.actions[0].detail = Some(" ".into());
+        assert!(content.validate().is_err(), "a detail says something");
     }
 
     #[test]

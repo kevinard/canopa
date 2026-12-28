@@ -223,6 +223,8 @@ impl PanelAccessibility {
         for section in &snapshot.content.sections {
             let mut group_children = Vec::new();
             for control in &section.controls {
+                // A single option is a button beside its label, not a choice.
+                let single = control.options.len() == 1;
                 let mut options = Vec::new();
                 for option in &control.options {
                     let action = PanelAction {
@@ -233,6 +235,7 @@ impl PanelAccessibility {
                         primary: false,
                         symbol: None,
                         dismiss: false,
+                        detail: None,
                         key: control.key.clone(),
                         label: option.label.clone(),
                         value: Some(option.value.clone()),
@@ -242,15 +245,23 @@ impl PanelAccessibility {
                             id: section.id.clone(),
                         },
                         &action,
-                        ActionSemantics::Radio {
-                            selected: option.value == control.value,
+                        if single {
+                            ActionSemantics::Button
+                        } else {
+                            ActionSemantics::Radio {
+                                selected: option.value == control.value,
+                            }
                         },
                     ));
                 }
                 group_children.push(builder.group(
                     &SemanticNode::Control(section.id.clone(), control.key.clone()),
                     &control.label,
-                    Role::RadioGroup,
+                    if single {
+                        Role::Group
+                    } else {
+                        Role::RadioGroup
+                    },
                     options,
                 ));
             }
@@ -612,7 +623,10 @@ impl Builder<'_> {
             ActionSemantics::Radio { .. } => Role::RadioButton,
             ActionSemantics::Link { .. } => Role::Link,
         });
-        node.set_label(action.label.clone());
+        node.set_label(match &action.detail {
+            Some(detail) => format!("{}, {detail}", action.label),
+            None => action.label.clone(),
+        });
         node.set_live(Live::Off);
         // Join waits for text it can submit: disabled, not clickable.
         let inert = self.snapshot.action_inert(&action_id);

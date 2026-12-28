@@ -135,6 +135,12 @@ Transient notifications live only in memory
 are a daemon-lifetime namespace independent of history
 ([ADR 0029](../notify/adr/0029-live-notification-id-boundary.md)).
 
+A snoozed thread keeps its status and content; `snoozed_until` alone takes it out of
+banners, the Center list, counts, the lock screen, bulk commands and pruning. One
+task in the runtime waits for the earliest `snoozed_until` on a wall-clock timer that
+also counts suspend, and wakes what is due through the delivery policy of that moment
+([ADR 0059](../notify/adr/0059-snoozed-notifications.md)).
+
 ## Storage
 
 History and policy state are one SQLite database accessed through `sqlx` with a
@@ -143,7 +149,8 @@ single connection and a 5 s busy timeout
 [ADR 0012](../notify/adr/0012-sqlite-for-persisted-state.md)).
 
 - Tables: `notification_threads`, `user_rules` and `daemon_metadata` (DND state,
-  timers and schedule, per-app preferences).
+  timers and schedule, per-app preferences). Schema 4 adds
+  `notification_threads.snoozed_until`.
 - Migrations are forward-only SQL files in `crates/canopa-notify/migrations/`,
   applied in one transaction by comparing `PRAGMA user_version`. A database newer
   than the binary is refused.

@@ -142,6 +142,8 @@ impl RuntimeResources {
                     self.remove(thread.id);
                 }
                 LifecycleEffect::ThreadAttentionChanged { .. }
+                | LifecycleEffect::ThreadSnoozed(_)
+                | LifecycleEffect::ThreadWoken(_)
                 | LifecycleEffect::SenderReceipt(_)
                 | LifecycleEffect::ThreadCreated(_)
                 | LifecycleEffect::ThreadRevised(_)

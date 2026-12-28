@@ -126,7 +126,8 @@ async fn killed_migration_rolls_back_and_restarts_with_history_and_policy_intact
     // Reconstruct the released v1 schema. Hold a SHARED reader lock so the
     // child's real v2 DDL can run but its transaction cannot commit.
     sqlx::raw_sql(
-        "DROP INDEX notification_threads_attention; DROP INDEX notification_threads_center;
+        "DROP INDEX notification_threads_snoozed; ALTER TABLE notification_threads DROP COLUMN snoozed_until;
+        DROP INDEX notification_threads_attention; DROP INDEX notification_threads_center;
         ALTER TABLE notification_threads DROP COLUMN requires_attention;
         ALTER TABLE notification_threads DROP COLUMN retained_bytes; PRAGMA user_version = 1;
         BEGIN; SELECT * FROM notification_threads;",

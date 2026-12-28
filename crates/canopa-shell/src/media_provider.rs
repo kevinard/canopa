@@ -71,6 +71,7 @@ impl MediaPanel {
                 });
             }
             section.controls.push(PanelControl {
+                symbol: None,
                 key: "player".into(),
                 label: fl!("shell-media-player"),
                 value: selected,

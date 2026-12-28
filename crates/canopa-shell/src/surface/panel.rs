@@ -107,6 +107,7 @@ impl ExternalPanelContent {
                 primary: false,
                 symbol: None,
                 dismiss: false,
+                detail: None,
             }],
             error: Some(fl!("shell-provider-failed-explanation")),
             ..Default::default()

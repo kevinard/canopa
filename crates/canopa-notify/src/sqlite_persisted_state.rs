@@ -15,7 +15,7 @@ use std::path::PathBuf;
 #[cfg(test)]
 use std::str::FromStr;
 
-const CURRENT_SCHEMA_VERSION: i64 = 3;
+const CURRENT_SCHEMA_VERSION: i64 = 4;
 
 #[derive(Clone)]
 pub(crate) struct SqlitePersistedState {
@@ -30,7 +30,7 @@ struct RetentionPolicy {
 }
 
 const NOTIFICATION_THREAD_ID_COLUMN: &str = "id";
-const NOTIFICATION_THREAD_WRITE_COLUMNS: [&str; 23] = [
+const NOTIFICATION_THREAD_WRITE_COLUMNS: [&str; 24] = [
     "app_identity",
     "app_name",
     "replaces_id",
@@ -54,6 +54,7 @@ const NOTIFICATION_THREAD_WRITE_COLUMNS: [&str; 23] = [
     "closed_at",
     "requires_attention",
     "retained_bytes",
+    "snoozed_until",
 ];
 
 fn notification_thread_columns() -> String {
@@ -135,6 +136,7 @@ struct NotificationThreadRecord {
     created_at: i64,
     updated_at: i64,
     closed_at: Option<i64>,
+    snoozed_until: Option<i64>,
 }
 
 impl NotificationThreadRecord {
@@ -149,6 +151,7 @@ impl NotificationThreadRecord {
             1,
             thread.created_at,
             thread.updated_at,
+            None,
             None,
         )
     }
@@ -165,6 +168,7 @@ impl NotificationThreadRecord {
             thread.created_at,
             thread.updated_at,
             thread.closed_at,
+            thread.snoozed_until,
         )
     }
 
@@ -183,6 +187,7 @@ impl NotificationThreadRecord {
         created_at: i64,
         updated_at: i64,
         closed_at: Option<i64>,
+        snoozed_until: Option<i64>,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             id,
@@ -216,6 +221,7 @@ impl NotificationThreadRecord {
             created_at,
             updated_at,
             closed_at,
+            snoozed_until,
         })
     }
 
@@ -246,6 +252,7 @@ impl NotificationThreadRecord {
             created_at: row.try_get("created_at")?,
             updated_at: row.try_get("updated_at")?,
             closed_at: row.try_get("closed_at")?,
+            snoozed_until: row.try_get("snoozed_until")?,
         })
     }
 
@@ -301,6 +308,7 @@ impl NotificationThreadRecord {
             .bind(self.closed_at)
             .bind(self.requires_attention)
             .bind(self.storage_bytes())
+            .bind(self.snoozed_until)
     }
 
     fn storage_bytes(&self) -> i64 {
@@ -378,6 +386,7 @@ impl NotificationThreadRecord {
             created_at: self.created_at,
             updated_at: self.updated_at,
             closed_at: self.closed_at,
+            snoozed_until: self.snoozed_until,
         })
     }
 }
@@ -468,6 +477,11 @@ impl SqlitePersistedState {
         }
         if version < 3 {
             sqlx::raw_sql(include_str!("../migrations/0003-chronological-center.sql"))
+                .execute(&mut *transaction)
+                .await?;
+        }
+        if version < 4 {
+            sqlx::raw_sql(include_str!("../migrations/0004-snoozed-notifications.sql"))
                 .execute(&mut *transaction)
                 .await?;
         }
@@ -645,10 +659,54 @@ impl SqlitePersistedState {
         Ok(())
     }
 
-    /// Unread retained threads as (id, revision), newest first, bounded.
+    /// Snoozed notifications, the next one to wake first.
+    pub(crate) async fn snoozed_threads(&self) -> anyhow::Result<Vec<NotificationThread>> {
+        let sql = notification_thread_select_sql(
+            "WHERE snoozed_until IS NOT NULL ORDER BY snoozed_until, id",
+        );
+        sqlx::query(&sql)
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(|row| NotificationThreadRecord::from_row(row)?.into_thread())
+            .collect()
+    }
+
+    pub(crate) async fn snoozed_count(&self) -> anyhow::Result<u64> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notification_threads WHERE snoozed_until IS NOT NULL",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u64::try_from(count)?)
+    }
+
+    /// When the earliest snooze ends.
+    pub(crate) async fn next_wake(&self) -> anyhow::Result<Option<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT MIN(snoozed_until) FROM notification_threads WHERE snoozed_until IS NOT NULL",
+        )
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    /// Snoozes that ended by `now`, earliest first.
+    pub(crate) async fn due_snoozes(&self, now: i64) -> anyhow::Result<Vec<i64>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM notification_threads WHERE snoozed_until <= ?1 \
+             ORDER BY snoozed_until, id",
+        )
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// Unread retained threads as (id, revision), newest first, bounded. Those
+    /// the user set aside are left out here and in every unread count.
     pub(crate) async fn attention_revisions(&self, limit: u32) -> anyhow::Result<Vec<(i64, i64)>> {
         Ok(sqlx::query_as(
-            "SELECT id, revision FROM notification_threads WHERE requires_attention = 1 \
+            "SELECT id, revision FROM notification_threads \
+             WHERE requires_attention = 1 AND snoozed_until IS NULL \
              ORDER BY created_at DESC, id DESC LIMIT ?1",
         )
         .bind(i64::from(limit))
@@ -663,7 +721,7 @@ impl SqlitePersistedState {
         limit: u32,
     ) -> anyhow::Result<Vec<NotificationThread>> {
         let sql = notification_thread_select_sql(
-            "WHERE (status = 'active' OR requires_attention = 1) \
+            "WHERE (status = 'active' OR requires_attention = 1) AND snoozed_until IS NULL \
              AND (urgency = 'critical' OR category = 'alarm' OR category LIKE 'alarm.%' \
                   OR category IN ('call', 'call.incoming')) \
              ORDER BY created_at DESC, id DESC LIMIT ?1",
@@ -690,7 +748,8 @@ impl SqlitePersistedState {
 
     pub(crate) async fn requires_attention_count(&self) -> anyhow::Result<u64> {
         let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM notification_threads WHERE requires_attention = 1",
+            "SELECT COUNT(*) FROM notification_threads \
+             WHERE requires_attention = 1 AND snoozed_until IS NULL",
         )
         .fetch_one(&self.pool)
         .await?;
@@ -742,7 +801,7 @@ impl SqlitePersistedState {
         limit: u8,
         cleared_through: Option<crate::NotificationCenterCursor>,
     ) -> anyhow::Result<Vec<NotificationThread>> {
-        let mut predicates = Vec::new();
+        let mut predicates = vec!["snoozed_until IS NULL"];
         if after.is_some() {
             predicates.push("(created_at, id) < (?1, ?2)");
         }
@@ -752,13 +811,9 @@ impl SqlitePersistedState {
                 "((created_at, id) > (?4, ?5) OR status = 'active' OR requires_attention = 1)",
             );
         }
-        let predicate = if predicates.is_empty() {
-            String::new()
-        } else {
-            format!("WHERE {}", predicates.join(" AND "))
-        };
+        let predicates = predicates.join(" AND ");
         let sql = notification_thread_select_sql(&format!(
-            "{predicate} ORDER BY created_at DESC, id DESC LIMIT ?3"
+            "WHERE {predicates} ORDER BY created_at DESC, id DESC LIMIT ?3"
         ));
         sqlx::query(&sql)
             .bind(after.map(|cursor| cursor.created_at))
@@ -790,9 +845,11 @@ impl SqlitePersistedState {
     }
 
     pub(crate) async fn delete_inactive_history(&self) -> anyhow::Result<()> {
-        sqlx::query("DELETE FROM notification_threads WHERE status != 'active'")
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "DELETE FROM notification_threads WHERE status != 'active' AND snoozed_until IS NULL",
+        )
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -972,7 +1029,7 @@ async fn attention_usage(connection: &mut SqliteConnection) -> anyhow::Result<(i
 // Pending attention is bounded by count and logical stored UTF-8. Over either
 // budget, the oldest inactive non-critical pending rows are archived (their
 // attention is acknowledged) until the new write fits; ordinary archive pruning
-// then applies to them. Active and critical rows are never archived this way, so
+// then applies to them. Active, critical and snoozed rows are never archived this way, so
 // only a budget filled by them refuses the write, atomically.
 async fn enforce_attention_budget(connection: &mut SqliteConnection) -> anyhow::Result<()> {
     let (count, bytes) = attention_usage(&mut *connection).await?;
@@ -990,7 +1047,8 @@ async fn enforce_attention_budget(connection: &mut SqliteConnection) -> anyhow::
                     ROW_NUMBER() OVER oldest AS position,
                     SUM(retained_bytes) OVER oldest AS freed
                 FROM notification_threads
-                WHERE requires_attention = 1 AND status != 'active' AND urgency != 'critical'
+                WHERE requires_attention = 1 AND snoozed_until IS NULL
+                    AND status != 'active' AND urgency != 'critical'
                 WINDOW oldest AS (ORDER BY updated_at ASC, id ASC ROWS UNBOUNDED PRECEDING)
             )
             WHERE position - 1 < ?1 OR freed - retained_bytes < ?2
