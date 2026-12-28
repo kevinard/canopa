@@ -14,41 +14,47 @@ fn stop(mut child: std::process::Child) {
     child.wait().unwrap();
 }
 
-#[test]
-fn stuck_workers_refuse_more_until_they_exit() {
+#[tokio::test]
+async fn stuck_workers_refuse_more_until_they_exit() {
     let directory = tempfile::tempdir().unwrap();
     let slots = Slots::at(directory.path().join("workers"));
-    let admit = || slots.admit().map(|lease| lease.expect("configured slots"));
+    let admit = async || {
+        let lease = slots.reserve().await?;
+        anyhow::Ok(lease.expect("configured slots"))
+    };
 
     // Supervised workers only share the total.
-    let running: Vec<_> = (0..SLOTS).map(|_| admit().unwrap()).collect();
-    assert!(admit().is_err());
+    let mut running = Vec::new();
+    for _ in 0..SLOTS {
+        running.push(admit().await.unwrap());
+    }
+    assert!(admit().await.is_err());
     drop(running);
 
     let mut children = Vec::new();
     for _ in 0..STUCK_LIMIT {
-        let lease = admit().unwrap();
+        let lease = admit().await.unwrap();
         children.push(worker(&lease));
         lease.owner.abandon().unwrap();
     }
-    let error = admit().err().unwrap().to_string();
+    let error = admit().await.err().unwrap().to_string();
     assert!(error.contains("2 earlier print worker(s)"), "{error}");
 
     // One worker left leaves room for a single other one.
     stop(children.pop().unwrap());
-    let lease = admit().unwrap();
-    assert!(admit().is_err());
+    let lease = admit().await.unwrap();
+    assert!(admit().await.is_err());
     drop(lease);
     stop(children.pop().unwrap());
-    let both = (admit().unwrap(), admit().unwrap());
+    let both = (admit().await.unwrap(), admit().await.unwrap());
     drop(both);
 }
 
-#[test]
-fn a_worker_whose_backend_is_gone_is_stuck() {
+#[tokio::test]
+async fn a_worker_whose_backend_is_gone_is_stuck() {
     let directory = tempfile::tempdir().unwrap();
     let slots = Slots::at(directory.path().to_owned());
-    let lease = slots.admit().unwrap().unwrap();
+    let lease = slots.reserve().await.unwrap().unwrap();
     let child = worker(&lease);
     let mut backend = std::process::Command::new("/usr/bin/true").spawn().unwrap();
     let record = serde_json::to_vec(&Process::read(backend.id()).unwrap()).unwrap();
@@ -57,8 +63,8 @@ fn a_worker_whose_backend_is_gone_is_stuck() {
     lease.owner.0.write_all_at(&record, 0).unwrap();
     drop(lease);
 
-    let second = slots.admit().unwrap().unwrap();
-    assert!(slots.admit().is_err());
+    let second = slots.reserve().await.unwrap().unwrap();
+    assert!(slots.reserve().await.is_err());
     drop(second);
     stop(child);
 }

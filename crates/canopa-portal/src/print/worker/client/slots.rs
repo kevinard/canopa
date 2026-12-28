@@ -22,6 +22,7 @@ use std::{
 const SLOTS: usize = 8;
 /// Once one worker is stuck, no more than this many may exist.
 const STUCK_LIMIT: usize = 2;
+const SETTLE: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub(super) struct Slots(Option<PathBuf>);
@@ -67,8 +68,22 @@ impl Slots {
         Self(Some(directory))
     }
 
+    /// A child of another thread briefly keeps a released lock until its exec, so
+    /// a refusal only counts once it has lasted.
+    pub async fn reserve(&self) -> anyhow::Result<Option<Lease>> {
+        let deadline = Instant::now() + SETTLE;
+        loop {
+            match self.admit() {
+                Err(_) if Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                result => return result,
+            }
+        }
+    }
+
     /// `None` without a runtime directory, where only this process's limits hold.
-    pub fn admit(&self) -> anyhow::Result<Option<Lease>> {
+    fn admit(&self) -> anyhow::Result<Option<Lease>> {
         let Some(path) = &self.0 else {
             return Ok(None);
         };
@@ -91,11 +106,7 @@ impl Slots {
             )?))
         };
         let admission = Admission(open("admission", OFlags::RDONLY)?);
-        let deadline = Instant::now() + Duration::from_millis(250);
-        while !try_lock(&admission.0)? {
-            anyhow::ensure!(Instant::now() < deadline, "Print worker limits are busy");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        anyhow::ensure!(try_lock(&admission.0)?, "Print worker limits are busy");
 
         let (mut free, mut held, mut stuck) = (None, 0, 0);
         for index in 0..SLOTS {

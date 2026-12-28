@@ -60,7 +60,7 @@ pub(super) async fn run(
         return execution;
     }
     let result = async {
-        let lease = client.slots.admit()?;
+        let lease = client.slots.reserve().await?;
         let (cancel_read, cancel_write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC)?;
         let cancel_read = rustix::io::fcntl_dupfd_cloexec(&cancel_read, 3)?;
         let broker = broker.filter(|_| operation.uses_cups());
