@@ -49,6 +49,7 @@ pub(crate) fn notice(failure: &Failure, action: SessionAction) -> Notice {
         summary: fl!("shell-session-failed", action = action),
         body,
         persistent: false,
+        source: None,
         actions: Vec::new(),
     }
 }

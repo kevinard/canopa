@@ -218,8 +218,7 @@ impl App {
                 Vec::new()
             }
             AppEffect::LaunchInstalledApp(id) => {
-                self.launch_installed_app_by_id(&id);
-                Vec::new()
+                vec![self.launch_installed_app_by_id(&id)]
             }
             AppEffect::SendDmenuResponse {
                 responder,
@@ -388,33 +387,10 @@ impl App {
         tasks
     }
 
-    fn launch_installed_app_by_id(&mut self, id: &str) {
+    fn launch_installed_app_by_id(&mut self, id: &str) -> Task<Message> {
         #[cfg(test)]
-        {
-            self.foreground.record_launched_installed_app_for_test(id);
-        }
-
-        #[cfg(not(test))]
-        {
-            let id = id.to_owned();
-            tokio::spawn(async move {
-                // The entry from the catalog read when the launcher opened, so
-                // the launch is the row the person chose, without a rescan.
-                let app = crate::focused_window_icons::installed_applications()
-                    .iter()
-                    .find(|app| app.id == id)
-                    .cloned();
-                if let Some(app) = app {
-                    if let Err(error) =
-                        crate::command::spawn_desktop_application_fire_and_forget(&app, None).await
-                    {
-                        tracing::warn!(target: "canopa_shell::launcher", %id, %error, "desktop application launch failed");
-                    }
-                } else {
-                    tracing::warn!(target: "canopa_shell::launcher", %id, "desktop application is no longer available");
-                }
-            });
-        }
+        self.foreground.record_launched_installed_app_for_test(id);
+        self.launch_installed(id, None)
     }
 }
 

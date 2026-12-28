@@ -265,7 +265,7 @@ pub use applications::compositor_action;
 pub use applications::{focus_window, launch_application};
 #[cfg(not(test))]
 pub use applications::{
-    launch_desktop_action, open_desktop_application, spawn_desktop_application_fire_and_forget,
+    launch_desktop_action, open_desktop_application, spawn_desktop_application,
     spawn_desktop_application_placed,
 };
 

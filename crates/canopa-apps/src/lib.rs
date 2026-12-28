@@ -25,6 +25,8 @@ pub struct DesktopApplication {
     pub startup_wm_class: Option<String>,
     /// `SingleMainWindow=true`: the application cannot open a second main window.
     pub single_main_window: bool,
+    /// `Terminal=true`: its window is the terminal's.
+    pub terminal: bool,
 }
 
 /// One `[Desktop Action ID]` group, such as "New Private Window".
@@ -613,6 +615,7 @@ fn application_from_entry(
         startup_wm_class: optional_non_empty_field(&fields, "StartupWMClass")
             .map(|class| unescape_string(&class)),
         single_main_window: bool_field(&fields, "SingleMainWindow"),
+        terminal: bool_field(&fields, "Terminal"),
         desktop_file: entry.path,
         dbus_activatable,
     })

@@ -102,18 +102,21 @@ fn scoped_launch_argv(
 
 /// Launch `app`. A D-Bus-activatable app receives `activation_token`, which
 /// lets the compositor focus a window it already has; Exec apps get the token
-/// the compositor creates for its own spawn.
+/// the compositor creates for its own spawn. `launch` names the launch in the
+/// helper's report of how it ended.
 #[cfg(not(test))]
-pub async fn spawn_desktop_application_fire_and_forget(
+pub async fn spawn_desktop_application(
     app: &crate::desktop_apps::DesktopApplication,
     activation_token: Option<String>,
+    launch: &str,
 ) -> io::Result<SpawnResult> {
     check_desktop_launch(app, &crate::desktop_apps::process_search_path())?;
     if app.dbus_activatable {
         bus_request(app, BusRequest::Activate, activation_token.as_deref()).await?;
         Ok(SpawnResult::Spawned)
     } else {
-        launch_application(&scoped_launch_argv(app, &[])?).await
+        let argv = scoped_launch_argv(app, &[])?;
+        launch_application(&super::app_scope::watched(argv, launch)).await
     }
 }
 
@@ -168,6 +171,7 @@ pub async fn launch_desktop_action(
     app: &crate::desktop_apps::DesktopApplication,
     action: &str,
     activation_token: Option<String>,
+    launch: &str,
 ) -> io::Result<SpawnResult> {
     crate::desktop_apps::check_launch_action(
         app,
@@ -188,13 +192,9 @@ pub async fn launch_desktop_action(
         let file = file
             .to_str()
             .ok_or_else(|| io::Error::other("desktop entry path is not UTF-8"))?;
-        launch_application(&super::app_scope::desktop_action(
-            &super::app_scope::helper(),
-            &app.id,
-            file,
-            action,
-        ))
-        .await
+        let argv =
+            super::app_scope::desktop_action(&super::app_scope::helper(), &app.id, file, action);
+        launch_application(&super::app_scope::watched(argv, launch)).await
     }
 }
 

@@ -2,6 +2,8 @@
 //! Filter by module with `cargo test --test integration MODULE::`.
 
 #[cfg(feature = "desktop")]
+mod app_scope;
+#[cfg(feature = "desktop")]
 mod canopa_provider;
 #[cfg(feature = "desktop")]
 mod configuration;

@@ -275,6 +275,7 @@ shell-taskbar-windows = { $count ->
 }
 shell-taskbar-open = Open
 shell-taskbar-new-window = New window
+shell-taskbar-starting = Starting { $name }…
 shell-taskbar-pin = Pin to taskbar
 shell-taskbar-unpin = Unpin from taskbar
 shell-taskbar-quit = Quit
@@ -299,6 +300,7 @@ shell-a11y-image = Image
 
 shell-notice-open-file = Open file
 shell-notice-open-settings = Open Settings
+shell-notice-try-again = Try again
 shell-config-notice-summary = Shell configuration error
 shell-config-notice-defaults = Canopa Shell started with its built-in layout. Fix the file and save it to apply your configuration.
 shell-config-notice-previous = Canopa Shell kept the last working configuration. Fix the file and save it to apply your changes.
@@ -618,6 +620,8 @@ shell-launcher-searching-extension = Searching { $name }…
 shell-launcher-application-gone = Application is no longer available
 # $name is the application; $error the system's reason.
 shell-launcher-could-not-start = Could not start { $name }: { $error }
+shell-launch-failed = { $name } did not start
+shell-launch-exited = It closed before opening a window.
 shell-launcher-action-failed = Could not apply action; check the application or file is available
 shell-launcher-more-matches = More matches; refine your search
 shell-launcher-query-long = Query is too long

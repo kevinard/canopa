@@ -104,6 +104,9 @@ applications in screen order (by workspace, then column), grouped by desktop fil
 A dot on the bar's edge marks a running application, a short pill several windows,
 and a long pill in the accent color the focused one. A short divider sets the pinned
 applications apart; `divider #false` on the taskbar module removes it.
+An application you just started shows a moving dash until its window opens, for up
+to ten seconds. If it exits with an error before that, a notification says so and
+offers **Try again**.
 
 - **Click** focuses the application's most recent window, or launches it. Click
   again to cycle through its windows from left to right.

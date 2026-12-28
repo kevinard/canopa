@@ -261,6 +261,9 @@ impl App {
         &mut self,
         action: crate::notice::NoticeAction,
     ) -> Task<Message> {
+        if let crate::notice::NoticeAction::Launch(target) = action {
+            return self.launch(*target);
+        }
         Task::batch(
             self.apply_app_effects(vec![super::app_effects::AppEffect::LaunchApplication(
                 action.argv(),

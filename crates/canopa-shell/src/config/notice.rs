@@ -127,6 +127,7 @@ impl ConfigNotice {
             summary: fl!("shell-config-notice-summary"),
             body: format!("{}\n{}\n{consequence}", self.location(), self.message),
             persistent: true,
+            source: None,
             actions: self.actions(),
         }
     }

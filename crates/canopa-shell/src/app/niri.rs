@@ -198,6 +198,7 @@ impl App {
         self.niri.state_mut().view_insets = insets;
         self.replace_workspaces(snapshot.workspaces);
         self.replace_windows(snapshot.windows);
+        self.settle_launches();
         self.refresh_taskbar();
         self.niri.announce_place();
         self.sync_window_session()

@@ -226,7 +226,7 @@ impl App {
                 let pinned = pins
                     .edits(&name)
                     .map_or(configured.clone(), |edits| edits.apply(&configured));
-                let entries = taskbar::entries(
+                let mut entries = taskbar::entries(
                     &pinned,
                     divider,
                     &windows,
@@ -234,6 +234,7 @@ impl App {
                     focused,
                     &applications(),
                 );
+                taskbar::mark_starting(&mut entries, self.launches.applications(), divider);
                 #[cfg(not(test))]
                 let entries = entries
                     .into_iter()
@@ -261,12 +262,10 @@ impl App {
         match event {
             TaskbarEvent::Activate { key } => self.activate_taskbar_entry(&key),
             TaskbarEvent::Launch { key } => {
-                if let Some(desktop_id) =
-                    self.taskbar.entry(&key).and_then(|e| e.desktop_id.clone())
-                {
-                    launch_application(&desktop_id);
+                match self.taskbar.entry(&key).and_then(|e| e.desktop_id.clone()) {
+                    Some(desktop_id) => self.launch_installed(&desktop_id, None),
+                    None => Task::none(),
                 }
-                Task::none()
             }
             TaskbarEvent::Menu {
                 key,
@@ -317,14 +316,15 @@ impl App {
                     at: Instant::now(),
                 });
                 focus_window(id);
+                Task::none()
             }
-            None => {
-                if let Some(desktop_id) = entry.desktop_id.clone() {
-                    launch_application(&desktop_id);
-                }
-            }
+            // Clicking again while it starts does not start it twice.
+            None if entry.starting => Task::none(),
+            None => match entry.desktop_id.clone() {
+                Some(desktop_id) => self.launch_installed(&desktop_id, None),
+                None => Task::none(),
+            },
         }
-        Task::none()
     }
 
     fn open_taskbar_menu(
@@ -379,15 +379,15 @@ impl App {
     }
 
     /// Run the taskbar menu row the person chose.
-    pub(super) fn handle_taskbar_menu_item(&mut self, item: i32) {
+    pub(super) fn handle_taskbar_menu_item(&mut self, item: i32) -> Task<Message> {
         let Some(menu) = self.taskbar.menu.take() else {
-            return;
+            return Task::none();
         };
         let Some(Some((_, command))) = usize::try_from(item)
             .ok()
             .and_then(|position| menu.rows.get(position))
         else {
-            return;
+            return Task::none();
         };
         if *command == MenuCommand::Quit {
             // Each window is asked to close, as its titlebar's close button
@@ -400,18 +400,20 @@ impl App {
             for id in windows {
                 super::niri::run_compositor_action(niri_ipc::Action::CloseWindow { id: Some(id) });
             }
-            return;
+            return Task::none();
         }
         let Some(desktop_id) = self
             .taskbar
             .entry_in(&menu.taskbar, &menu.key)
             .and_then(|entry| entry.desktop_id.clone())
         else {
-            return;
+            return Task::none();
         };
         match command {
-            MenuCommand::Launch => launch_application(&desktop_id),
-            MenuCommand::DesktopAction(action) => launch_desktop_action(&desktop_id, action),
+            MenuCommand::Launch => return self.launch_installed(&desktop_id, None),
+            MenuCommand::DesktopAction(action) => {
+                return self.launch_installed(&desktop_id, Some(action));
+            }
             MenuCommand::Quit | MenuCommand::Heading => {}
             MenuCommand::Pin | MenuCommand::Unpin => {
                 let configured = self
@@ -437,6 +439,7 @@ impl App {
                 self.refresh_taskbar();
             }
         }
+        Task::none()
     }
 }
 
@@ -462,47 +465,6 @@ fn focus_window(id: u64) {
     });
     #[cfg(test)]
     let _ = id;
-}
-
-fn launch_application(desktop_id: &str) {
-    let Some(app) = applications()
-        .iter()
-        .find(|app| app.id == desktop_id)
-        .cloned()
-    else {
-        return;
-    };
-    #[cfg(not(test))]
-    tokio::spawn(async move {
-        if let Err(error) =
-            crate::command::spawn_desktop_application_fire_and_forget(&app, None).await
-        {
-            tracing::warn!(target: "canopa_shell::modules", %error, app = %app.id, "taskbar launch failed");
-        }
-    });
-    #[cfg(test)]
-    let _ = app;
-}
-
-fn launch_desktop_action(desktop_id: &str, action: &str) {
-    let Some(app) = applications()
-        .iter()
-        .find(|app| app.id == desktop_id)
-        .cloned()
-    else {
-        return;
-    };
-    #[cfg(not(test))]
-    {
-        let action = action.to_owned();
-        tokio::spawn(async move {
-            if let Err(error) = crate::command::launch_desktop_action(&app, &action, None).await {
-                tracing::warn!(target: "canopa_shell::modules", %error, app = %app.id, %action, "taskbar action failed");
-            }
-        });
-    }
-    #[cfg(test)]
-    let _ = (app, action);
 }
 
 #[cfg(test)]
@@ -562,6 +524,7 @@ mod tests {
             layout_order: vec![1],
             focused: false,
             urgent: false,
+            starting: false,
             after_pinned,
         };
         let entries = HashMap::from([(

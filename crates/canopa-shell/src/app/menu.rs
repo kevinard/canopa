@@ -162,7 +162,7 @@ impl App {
     ) -> Task<Message> {
         let mut tasks = Vec::new();
         if service == crate::modules::taskbar::MENU_SERVICE {
-            self.handle_taskbar_menu_item(menu_item_id);
+            tasks.push(self.handle_taskbar_menu_item(menu_item_id));
         } else if service == crate::modules::workspaces::MENU_SERVICE {
             tasks.push(self.handle_workspace_menu_item(menu_item_id));
         } else {

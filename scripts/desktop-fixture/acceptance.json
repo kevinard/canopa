@@ -6,6 +6,11 @@
       "args": ["--binary", "{shell}", "--files-binary", "{files}", "--scale", "1.25", "--output", "{artifacts}"]
     },
     {
+      "id": "launch-feedback",
+      "script": "verify-launch-feedback.py",
+      "args": ["--shell", "{shell}", "--notify", "{notify}", "--output", "{artifacts}"]
+    },
+    {
       "id": "files-filemanager1-dark",
       "script": "verify-files-manager.py",
       "args": [
