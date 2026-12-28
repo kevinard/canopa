@@ -242,6 +242,7 @@ shell-a11y-minimap-empty = aucune fenêtre
 shell-a11y-layout-announcer = Disposition des fenêtres
 shell-a11y-layout-column = Colonne { $column } sur { $columns }
 shell-a11y-layout-tile = fenêtre { $tile } sur { $tiles }
+shell-a11y-layout-tab = onglet { $tab } sur { $tabs }
 shell-a11y-layout-workspace = espace de travail { $workspace }
 shell-a11y-minimap-floating = { $count ->
     [one] { $count } fenêtre flottante

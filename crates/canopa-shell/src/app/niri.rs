@@ -70,14 +70,18 @@ impl AppNiriState {
 }
 
 /// What changed between two places, worded for a screen reader, or `None`
-/// when focus stayed put.
+/// when focus stayed put. A column that turns into tabs or back counts.
 fn place_announcement(
     previous: Option<crate::niri::LayoutPlace>,
     place: crate::niri::LayoutPlace,
 ) -> Option<String> {
     if previous.is_some_and(|previous| {
-        (previous.workspace_id, previous.column, previous.tile)
-            == (place.workspace_id, place.column, place.tile)
+        (
+            previous.workspace_id,
+            previous.column,
+            previous.tile,
+            previous.tabbed,
+        ) == (place.workspace_id, place.column, place.tile, place.tabbed)
     }) {
         return None;
     }
@@ -86,7 +90,13 @@ fn place_announcement(
         column = place.column,
         columns = place.columns
     )];
-    if place.tiles > 1 {
+    if place.tabbed {
+        parts.push(fl!(
+            "shell-a11y-layout-tab",
+            tab = place.tile,
+            tabs = place.tiles
+        ));
+    } else if place.tiles > 1 {
         parts.push(fl!(
             "shell-a11y-layout-tile",
             tile = place.tile,
@@ -647,6 +657,8 @@ mod tests {
                 window_offset_in_tile: (0.0, 0.0),
                 pinned: None,
                 in_scratchpad: false,
+                column_display: None,
+                is_hidden_tab: false,
             },
             focus_timestamp: None,
         }
@@ -822,6 +834,34 @@ mod tests {
                 "Column 1 of 2, workspace 1",
                 "Column 2 of 2, window 2 of 2",
                 "Column 2 of 2, window 1 of 2",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tabbed_column_is_announced_as_tabs() {
+        let (mut app, _) = App::boot(make_config(), vec![]);
+        let focus = |app: &mut App, focused: u64, display| {
+            let windows = (1..=2)
+                .map(|id| {
+                    let mut window = make_window(id, None, id == focused);
+                    window.workspace_id = Some(2);
+                    window.layout.pos_in_scrolling_layout = Some((1, id as usize));
+                    window.layout.column_display = Some(display);
+                    window
+                })
+                .collect();
+            send_snapshot(app, vec![make_workspace(1, true)], windows);
+        };
+        focus(&mut app, 2, niri_ipc::ColumnDisplay::Normal);
+        focus(&mut app, 2, niri_ipc::ColumnDisplay::Tabbed);
+        focus(&mut app, 1, niri_ipc::ColumnDisplay::Tabbed);
+        assert_eq!(
+            app.niri.announcements,
+            [
+                "Column 1 of 1, window 2 of 2, workspace 1",
+                "Column 1 of 1, tab 2 of 2",
+                "Column 1 of 1, tab 1 of 2",
             ]
         );
     }

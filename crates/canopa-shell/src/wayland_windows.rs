@@ -332,6 +332,9 @@ struct NiriWindow {
     floating: bool,
     urgent: bool,
     scratchpad: bool,
+    /// Its column shows its windows as tabs, and this one is behind another.
+    tabbed: bool,
+    hidden_tab: bool,
     pinned: Option<niri_ipc::PinSide>,
     /// Column and tile, 1-based; 0 outside the scrolling layout.
     place: (usize, usize),
@@ -428,6 +431,7 @@ impl Model {
         let windows = (self.windows.iter())
             .filter_map(|(&key, facts)| {
                 let niri = facts.niri.clone().unwrap_or_default();
+                let place = (niri.place != (0, 0)).then_some(niri.place);
                 Some(niri_ipc::Window {
                     id: self.window_id(key)?,
                     title: facts.title.clone(),
@@ -439,13 +443,21 @@ impl Model {
                     is_floating: niri.floating,
                     is_urgent: niri.urgent,
                     layout: niri_ipc::WindowLayout {
-                        pos_in_scrolling_layout: (niri.place != (0, 0)).then_some(niri.place),
+                        pos_in_scrolling_layout: place,
                         tile_size: niri.tile_size,
                         window_size: niri.window_size,
                         tile_pos_in_workspace_view: niri.tile_position,
                         window_offset_in_tile: (0.0, 0.0),
                         pinned: niri.pinned,
                         in_scratchpad: niri.scratchpad,
+                        column_display: place.map(|_| {
+                            if niri.tabbed {
+                                niri_ipc::ColumnDisplay::Tabbed
+                            } else {
+                                niri_ipc::ColumnDisplay::Normal
+                            }
+                        }),
+                        is_hidden_tab: niri.hidden_tab,
                     },
                     focus_timestamp: None,
                 })
@@ -863,6 +875,8 @@ impl Dispatch<niri_toplevel::CanopaNiriToplevelV1, u64> for State {
                 pending.floating = state.contains(niri_toplevel::State::Floating);
                 pending.urgent = state.contains(niri_toplevel::State::Urgent);
                 pending.scratchpad = state.contains(niri_toplevel::State::Scratchpad);
+                pending.tabbed = state.contains(niri_toplevel::State::Tabbed);
+                pending.hidden_tab = state.contains(niri_toplevel::State::HiddenTab);
             }
             niri_toplevel::Event::Pinned { side } => {
                 pending.pinned = match side {

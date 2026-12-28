@@ -124,6 +124,7 @@ pub(crate) const CARD_STRIP: StripMetrics = StripMetrics {
     pin_rail: 3.0,
     pin_rail_gap: 4.0,
     tile_gap: 4.0,
+    tab_mark: 7.0,
     min_extent: 12.0,
     frame_inset: 3.0,
     radius: 6.0,
@@ -728,19 +729,15 @@ fn workspace(card: &WorkspaceCard) -> Element<'_, crate::app::Message> {
         |tile, place| workspace_tile(tile, place, card.faces.iter().find(|f| f.id == tile.id)),
     );
     content = content.push(container(strip).center_x(Length::Fill));
-    // Each column is captioned by its window's icon and title (its focused one
-    // when it stacks several): the thumbnails are too small to name them.
+    // Each column is captioned by its window's icon and title (its focused
+    // or front one when it holds several): the thumbnails are too small to name them.
     let lengths = CARD_STRIP.column_lengths(&card.strip, STRIP_SIZE, STRIP_MAX_LENGTH);
     let columns = &card.strip.columns;
     let size = crate::theme::label_size();
     let mut captions = row![Space::new().width(CARD_STRIP.frame_inset)];
     for (index, column) in columns.iter().enumerate() {
         let width = lengths.get(index).copied().unwrap_or(0.0) + CARD_STRIP.tray_length(column);
-        let tile = column
-            .tiles
-            .iter()
-            .find(|tile| tile.focused)
-            .or(column.tiles.first());
+        let tile = column.main_tile();
         let face = tile.and_then(|tile| card.faces.iter().find(|face| face.id == tile.id));
         let app = face.map(|face| face.app.name.clone());
         let title = tile.and_then(|tile| tile.title.clone());
@@ -848,6 +845,9 @@ fn workspace_tile<'a>(
 ) -> Element<'a, crate::app::Message> {
     let colors = crate::theme::palette();
     let (width, height) = (place.size.width, place.size.height);
+    if place.tab_mark {
+        return tab_mark(tile, place);
+    }
     let fallback = AppFace {
         key: String::new(),
         name: tile.title.clone().unwrap_or_default(),
@@ -900,6 +900,40 @@ fn workspace_tile<'a>(
             background: None,
             text_color: colors.text,
             ..Default::default()
+        })
+        .into()
+}
+
+/// One tab of a tabbed column: a bar that shows the window's state, brighter
+/// for the tab in front.
+fn tab_mark<'a>(tile: &MinimapTile, place: TilePlace) -> Element<'a, crate::app::Message> {
+    let colors = crate::theme::palette();
+    let color = if tile.urgent {
+        colors.warning
+    } else if tile.focused {
+        colors.accent
+    } else if tile.hidden_tab {
+        colors.text.scale_alpha(0.2)
+    } else {
+        colors.text.scale_alpha(0.6)
+    };
+    let radius = (place.size.width.min(place.size.height) / 2.0).min(CARD_STRIP.radius);
+    button(Space::new())
+        .padding(0)
+        .width(place.size.width)
+        .height(place.size.height)
+        .on_press(message(Event::FocusWindow(tile.id)))
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(color.into()),
+                border: iced::Border {
+                    radius: radius.into(),
+                    width: if hovered { 1.0 } else { 0.0 },
+                    color: colors.text.scale_alpha(0.55),
+                },
+                ..Default::default()
+            }
         })
         .into()
 }
@@ -972,6 +1006,7 @@ mod tests {
             on_screen: true,
             pinned,
             first,
+            tab_mark: false,
         };
         let right = Some(niri_ipc::PinSide::Right);
         assert_eq!(pin_badge_side(place(right, true, 120.0)), right);

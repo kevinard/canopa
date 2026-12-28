@@ -108,6 +108,8 @@ pub struct LayoutPlace {
     pub columns: usize,
     pub tile: usize,
     pub tiles: usize,
+    /// The column shows its windows as tabs, and holds more than one.
+    pub tabbed: bool,
 }
 
 impl NiriState {
@@ -128,16 +130,16 @@ impl NiriState {
                     .flatten()
             })
         };
+        let tiles = (tiled().filter(|(other, _)| *other == column).count()).max(tile);
         Some(LayoutPlace {
             workspace_id,
             workspace: workspace.idx,
             column,
             columns: tiled().map(|(column, _)| column).max().unwrap_or(column),
             tile,
-            tiles: tiled()
-                .filter(|(other, _)| *other == column)
-                .count()
-                .max(tile),
+            tiles,
+            tabbed: tiles > 1
+                && window.layout.column_display == Some(niri_ipc::ColumnDisplay::Tabbed),
         })
     }
 }
@@ -248,6 +250,8 @@ mod tests {
                 window_offset_in_tile: (0.0, 0.0),
                 pinned: None,
                 in_scratchpad: false,
+                column_display: None,
+                is_hidden_tab: false,
             },
             focus_timestamp: None,
         }

@@ -1094,7 +1094,7 @@ dependencies = [
 [[package]]
 name = "canopa-niri-protocol"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=620f1f1953b86d83f5030b986f7b07f4659a8a94#620f1f1953b86d83f5030b986f7b07f4659a8a94"
+source = "git+https://github.com/kevinard/niri?rev=42aca0dfe8becf7fc69024efe566c1600b0a4591#42aca0dfe8becf7fc69024efe566c1600b0a4591"
 dependencies = [
  "bitflags 2.13.0",
  "wayland-backend",
@@ -4786,7 +4786,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "niri-ipc"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=620f1f1953b86d83f5030b986f7b07f4659a8a94#620f1f1953b86d83f5030b986f7b07f4659a8a94"
+source = "git+https://github.com/kevinard/niri?rev=42aca0dfe8becf7fc69024efe566c1600b0a4591#42aca0dfe8becf7fc69024efe566c1600b0a4591"
 dependencies = [
  "serde",
  "serde_json",
