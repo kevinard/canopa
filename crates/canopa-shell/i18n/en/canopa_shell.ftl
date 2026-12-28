@@ -521,11 +521,12 @@ shell-power-change-failed = The system could not apply the change.
 
 ## Launcher: scope keywords
 # Words that start a scoped search, besides the English ones (apps, files,
-# windows, settings, clip, snip, emoji, symbol), which always work. List
+# recent, windows, settings, clip, snip, emoji, symbol), which always work. List
 # alternatives separated by spaces, lowercase, without punctuation other than "-".
 
 shell-keyword-apps = apps
 shell-keyword-files = files
+shell-keyword-recent = recent
 shell-keyword-windows = windows
 shell-keyword-settings = settings
 shell-keyword-clipboard = clip
@@ -610,6 +611,10 @@ shell-launcher-alias-help = Type a unique single-word alias, then Enter · empty
 shell-launcher-query-too-long = Search is limited to { $bytes } bytes
 shell-launcher-enter-expression = Enter an arithmetic expression
 shell-launcher-enter-file-name = Enter a file or folder name
+shell-launcher-enter-command = Enter a command
+shell-launcher-run = Run
+shell-launcher-run-in-terminal = Run in terminal
+shell-launcher-run-command = Run command
 shell-launcher-finding-applications = Finding applications…
 shell-launcher-calculating = Calculating…
 shell-launcher-top-matches = Showing the highest-ranked app matches.

@@ -38,6 +38,7 @@ FILES = {
     "crates/canopa-shell/config/default.kdl": "share/canopa-shell/default.kdl",
     "crates/canopa-shell/data/characters/LICENSE-UNICODE": "share/canopa-shell/characters/LICENSE-UNICODE",
     "crates/canopa-shell/data/characters/README.md": "share/canopa-shell/characters/README.md",
+    "crates/canopa-shell/examples/launcher-documents.py": "share/canopa-shell/examples/launcher-documents.py",
     "crates/canopa-shell/examples/launcher-projects.py": "share/canopa-shell/examples/launcher-projects.py",
     "crates/canopa-notify/examples/config.kdl": "share/canopa-notify/config.kdl",
 }
