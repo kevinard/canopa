@@ -2275,7 +2275,7 @@ checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 [[package]]
 name = "exwlshellev"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=4a2ddcd734cf2e497e8d9cb23c34009c681914b7#4a2ddcd734cf2e497e8d9cb23c34009c681914b7"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
 dependencies = [
  "calloop 0.14.4",
  "calloop-wayland-source 0.4.1",
@@ -3442,7 +3442,7 @@ dependencies = [
 [[package]]
 name = "iced_exdevtools"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=4a2ddcd734cf2e497e8d9cb23c34009c681914b7#4a2ddcd734cf2e497e8d9cb23c34009c681914b7"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
 dependencies = [
  "iced_debug",
  "iced_devtools",
@@ -3455,7 +3455,7 @@ dependencies = [
 [[package]]
 name = "iced_exwlshell"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=4a2ddcd734cf2e497e8d9cb23c34009c681914b7#4a2ddcd734cf2e497e8d9cb23c34009c681914b7"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
 dependencies = [
  "enumflags2",
  "exwlshellev",
@@ -3565,7 +3565,7 @@ dependencies = [
 [[package]]
 name = "iced_wayland_subscriber"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=4a2ddcd734cf2e497e8d9cb23c34009c681914b7#4a2ddcd734cf2e497e8d9cb23c34009c681914b7"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
 dependencies = [
  "exwlshellev",
  "futures",
@@ -8392,7 +8392,7 @@ dependencies = [
 [[package]]
 name = "waycrate_xkbkeycode"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=4a2ddcd734cf2e497e8d9cb23c34009c681914b7#4a2ddcd734cf2e497e8d9cb23c34009c681914b7"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
 dependencies = [
  "calloop 0.14.4",
  "log",
