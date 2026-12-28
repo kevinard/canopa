@@ -1,7 +1,7 @@
 //! Recovery presentation consumes backend snapshots and submits explicit work.
 use super::*;
 use crate::{
-    operation_jobs::{Phase, Request},
+    operation_jobs::Request,
     operations::{RecoveryIdentity, RecoveryItem},
     recovery_catalog::{Published, Reader},
 };
@@ -384,7 +384,7 @@ fn contents<'a>(
             .snapshot
             .jobs
             .iter()
-            .any(|j| j.phase == Phase::Interrupted);
+            .any(|job| job.reconcilable);
     let has_items = !recovery.snapshot.catalog.items.is_empty();
     let show_empty_action = !has_items && !recovery.snapshot.loading && !interrupted;
     let mut item_actions = row![].spacing(6);

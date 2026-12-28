@@ -127,6 +127,7 @@ fn the_newest_operation_is_announced_once_and_failures_assertively() {
         archive: None,
         transfer_actions: Default::default(),
         dismissible: false,
+        reconcilable: false,
     };
     desktop.file_operations.snapshot.jobs = vec![job(1, Phase::Finished, None)];
     assert_eq!(

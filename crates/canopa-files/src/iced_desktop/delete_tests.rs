@@ -134,6 +134,7 @@ fn a_volume_without_trash_offers_permanent_deletion_of_exactly_those_items() {
         archive: None,
         transfer_actions: Default::default(),
         dismissible: false,
+        reconcilable: false,
     });
     let _ = desktop.update(Message::FileOperation(Event::Admitted(
         Arc::new(Submission {

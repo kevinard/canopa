@@ -150,6 +150,9 @@ pub struct JobSnapshot {
     pub recovery_actions: RecoveryActions,
     pub transfer_actions: TransferActions,
     pub dismissible: bool,
+    /// Interrupted, and Reconcile settles this request itself. For any other
+    /// interrupted request it settles only the journal, which Recovery lists.
+    pub reconcilable: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1716,6 +1719,7 @@ impl Worker {
             archive: None,
             transfer_actions: TransferActions::default(),
             dismissible: false,
+            reconcilable: false,
         });
         self.jobs.insert(
             id,
@@ -2022,6 +2026,9 @@ impl Worker {
             ) {
                 job.dismissible = false;
             }
+            if phase != Phase::Interrupted {
+                job.reconcilable = false;
+            }
             if phase != Phase::Waiting {
                 job.decision = None;
             }
@@ -2070,6 +2077,10 @@ impl Worker {
                 continue;
             };
             if !job.saved.uncertain() {
+                // A review found no proof of this transfer; another cannot either.
+                if let Some(row) = self.state().jobs.iter_mut().find(|row| row.id == *id) {
+                    row.reconcilable = false;
+                }
                 continue;
             }
             // Keep the historical facts and source references. The wrapper
@@ -2692,6 +2703,18 @@ impl Saved {
         }
     }
 
+    /// A transfer without a recorded result.
+    fn accepted_transfer(&self) -> bool {
+        matches!(
+            self,
+            Self::Plan {
+                request: Request::Transfer(_),
+                error: None,
+                ..
+            }
+        )
+    }
+
     fn validate(&self) -> io::Result<()> {
         let valid = match self {
             Self::Reconciled {
@@ -2914,6 +2937,8 @@ impl Saved {
             archive: None,
             transfer_actions: TransferActions::default(),
             dismissible: false,
+            reconcilable: phase == Phase::Interrupted
+                && (self.uncertain() || self.accepted_transfer()),
         };
         match self {
             Self::Reconciled {

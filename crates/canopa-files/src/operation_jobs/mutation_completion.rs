@@ -416,14 +416,6 @@ impl Job {
 
 impl Job {
     pub(super) fn recorded_running_transfer(&self) -> bool {
-        self.record.phase() == RequestPhase::Running
-            && matches!(
-                self.saved,
-                Saved::Plan {
-                    request: Request::Transfer(_),
-                    error: None,
-                    ..
-                }
-            )
+        self.record.phase() == RequestPhase::Running && self.saved.accepted_transfer()
     }
 }
