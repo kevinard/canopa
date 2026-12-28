@@ -629,13 +629,49 @@ impl App {
         self.surfaces.surface(id)
     }
 
+    /// Where a panel nobody clicked for opens: a bar on the focused output, or
+    /// any bar. While no output has a bar it is an id no bar owns, and the panel
+    /// opens on the output of [`Self::panel_origin_surface`]. `None` until an
+    /// output is known.
+    pub(super) fn global_panel_origin(&self) -> Option<iced::window::Id> {
+        self.surfaces
+            .select_global_panel_surface(self.niri.state().focused_output())
+            .or_else(|| {
+                self.barless_panel_output()
+                    .map(|_| iced::window::Id::unique())
+            })
+    }
+
+    /// The bar a panel opens from, or the focused output alone when no bar does.
+    pub(super) fn panel_origin_surface(&self, origin: iced::window::Id) -> SurfaceState {
+        self.surface(origin).cloned().unwrap_or_else(|| {
+            SurfaceState::new(
+                self.barless_panel_output().unwrap_or_default().to_owned(),
+                String::new(),
+            )
+        })
+    }
+
+    /// The focused output, or the first one while focus is unknown.
+    fn barless_panel_output(&self) -> Option<&str> {
+        let super::eligible_outputs::EligibleOutputState::Known(outputs) = &self.eligible_outputs
+        else {
+            return None;
+        };
+        let focused = self.niri.state().focused_output();
+        outputs
+            .iter()
+            .find(|output| Some(output.as_str()) == focused)
+            .or_else(|| outputs.first())
+            .map(String::as_str)
+    }
+
     pub(super) fn handle_toggle_panel_ipc(&mut self) -> Task<Message> {
         if self.foreground.has_active_panel() {
             return Task::batch(self.close_active_panel());
         }
 
-        let focused_output = self.niri.state().focused_output();
-        let Some(window) = self.surfaces.select_global_panel_surface(focused_output) else {
+        let Some(window) = self.global_panel_origin() else {
             return Task::none();
         };
         self.handle_panel_event(super::messages::PanelEvent::Open {

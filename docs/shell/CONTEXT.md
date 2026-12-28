@@ -1010,8 +1010,9 @@ Configured names and child identities are structurally distinct. A child identit
 - A **Global Panel Toggle** closes the currently open **Panel**, or opens the default **Panel** for the focused **Output** when no **Panel** is open.
 - If no focused **Output** is known, a **Global Panel Toggle** opens one deterministic **Bar Surface** default **Panel**, not one **Panel** per **Bar Surface**.
 - A **Global Panel Menu Open** uses one **Bar Surface** on the focused **Output**, with the same deterministic fallback as **Global Panel Toggle** when that output has no bar or focus is unknown.
+- While no connected **Output** has a **Bar Surface**, a **Global Panel Toggle** or **Global Panel Menu Open** opens on the focused **Output**, or the first one while focus is unknown, with the look and edge of the first configured **Bar**.
 - A **Global Panel Menu Open** uses exact, case-sensitive menu names, replaces **Foreground** through the normal **Panel** opening path, and opens rather than toggles on repeated requests.
-- A **Global Panel Menu Open** acknowledges acceptance without waiting for selection. Unknown menu names and missing **Bar Surfaces** reject the request without replacing **Foreground**.
+- A **Global Panel Menu Open** acknowledges acceptance without waiting for selection. Unknown menu names, and requests before any **Output** is known, reject the request without replacing **Foreground**.
 - A **Global Panel Menu Toggle** matches the exact menu name regardless of its **Bar Surface** or **Module** origin. Cancelling a pending opening leaves a different active **Panel Menu** intact and ignores late application-discovery results.
 - A missing **Compositor Integration** makes only the dependent **Modules** unavailable; it does not prevent **Bar Surface** creation.
 - Compositor-backed **Modules** use generic names for portable user-facing concepts and compositor-specific names only for non-portable concepts.

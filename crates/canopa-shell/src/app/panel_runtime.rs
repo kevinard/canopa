@@ -508,7 +508,7 @@ impl PanelRuntime {
             return vec![PanelRuntimeEffect::SendDmenuResponse {
                 responder,
                 response: crate::ipc::protocol::IpcResponse::Rejected {
-                    reason: "no bar surface is available".into(),
+                    reason: "no output is available".into(),
                 },
             }];
         };
@@ -1205,7 +1205,7 @@ mod tests {
             PanelRuntimeEffect::SendDmenuResponse {
                 response: crate::ipc::protocol::IpcResponse::Rejected { reason },
                 ..
-            } => assert_eq!(reason, "no bar surface is available"),
+            } => assert_eq!(reason, "no output is available"),
             other => panic!("unexpected effect: {other:?}"),
         }
         assert!(!runtime.has_dmenu_responder());

@@ -8,7 +8,8 @@ date and time questions, and keeps clipboard history and snippets.
 Open it with Super+Space, the **Search** button at the top of the bar, by typing in
 Niri's overview, or with `canopa-shell --toggle-menu Applications`. It opens in the
 bar's panel; `panel { launcher-width N; }` gives launcher menus their own width
-(612 logical pixels in the shipped layout).
+(612 logical pixels in the shipped layout). When no connected output has a bar, it opens on
+the focused output with the first configured bar's edge and size.
 
 Any menu can use the launcher as its source:
 

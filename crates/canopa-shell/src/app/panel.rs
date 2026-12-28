@@ -938,7 +938,7 @@ impl App {
             }
         };
 
-        let origin_surface = self.surface(origin_window).cloned().unwrap_or_default();
+        let origin_surface = self.panel_origin_surface(origin_window);
         let handshake = crate::external_panel::protocol::HostHandshake {
             protocol_version: crate::external_panel::protocol::PROTOCOL_VERSION,
             session_id: session_id.clone(),
@@ -1252,7 +1252,7 @@ impl App {
         content: crate::surface::panel::PanelContent,
         anchor: Option<iced::Rectangle>,
     ) -> super::foreground::PanelForegroundRequest {
-        let origin_surface = self.surface(origin_window).cloned().unwrap_or_default();
+        let origin_surface = self.panel_origin_surface(origin_window);
         super::foreground::PanelForegroundRequest {
             origin_window,
             origin,
@@ -1426,7 +1426,9 @@ impl App {
         let settings = panel_window_settings(plan);
         let resize_bar = self.set_drawer_bar_width(tree.origin_window, drawer_width);
         let (panel_window, open_task) = Message::layershell_open(settings);
-        self.surface_mut(tree.origin_window).tooltip_pending = None;
+        if let Some(bar) = self.surfaces.get_mut(&tree.origin_window) {
+            bar.tooltip_pending = None;
+        }
         tracing::debug!(
             target: "canopa_shell::panel",
             origin = panel_origin_label(&tree.origin),
@@ -1719,7 +1721,7 @@ impl App {
         responder: super::messages::IpcResponder,
     ) -> Task<Message> {
         self.close_external_panel_session_for_replacement();
-        let panel_request = self.default_panel_origin_window().map(|origin_window| {
+        let panel_request = self.global_panel_origin().map(|origin_window| {
             self.panel_open_request(
                 origin_window,
                 crate::surface::panel::PanelOrigin::Bar,
@@ -1735,10 +1737,6 @@ impl App {
                     panel_request,
                 });
         Task::batch(self.apply_foreground_effects(effects))
-    }
-
-    fn default_panel_origin_window(&self) -> Option<iced::window::Id> {
-        self.surfaces.keys().copied().next()
     }
 
     pub(super) fn handle_toggle_menu_request(
@@ -1766,9 +1764,8 @@ impl App {
         let origin = if !self.config.menus.iter().any(|menu| menu.name == name) {
             Err(format!("unknown menu {name:?}"))
         } else {
-            self.surfaces
-                .select_global_panel_surface(self.niri.state().focused_output())
-                .ok_or_else(|| "no bar surface is available".to_string())
+            self.global_panel_origin()
+                .ok_or_else(|| "no output is available".to_string())
         };
         let (task, response) = match origin {
             Ok(origin_window) => (
@@ -1786,7 +1783,7 @@ impl App {
         task
     }
 
-    /// Open a provider's panel on the focused output's bar. An open or still
+    /// Open a provider's panel on the focused output. An open or still
     /// loading panel of that provider closes, whatever opened it.
     pub(super) fn handle_toggle_provider_request(
         &mut self,
@@ -1807,9 +1804,8 @@ impl App {
             Some(Err(format!("unknown panel provider {name:?}")))
         } else {
             Some(
-                self.surfaces
-                    .select_global_panel_surface(self.niri.state().focused_output())
-                    .ok_or_else(|| "no bar surface is available".to_string()),
+                self.global_panel_origin()
+                    .ok_or_else(|| "no output is available".to_string()),
             )
         };
         let (task, response) = match origin {

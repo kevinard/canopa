@@ -267,10 +267,7 @@ impl App {
                 self.niri.overview_query.clone(),
             )));
         }
-        let Some(origin_window) = self
-            .surfaces
-            .select_global_panel_surface(self.niri.state().focused_output())
-        else {
+        let Some(origin_window) = self.global_panel_origin() else {
             return Task::none();
         };
         self.niri.overview_query = text.to_owned();
