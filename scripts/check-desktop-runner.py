@@ -28,7 +28,7 @@ def main():
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         failures.append(str(error))
     for command in ['cargo', 'rustc', 'git', 'dbus-daemon', 'dbus-run-session',
-                    'sway', 'swayidle', 'wayland-info', 'loginctl', 'grim', 'weston', 'cage', 'wtype', 'busctl', 'swaymsg',
+                    'sway', 'swayidle', 'wayland-info', 'loginctl', 'grim', 'weston', 'cage', 'foot', 'wtype', 'busctl', 'swaymsg',
                     'gpg', 'gpg-agent', 'gpgconf', 'cc', 'bwrap', 'pkg-config', 'wayland-scanner', 'pdfinfo', 'pdftoppm', 'wl-copy', 'wl-paste', 'gio', 'gapplication',
                     'ffmpeg', 'pipewire', 'pipewire-pulse', 'wireplumber', 'pactl', 'paplay', 'parec',
                     'desktop-file-validate', 'update-desktop-database']:

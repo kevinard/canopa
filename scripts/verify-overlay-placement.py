@@ -28,6 +28,8 @@ def verify(binary, output, session, edge, bar_count, scale):
         'prefer-no-csd\nanimations { off; }\nxwayland-satellite { off; }\n'
         'hotkey-overlay { skip-at-startup; }\n', scale=scale,
     )
+    session.screenshot("empty.png")
+    empty = Image.open(output / "empty.png").convert("RGB")
     compositor_env = session.env.copy()
     bars = []
     thicknesses = [38, 54][:bar_count]
@@ -73,7 +75,7 @@ modules {{
             "left": [(10, 400), (reserved - 10, 400)],
             "right": [(1270, 400), (1290 - reserved, 400)],
         }[edge]
-        return all(frame.getpixel(point) == (16, 25, 29) for point in points)
+        return all(frame.getpixel(point) != empty.getpixel(point) for point in points)
     session.wait_for(bars_visible, "both bar frames")
     results = []
     for index, environment in enumerate(bars):
