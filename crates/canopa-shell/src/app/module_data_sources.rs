@@ -62,6 +62,16 @@ const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
         identity: ModuleDataSourceIdentity::Volume,
         subscription: volume_subscription,
     },
+    ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::KeyboardLayout,
+        subscription: |enabled, _| {
+            if enabled {
+                crate::modules::keyboard_layout::subscription()
+            } else {
+                iced::Subscription::none()
+            }
+        },
+    },
 ];
 
 fn dbus_subscription<F>(
@@ -231,6 +241,18 @@ impl ModuleDataSourceRuntime {
         match summary {
             Some(summary) => self.apply_source_state(ModuleDataSourceState::Notifications(summary)),
             None => self.mark_unavailable(ModuleDataSourceIdentity::Notifications),
+        }
+    }
+
+    pub(super) fn handle_keyboard_layouts(
+        &mut self,
+        layouts: Option<crate::modules::keyboard_layout::Layouts>,
+    ) -> ModuleDataSourceTransition {
+        match layouts {
+            Some(layouts) => {
+                self.apply_source_state(ModuleDataSourceState::KeyboardLayout(layouts))
+            }
+            None => self.mark_unavailable(ModuleDataSourceIdentity::KeyboardLayout),
         }
     }
 

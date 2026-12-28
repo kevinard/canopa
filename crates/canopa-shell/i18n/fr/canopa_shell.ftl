@@ -214,6 +214,7 @@ shell-a11y-battery-discharging = en décharge
 shell-a11y-battery-critical = niveau critique
 shell-a11y-battery-low = niveau faible
 shell-a11y-network = Réseau
+shell-a11y-keyboard-layout = Disposition du clavier
 shell-show-password = Afficher le mot de passe
 shell-hide-password = Masquer le mot de passe
 shell-a11y-secured = sécurisé

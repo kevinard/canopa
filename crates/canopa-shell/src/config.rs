@@ -22,11 +22,11 @@ pub(crate) use error::{
 pub use module::{
     ActionBinding, ActionTrigger, ActionsConfig, BatteryConfig, ButtonConfig, ClockConfig,
     CommandPolicy, CompositorAction, ConfiguredCommand, FocusedWindowConfig, IconRulesConfig,
-    IconThreshold, IdleBackend, IdleInhibitorConfig, MediaConfig, MenuConfig, MenuItemConfig,
-    MenuSourceConfig, MenuSourceKind, MinimapConfig, ModuleActionsConfig, ModuleConfig,
-    ModuleParams, NetworkConfig, NotificationsConfig, PanelAction, PanelProviderConfig,
-    ScriptConfig, StateRule, StatesConfig, TaskbarConfig, TrayConfig, VolumeConfig,
-    WorkspaceLabelConfig, WorkspacesConfig,
+    IconThreshold, IdleBackend, IdleInhibitorConfig, KeyboardLayoutConfig, MediaConfig, MenuConfig,
+    MenuItemConfig, MenuSourceConfig, MenuSourceKind, MinimapConfig, ModuleActionsConfig,
+    ModuleConfig, ModuleParams, NetworkConfig, NotificationsConfig, PanelAction,
+    PanelProviderConfig, ScriptConfig, StateRule, StatesConfig, TaskbarConfig, TrayConfig,
+    VolumeConfig, WorkspaceLabelConfig, WorkspacesConfig,
 };
 pub(crate) use module::{CommandPolicyError, ConfiguredCommandSpec};
 #[allow(unused_imports)]
@@ -239,7 +239,7 @@ pub fn load(
 
 pub mod states {
     pub const NETWORK: &[&str] = &["full", "limited", "none", "unknown", "connected", "portal"];
-    pub const WORKSPACES: &[&str] = &["focused", "active", "inactive"];
+    pub const WORKSPACES: &[&str] = &["focused", "active", "inactive", "urgent"];
     pub const EMPTY: &[&str] = &[];
 }
 
