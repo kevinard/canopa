@@ -52,6 +52,10 @@ impl Default for NotificationTimeoutDefaults {
 pub struct NotificationInput {
     pub app_name: String,
     pub desktop_entry: Option<String>,
+    /// The sandbox of this application sent it (ADR 0060). Otherwise the name is only
+    /// what the sender claims.
+    #[serde(default)]
+    pub verified: bool,
     /// Internal live target from a receipt or transport registry, never a wire ID.
     pub replaces_id: Option<InternalNotificationId>,
     pub app_icon: Option<NotificationVisualReference>,
@@ -246,6 +250,9 @@ impl NotificationTimeout {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AcceptedNotification {
     pub app_identity: String,
+    /// Known while the notification is received, not stored with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub verified: bool,
     pub app_name: String,
     /// Already resolved internal target; lifecycle decides whether it remains live.
     pub replaces_id: Option<InternalNotificationId>,
