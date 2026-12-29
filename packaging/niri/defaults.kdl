@@ -192,6 +192,12 @@ binds {
     Mod+WheelScrollLeft { focus-column-left; }
     Mod+Shift+WheelScrollDown { focus-column-right; }
     Mod+Shift+WheelScrollUp { focus-column-left; }
+    // Magnifies the screen around the pointer.
+    Mod+Alt+Equal { zoom-in; }
+    Mod+Alt+Minus { zoom-out; }
+    Mod+Alt+Z { toggle-zoom; }
+    Mod+Alt+WheelScrollUp { zoom-in; }
+    Mod+Alt+WheelScrollDown { zoom-out; }
     Mod+1 { focus-workspace 1; }
     Mod+2 { focus-workspace 2; }
     Mod+3 { focus-workspace 3; }

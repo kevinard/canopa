@@ -348,6 +348,12 @@ pub static PAGES: &[Entry] = &[
             "screen reader",
             "orca",
             "vision",
+            "zoom",
+            "magnifier",
+            "sticky keys",
+            "slow keys",
+            "bounce keys",
+            "on-screen keyboard",
         ],
         kind: Kind::File {
             documents: &[Document::Common, Document::Input, Document::Niri],

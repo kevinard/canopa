@@ -1,6 +1,7 @@
 //! Ordinary settings window with shared controls and bounded background work.
 mod about;
 mod arrangement;
+mod assistive;
 mod bluetooth;
 mod date_time;
 mod default_apps;
@@ -135,8 +136,8 @@ enum Message {
     Light(bool),
     /// Show or hide a collapsible section, by its key.
     Expand(&'static str),
-    /// Start the Orca screen reader, detached from Settings.
-    StartScreenReader,
+    /// The parts of Accessibility that apply at once.
+    Assistive(assistive::Action),
     /// The pointer moved over the display arrangement, in its own coordinates.
     ArrangementPointer(iced::Point),
     /// A display in the arrangement was grabbed.
@@ -315,6 +316,7 @@ struct State {
     #[cfg(debug_assertions)]
     live_example: live_example::Example,
     activations: Option<Activations>,
+    assistive: assistive::Assistive,
     /// The AT-SPI bridge, created by the running window only.
     accessibility: Option<accessibility::Bridge<Message>>,
 }
@@ -599,6 +601,7 @@ impl State {
             live_example: live_page::LivePage::new(Default::default()),
             activations: None,
             accessibility: None,
+            assistive: Default::default(),
         };
         (
             state,
@@ -651,6 +654,9 @@ impl State {
                     | Message::ReducedMotion(..)
                     | Message::HighContrast(..)
                     | Message::CursorSize(..)
+                    | Message::Assistive(
+                        assistive::Action::Change(_) | assistive::Action::Enable(..)
+                    )
                     | Message::Dim(..)
                     | Message::IdleTime(..)
                     | Message::LidClose(..)
@@ -1407,19 +1413,7 @@ impl State {
                     }
                 }
             }
-            Message::StartScreenReader => {
-                self.notice = match orca().map(|path| {
-                    std::process::Command::new(path)
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                }) {
-                    Some(Ok(_)) => fl!("settings-a11y-orca-started"),
-                    Some(Err(error)) => error.to_string(),
-                    None => fl!("settings-a11y-orca-missing"),
-                };
-            }
+            Message::Assistive(action) => return self.assistive_update(action),
             Message::Expand(key) if !self.expanded.remove(key) => {
                 self.expanded.insert(key);
             }
@@ -1964,6 +1958,9 @@ impl State {
         if page == Page::DateTime {
             self.date_time_opened();
         }
+        if page == Page::Accessibility {
+            return self.load_assistants();
+        }
         if page == Page::Notifications && self.notification_apps.is_none() {
             return task(notifications::installed, |apps| {
                 Message::NotificationsForm(notifications::Edit::Installed(apps))
@@ -2222,6 +2219,10 @@ impl State {
             .map(|entry| entry.page)
             .filter(|page| *page != Page::Accessibility && self.dirty(*page))
     }
+    /// The input settings edited on Accessibility are saved at once.
+    fn input_dirty(&self) -> bool {
+        self.input.dirty() && !self.assistive.saving
+    }
     /// Whether the selected file-backed page holds edits it has not saved.
     fn page_dirty(&self) -> bool {
         self.dirty(self.page)
@@ -2229,9 +2230,9 @@ impl State {
     fn dirty(&self, page: Page) -> bool {
         match page {
             Page::Displays => self.display_dirty,
-            Page::Input => self.input.dirty(),
+            Page::Input => self.input_dirty(),
             Page::Personal => self.personal.dirty(),
-            Page::Accessibility => self.personal.dirty() || self.input.dirty(),
+            Page::Accessibility => self.personal.dirty() || self.input_dirty(),
             Page::Power => self.power_choices.dirty() || self.idle_dirty(),
             Page::Launcher => {
                 self.launcher.draft != self.launcher.saved
@@ -3056,6 +3057,7 @@ impl State {
                 ),
             ),
             cursor_row,
+            self.zoom_row(),
         ]);
         let motion = kit::rows([
             described_toggle(
@@ -3083,26 +3085,8 @@ impl State {
         column![
             seeing,
             settings_group(fl!("settings-a11y-motion"), motion),
-            settings_group(
-                fl!("settings-a11y-screen-reader"),
-                match orca() {
-                    Some(_) => kit::row(
-                        fl!("settings-a11y-orca-label"),
-                        Some(fl!("settings-a11y-orca-hint")),
-                        self.action(
-                            "settings-button-start-orca",
-                            fl!("settings-a11y-orca-start"),
-                            Some(Message::StartScreenReader),
-                            false,
-                        ),
-                    ),
-                    None => kit::row(
-                        fl!("settings-a11y-orca-label"),
-                        Some(fl!("settings-a11y-orca-missing")),
-                        space(),
-                    ),
-                }
-            ),
+            self.typing_section(),
+            self.screen_reader_section(),
         ]
         .spacing(28)
         .into()
@@ -3625,18 +3609,6 @@ fn monitor_title(make: &str, model: &str, connector: &str) -> String {
     }
 }
 
-/// The Orca executable on `PATH`, looked up once.
-fn orca() -> Option<&'static std::path::Path> {
-    static ORCA: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    ORCA.get_or_init(|| {
-        std::env::var_os("PATH").and_then(|paths| {
-            std::env::split_paths(&paths)
-                .map(|directory| directory.join("orca"))
-                .find(|candidate| candidate.is_file())
-        })
-    })
-    .as_deref()
-}
 fn heading<'a>(label: impl Into<String>, size: u32) -> iced::widget::Text<'a> {
     text(label.into())
         .size(size)

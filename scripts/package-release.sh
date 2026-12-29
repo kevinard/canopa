@@ -95,7 +95,7 @@ install -m644 packaging/greetd/* "$dest/share/canopa/greetd/"
 install -m644 packaging/wayland-sessions/canopa.desktop "$dest/share/wayland-sessions/"
 install -m644 packaging/pam/canopa-lock.* "$dest/share/canopa/pam/"
 python3 scripts/package-documentation.py "$dest"
-install -m644 packaging/systemd/canopa-session.target packaging/systemd/canopa-shell.service packaging/systemd/canopa-notify.service packaging/systemd/canopa-wallpaper.service packaging/systemd/canopa-lock.service packaging/systemd/canopa-polkit.service packaging/systemd/canopa-idle.service "$dest/share/systemd/user/"
+install -m644 packaging/systemd/canopa-session.target packaging/systemd/canopa-shell.service packaging/systemd/canopa-notify.service packaging/systemd/canopa-wallpaper.service packaging/systemd/canopa-lock.service packaging/systemd/canopa-polkit.service packaging/systemd/canopa-idle.service packaging/systemd/canopa-screen-reader.service packaging/systemd/canopa-screen-keyboard.service "$dest/share/systemd/user/"
 install -m644 packaging/canopa-notify.1 "$dest/share/man/man1/"
 python3 scripts/dependency-attributions.py \
     --output "$dest/share/canopa/dependency-attributions.md" \

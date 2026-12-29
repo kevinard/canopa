@@ -302,9 +302,28 @@ written by Save. **Cursor size** (24, 32, 48, 64 or 96) applies at once through
 `niri-input.kdl`; save or reload pending Keyboard & pointer edits first. **Reduce
 window and workspace animations** turns Niri's animations off in `niri.kdl` at once,
 and turning it off removes the override.
-Canopa surfaces expose AT-SPI trees for screen readers such as Orca. When Orca is
-installed, **Start Orca** starts it; starting it at every login is an Orca
-preference.
+
+**Zoom** (150–400%) magnifies every display around the pointer, from login on. It
+does not follow the keyboard focus, and screenshots and screencasts are not
+magnified. At any time, also on the lock screen, `Super+Alt` with the mouse wheel,
+`=` or `-` changes it, and `Super+Alt+Z` turns it on or off.
+
+**Typing** has four options:
+
+- **Sticky keys**: press Shift, Ctrl, Alt or Super before the key, not with it.
+  Press the modifier twice to keep it on until you press it again.
+- **Slow keys**: a key counts only when held, for 100 to 1000 ms.
+- **Bounce keys**: quick repeats of the same key are ignored.
+- **On-screen keyboard**: Squeekboard appears when a text field has the focus, also
+  on the lock screen. It shows the first keyboard layout. Install `squeekboard` first.
+
+Zoom and the key options apply at once through `niri-input.kdl`, like Cursor size.
+The key options act on physical keyboards only.
+
+Canopa surfaces expose AT-SPI trees for screen readers. **Orca screen reader** starts
+Orca now and at every login. Install `orca` first. The switches for Orca and the
+on-screen keyboard enable the user services `canopa-screen-reader.service` and
+`canopa-screen-keyboard.service`.
 
 ## Power
 

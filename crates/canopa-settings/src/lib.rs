@@ -3,6 +3,7 @@
 pub mod i18n;
 pub use registry::Page;
 pub mod about;
+pub mod assistive;
 pub mod bluetooth;
 pub mod clock_format;
 pub mod date_time;

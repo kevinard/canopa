@@ -1,0 +1,15 @@
+# Enabled and disabled by the Accessibility page of Canopa Settings.
+[Unit]
+Description=Orca screen reader
+After=graphical-session.target
+PartOf=graphical-session.target canopa-session.target
+StartLimitIntervalSec=30
+StartLimitBurst=3
+
+[Service]
+ExecStart=orca
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=canopa-session.target
