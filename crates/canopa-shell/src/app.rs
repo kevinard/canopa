@@ -486,6 +486,7 @@ impl App {
                 | Message::DbusReady(_)
                 | Message::Tray(_)
                 | Message::Session(_)
+                | Message::QuickToggles(_)
         );
         match &message {
             Message::Surface(messages::SurfaceEvent::BarFocusGained(window)) => {

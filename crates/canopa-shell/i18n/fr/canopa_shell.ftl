@@ -462,6 +462,7 @@ shell-bluetooth-paired = Associé
 shell-bluetooth-available = Disponible
 shell-bluetooth-connect = Se connecter
 shell-bluetooth-disconnect = Se déconnecter
+shell-bluetooth-forget = Oublier
 shell-bluetooth-pair = Associer
 shell-bluetooth-confirm-code = L’autre appareil affiche-t-il { $code } ?
 shell-bluetooth-authorize = Autoriser cette demande d’association ?

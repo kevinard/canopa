@@ -204,7 +204,8 @@ and contains:
   the row, beside the switch, until the next click or a few seconds pass. The chevron opens the Wi-Fi panel. A machine with only
   Ethernet shows an **Ethernet** row without a switch.
 - **Bluetooth** and **Airplane mode**: two tiles side by side when the Bluetooth
-  service reports its switch, otherwise full rows. Airplane mode turns every
+  service reports its switch, otherwise full rows. Bluetooth appears only with
+  an adapter. Airplane mode turns every
   radio off; it appears only when the machine has radios of two kinds or more
   (with Wi-Fi alone, its switch is Wi-Fi's) and says nothing but its switch
   unless a switch was refused. Airplane mode means every radio is blocked:
@@ -213,8 +214,9 @@ and contains:
 - **Do Not Disturb** and **Keep awake** tiles. A tile that is on is filled with
   the accent, with dark text.
 - **Sound**: the default output with a **Volume** slider and mute button.
-- **Power & display**: battery charge, the time left and, with a built-in backlight, a
-  **Brightness** slider.
+- **Power & display**: battery charge, the time left and, with a built-in
+  backlight, a **Brightness** slider. Hidden when the machine has no battery,
+  backlight or power profiles.
 - A footer with media, **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
   Reboot… and Power off…).
 
@@ -318,10 +320,10 @@ page with NetworkManager, or with a provisioning file in `/var/lib/iwd` with iwd
 
 Uses BlueZ. The **Bluetooth** row switches the adapter and says the name other
 devices see; **My devices** lists the paired ones with their state and battery, to
-connect or disconnect; **Find devices** adds **Other devices** in range, to pair,
+connect, disconnect or **Forget** (which removes the pairing at once); **Find devices** adds **Other devices** in range, to pair,
 while it searches. Passkey and PIN requests appear in the panel.
 Closing the panel stops discovery and cancels an unfinished pairing. Settings'
-**Bluetooth** page manages trust, forgetting and battery levels.
+**Bluetooth** page also manages trust and visibility.
 
 ### Sound
 

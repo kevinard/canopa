@@ -81,6 +81,9 @@ the panel shows provider failure content.
 | `power` | `canopa-shell --hardware-panel power` | Quick settings `power-and-brightness` |
 | `notifications` | `canopa-notify panel-provider --protocol canopa-v5` | `notifications` module |
 
+Buttons that open `bluetooth` or `power` are hidden while the machine lacks the
+hardware behind them. A provider declared under the same name keeps its button.
+
 Built-in names are global and use `canopa-v5`. Companion binaries are found next to
 the running `canopa-shell` first, then on `PATH`. A declared provider with the same
 name overrides the built-in one, including its protocol.
