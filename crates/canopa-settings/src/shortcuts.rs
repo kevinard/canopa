@@ -35,7 +35,7 @@ const DEFAULTS_HEADER: &str = "// Canopa compositor defaults.";
 /// Shipped actions that a later release replaced: (old action, new action).
 /// Changes that still name an old action follow it to its replacement (see
 /// [`retire`]). The device keys moved from `wpctl` to Canopa Shell commands
-/// (Shell ADR 0025).
+/// (Shell ADR 0025), and Print from Niri's screenshot screen to Canopa's (ADR 0182).
 const RETIRED_ACTIONS: &[(&str, &str)] = &[
     (
         r#"spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+""#,
@@ -53,6 +53,7 @@ const RETIRED_ACTIONS: &[(&str, &str)] = &[
         r#"spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle""#,
         r#"spawn "canopa-shell" "microphone" "mute""#,
     ),
+    ("screenshot", r#"spawn "canopa-screenshot""#),
 ];
 const MAX_INCLUDES: usize = 32;
 fn legacy_read_only() -> String {
@@ -1172,7 +1173,7 @@ fn label(node: &KdlNode) -> Result<String> {
         "Mod+V" => fl!("settings-shortcut-toggle-floating-window"),
         "Mod+O" => fl!("settings-shortcut-toggle-overview"),
         "Mod+Shift+E" => fl!("settings-shortcut-log-out"),
-        "Print" => fl!("settings-shortcut-select-screenshot-region"),
+        "Print" => fl!("settings-shortcut-take-screenshot"),
         "Ctrl+Print" => fl!("settings-shortcut-capture-screen"),
         "Alt+Print" => fl!("settings-shortcut-capture-window"),
         "XF86AudioRaiseVolume" => fl!("settings-shortcut-raise-volume"),

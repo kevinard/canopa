@@ -24,6 +24,12 @@ enum Operation {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<std::ffi::OsString>,
     },
+    /// Select a part of the screen, draw on it, then copy or save it.
+    #[command(disable_help_flag = true)]
+    Screenshot {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Wallpaper daemon and live image controls.
     #[command(disable_help_flag = true)]
     Wallpaper {
@@ -101,6 +107,7 @@ fn localized_command() -> clap::Command {
     Cli::command()
         .about(fl!("cli-about"))
         .mut_subcommand("settings", |c| c.about(fl!("cli-settings-about")))
+        .mut_subcommand("screenshot", |c| c.about(fl!("cli-screenshot-about")))
         .mut_subcommand("wallpaper", |c| c.about(fl!("cli-wallpaper-about")))
         .mut_subcommand("lock", |c| c.about(fl!("cli-lock-about")))
         .mut_subcommand("greeter", |c| c.about(fl!("cli-greeter-about")))
@@ -137,6 +144,7 @@ fn main() {
 fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         Operation::Settings { args } => return companion("canopa-settings", args),
+        Operation::Screenshot { args } => return companion("canopa-screenshot", args),
         Operation::Idle { args } => return companion("canopa-idle", args),
         Operation::NightLight { args } => return companion("canopa-night-light", args),
         Operation::Wallpaper { args } => return companion("canopa-wallpaper", args),

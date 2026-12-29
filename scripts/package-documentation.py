@@ -17,7 +17,7 @@ FILES = {
     "config/canopa.kdl": "share/canopa/canopa.kdl",
     **{f"docs/{name}.md": f"share/canopa/{name}.md" for name in (
         "building", "installation", "configuration", "theme-customization", "shell", "launcher",
-        "notifications", "settings", "files", "session-tools", "greeter", "polkit", "pinentry",
+        "notifications", "settings", "files", "screenshots", "session-tools", "greeter", "polkit", "pinentry",
         "portals", "desktop-sharing", "printing",
     )},
     **{f"examples/{name}": f"share/canopa/examples/{name}" for name in (

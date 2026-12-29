@@ -19,6 +19,7 @@ documents go into each part:
 | [files.md](files.md) | Canopa Files: resident owner, operations, Undo, previews, FileManager1 |
 | [portals.md](portals.md) | The portal backend and its dialog interfaces |
 | [desktop-sharing.md](desktop-sharing.md) | ScreenCast, RemoteDesktop, Clipboard, InputCapture, GlobalShortcuts, Usb |
+| [screenshots.md](screenshots.md) | The screenshot tool |
 | [printing.md](printing.md) | The opt-in Print portal and its private CUPS runtime |
 | [session.md](session.md) | Session start, wallpaper, lock, idle, greeter, polkit, pinentry |
 | [settings.md](settings.md) | Canopa Settings |
@@ -54,6 +55,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-greeter`](../../crates/canopa-greeter/) | application | greetd login screen |
 | [`canopa-polkit`](../../crates/canopa-polkit/) | application | polkit authentication agent |
 | [`canopa-pinentry`](../../crates/canopa-pinentry/) | application | GnuPG pinentry, plus the dialog behind the GCR keyring prompter |
+| [`canopa-screenshot`](../../crates/canopa-screenshot/) | application | Screenshot tool: frozen screens, selection, drawing, copy and save |
 | [`canopa-cli`](../../crates/canopa-cli/) | application | The `canopa` command: `config check`, `config migrate`, and forwarding to the companion tools |
 | [`canopa-config`](../../crates/canopa-config/) | library | Shared `config.kdl` discovery, envelope, appearance parsing, diagnostics, fingerprints |
 | [`canopa-theme`](../../crates/canopa-theme/) | library | Toolkit-free appearance: palettes, typography, UI style resolution, contrast |
@@ -62,7 +64,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, bounded image downloads, the freedesktop thumbnail cache |
 | [`canopa-clipboard`](../../crates/canopa-clipboard/) | library | The Wayland data-control clipboard worker shared by Shell history, Files and the portal |
 | [`canopa-capture`](../../crates/canopa-capture/) | library | Still images of every output through `ext-image-copy-capture` or `wlr-screencopy` |
-| [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, private state files, path watching, upgrade-safe executable paths |
+| [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, XDG user folders, private state files, path watching, upgrade-safe executable paths |
 | [`canopa-apps`](../../crates/canopa-apps/) | library | Desktop-entry discovery and metadata, launch checks, MIME application associations |
 | [`canopa-services`](../../crates/canopa-services/) | library | Clients for NetworkManager, BlueZ, audio, UPower, logind and other system services |
 | [`canopa-panel-protocol`](../../crates/canopa-panel-protocol/) | library | Panel provider wire contracts |
@@ -85,6 +87,7 @@ Every member of the root `Cargo.toml` workspace:
 | `canopa-greeter` | canopa-greeter | greetd |
 | `canopa-polkit` | canopa-polkit | `canopa-polkit.service` |
 | `canopa-pinentry` | canopa-pinentry | gpg-agent (`pinentry-program`), or the keyring prompter |
+| `canopa-screenshot` | canopa-screenshot | The Print key, or the user |
 | `canopa` | canopa-cli | The user |
 
 Three programs are not Rust workspace binaries: `canopa-session`
@@ -115,6 +118,7 @@ flowchart TB
         settings[canopa-settings]
         portal[canopa-portal]
         session[canopa-session, greeter, polkit, pinentry]
+        screenshot[canopa-screenshot]
     end
     ui[canopa-ui] --> theme[canopa-theme]
     ui --> i18n[canopa-i18n]
@@ -131,6 +135,8 @@ flowchart TB
     files --> clipboard
     portal --> clipboard
     portal --> capture[canopa-capture]
+    screenshot --> capture
+    screenshot --> clipboard
     shell --> protocol[canopa-panel-protocol]
     notify --> protocol
     shell --> services[canopa-services]

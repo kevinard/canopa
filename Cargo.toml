@@ -11,6 +11,7 @@ members = [
   "crates/canopa-greeter",
   "crates/canopa-polkit",
   "crates/canopa-pinentry",
+  "crates/canopa-screenshot",
   "crates/canopa-widgets",
   "crates/canopa-assets",
   "crates/canopa-capture",

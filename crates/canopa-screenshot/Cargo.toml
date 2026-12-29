@@ -1,0 +1,27 @@
+[package]
+name = "canopa-screenshot"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+canopa-capture.workspace = true
+canopa-clipboard.workspace = true
+canopa-config.workspace = true
+canopa-file.workspace = true
+canopa-i18n.workspace = true
+canopa-theme.workspace = true
+canopa-ui = { workspace = true, features = ["accessibility"] }
+clap.workspace = true
+iced = { workspace = true, features = ["svg", "canvas", "tokio", "tiny-skia"] }
+iced_exwlshell.workspace = true
+iced_tiny_skia = { workspace = true, features = ["geometry"] }
+image.workspace = true
+rustix = { workspace = true, features = ["stdio"] }
+tokio = { workspace = true, features = ["rt"] }
+zbus.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

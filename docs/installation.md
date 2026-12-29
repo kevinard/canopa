@@ -20,7 +20,7 @@ before switching to the packages, and do it while logged out of Canopa.
 
 | Package | Contents |
 | --- | --- |
-| `canopa` | All Canopa programs in `/usr/bin` (`canopa`, `canopa-shell`, the Wi-Fi, audio and media providers, `canopa-notify`, `canopa-files`, `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry`, `xdg-desktop-portal-canopa`), the `canopa-session` launcher, user units, the session entry, Niri defaults, portal descriptors and routing, the private portal frontend, the private CUPS client for printing, the WirePlumber screen-sharing policy, the `canopa-lock` PAM file, desktop entries, the `canopa-notify(1)` man page and the user guides in `/usr/share/canopa/`. |
+| `canopa` | All Canopa programs in `/usr/bin` (`canopa`, `canopa-shell`, the Wi-Fi, audio and media providers, `canopa-notify`, `canopa-files`, `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry`, `canopa-screenshot`, `xdg-desktop-portal-canopa`), the `canopa-session` launcher, user units, the session entry, Niri defaults, portal descriptors and routing, the private portal frontend, the private CUPS client for printing, the WirePlumber screen-sharing policy, the `canopa-lock` PAM file, desktop entries, the `canopa-notify(1)` man page and the user guides in `/usr/share/canopa/`. |
 | `canopa-compositor` | Niri built from the pinned `kevinard/niri` fork, installed privately at `/usr/lib/canopa/niri`, with `/usr/bin/canopa-niri` linking to it (`canopa-niri msg outputs`). It adds the features Canopa uses: window previews, pinned columns, overview typing, spawn placement, screen sharing and input capture. |
 | `canopa-login` | Optional greetd integration: the `canopa-greeter` system account (home `/var/lib/canopa-greeter`), `/etc/canopa/greeter.kdl`, greetd samples at `/usr/share/canopa/greetd/` (`canopa.toml` runs the login screen in the bundled Niri; `canopa-cage.toml` and `canopa-weston.toml` use Cage or Weston, optional dependencies), and the helper and polkit action that let Settings set the login screen's display layout. Depends on `greetd` and `polkit`. |
 | `canopa-oo7` | Optional oo7 Secret Service setup for greetd logins: PAM hooks in `/etc/pam.d/canopa-oo7`, an early-start drop-in for `oo7-daemon.service`, Secret portal routing to `oo7-portal`, and a keyring prompter that uses Canopa's dialog. Depends on `canopa-login`, `oo7` and `gcr`. |
@@ -343,8 +343,9 @@ the installed binaries:
 It installs `canopa`, `canopa-shell`, `canopa-wifi-provider`,
 `canopa-audio-provider`, `canopa-media-provider`, `canopa-notify`, `canopa-files`,
 `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`,
-`canopa-night-light`, `canopa-greeter`, `canopa-polkit` and `canopa-pinentry` into `~/.local/bin`. It does
-not install `xdg-desktop-portal-canopa`, units, D-Bus files or descriptors.
+`canopa-night-light`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry` and
+`canopa-screenshot` into `~/.local/bin`. It does not install
+`xdg-desktop-portal-canopa`, units, D-Bus files or descriptors.
 
 The updater:
 

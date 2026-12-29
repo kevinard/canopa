@@ -184,8 +184,8 @@ fn defaults_updates_reach_users_and_user_bindings_win_conflicts() {
         .replace("    Mod+Q { close-window; }\n", "    Mod+Y { close-window; }\n")
         .replace("gaps 16", "gaps 20")
         .replace(
-            "    Print { screenshot; }\n",
-            "    Print { screenshot; }\n    Mod+G { spawn \"canopa-browser\"; }\n    Mod+Shift+Space { spawn \"conflicting-default\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n    Mod+G { spawn \"canopa-browser\"; }\n    Mod+Shift+Space { spawn \"conflicting-default\"; }\n",
         );
     assert_ne!(updated, DEFAULTS);
     std::fs::write(&defaults, &updated).unwrap();
@@ -269,8 +269,8 @@ fn migration_keeps_every_user_change_backs_up_and_inherits_the_rest() {
     std::fs::write(
         &defaults,
         DEFAULTS.replace(
-            "    Print { screenshot; }\n",
-            "    Print { screenshot; }\n    Mod+G { spawn \"canopa-browser\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n    Mod+G { spawn \"canopa-browser\"; }\n",
         ),
     )
     .unwrap();
@@ -586,6 +586,28 @@ fn retired_actions_wait_for_defaults_that_replace_them() {
     assert_eq!(refresh(&paths, Some(&defaults), check).unwrap(), None);
     let editor = Editor::load(&paths).unwrap();
     assert_eq!(editor.rows[row(&editor, "XF86AudioMute")].key, "Mod+M");
+}
+
+#[test]
+fn a_moved_print_key_opens_the_new_screenshot_tool() {
+    let Fixture {
+        _root,
+        paths,
+        defaults,
+    } = fixture();
+    // As saved while Print still opened Niri's own screenshot screen.
+    let old = DEFAULTS.replace("spawn \"canopa-screenshot\"", "screenshot");
+    std::fs::write(&defaults, &old).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    let print = row(&editor, "Print");
+    editor.rows[print].key = "Mod+S".into();
+    commit(&editor, &paths).unwrap();
+    std::fs::write(&defaults, DEFAULTS).unwrap();
+
+    refresh(&paths, Some(&defaults), check).unwrap().unwrap();
+    let binds = generated(&paths);
+    assert!(binds.contains(&("Mod+S".into(), "spawn canopa-screenshot".into())));
+    assert!(!binds.iter().any(|(key, _)| key == "Print"));
 }
 
 #[test]
