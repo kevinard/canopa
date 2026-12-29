@@ -54,12 +54,12 @@ the descriptor, so recreate it after upgrading Canopa.
 
 The dialog talks to the CUPS scheduler through the CUPS client library. It lays
 out and converts documents with external tools, each run in an isolated
-bubblewrap sandbox. Install them before turning Print on; the Arch package does
-not pull them in:
+bubblewrap sandbox. The Arch package depends on all of them; elsewhere, install them
+before turning Print on:
 
 | Program or library | Arch package | Used for |
 | --- | --- | --- |
-| `libcups.so.2` | `libcups` | Printers, options and job submission (unless the private runtime is bundled) |
+| `libcups.so.2` | `libcups` | Printers, options and job submission (the fallback for the private client) |
 | `/usr/bin/bwrap` | `bubblewrap` | Sandbox for every converter |
 | `/usr/bin/gs` | `ghostscript` | Normalizing PDF and PostScript, and PostScript output |
 | `libqpdf` | `qpdf` | Page layout |
@@ -194,11 +194,12 @@ is full, new print jobs are refused until records are resolved or removed.
 
 ## Private CUPS client runtime
 
-Packagers can bundle a private CUPS client built from Canopa's CUPS fork. It
+The Arch packages and the release archive include a private CUPS client, the library
+`libcups.so.2` built from Canopa's CUPS fork. It
 allows longer credentials, handles quoted and Digest authentication fields
 correctly, and rejects incomplete server replies. Only Canopa's isolated print
 workers load it; the CUPS scheduler, filters and other programs keep the system
-library. Bundling it does not turn Print on.
+library. It does not turn Print on.
 
 The backend looks for `lib/canopa/print/libcups.so.2` in its own installation
 prefix (for `/usr/bin/xdg-desktop-portal-canopa`, that is
@@ -207,8 +208,7 @@ prefix (for `/usr/bin/xdg-desktop-portal-canopa`, that is
 absolute path when starting the backend. If the selected file is present but
 invalid, printing to printers is unavailable rather than falling back.
 
-The Arch packages do not include the private runtime. The release workflow
-builds it and adds it to the release archive. To build and package it yourself:
+To build it and package it in a release archive yourself:
 
 ```sh
 python3 scripts/build-cups-authentication.py --archives target/fork-archives --download \
@@ -257,7 +257,6 @@ administrator explicitly configures to use it.
 ## Known limitations
 
 - Print is opt-in: start the backend with `--experimental-print` and list Print in the descriptor.
-- The Arch packages do not include the private CUPS client or declare the print tools as dependencies.
 - Qt applications that use `QPrintDialog` show Qt's own dialog and print through CUPS directly.
 - Driverless and PDF-only queues offer only the device's default resolution.
 - With the stock CUPS IPP backend, an explicitly chosen resolution does not reach the device.

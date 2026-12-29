@@ -50,8 +50,7 @@ def main():
     if args.min_free_bytes <= 0:
         parser.error("--min-free-bytes must be positive")
     work, archives = args.work_dir.resolve(), args.archives.resolve()
-    if not (work.is_relative_to(ROOT / "target") or work.is_relative_to(Path("/tmp"))):
-        parser.error("--work-dir must be under root target/ or /tmp")
+    fork_sources.check_work_dir(work)
     pin = fork_sources.pin(FORK)
     record, archive = fork_sources.origin(FORK, archives, fetch=args.download)
     receipt = work / "canopa-build.json"
