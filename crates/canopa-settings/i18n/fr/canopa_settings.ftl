@@ -74,7 +74,7 @@ settings-page-users-keywords = comptes, utilisateur, mot de passe, photo, image,
 
 settings-page-privacy-title = Confidentialité
 settings-page-privacy-description = Voir ce que les applications peuvent utiliser et ce qui démarre à l’ouverture de session.
-settings-page-privacy-keywords = autorisations, permissions, localisation, caméra, micro, microphone, capture d’écran, partage d’écran, bureau à distance, arrière-plan, démarrage automatique, démarrage, ouverture de session, portail, révoquer
+settings-page-privacy-keywords = autorisations, permissions, localisation, caméra, micro, microphone, capture d’écran, partage d’écran, bureau à distance, arrière-plan, démarrage automatique, démarrage, ouverture de session, portail, révoquer, impression, bloquer, désactiver
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Ne pas déranger, sa programmation et les notifications de chaque application.
@@ -1041,6 +1041,14 @@ settings-privacy-entry-not-saved = L’entrée n’a pas pu être enregistrée.
 settings-privacy-entry-not-saved-because = L’entrée n’a pas pu être enregistrée : { $error }
 settings-error-session-bus = Le bus de session est inaccessible.
 settings-privacy-revoke-only = Cette autorisation peut seulement être révoquée.
+settings-privacy-features = Les applications peuvent utiliser
+settings-privacy-features-hint = S’applique aux applications qui passent par le portail du bureau.
+settings-privacy-feature-printing = Impression
+settings-privacy-feature-saving = Enregistrement de fichiers
+settings-privacy-feature-opening = Ouverture d’autres applications
+settings-privacy-feature-off = Désactivé pour toutes les applications
+settings-privacy-feature-managed = Votre administrateur a défini cette règle ; elle ne peut pas être modifiée ici.
+settings-privacy-portal-missing = Le service de portail de Canopa n’est pas lancé.
 settings-privacy-location = Localisation
 settings-privacy-camera = Caméra
 settings-privacy-microphone = Micro

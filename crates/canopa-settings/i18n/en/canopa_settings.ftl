@@ -79,7 +79,7 @@ settings-page-users-keywords = accounts, user, password, picture, avatar, full n
 
 settings-page-privacy-title = Privacy
 settings-page-privacy-description = Review what applications may use, and what starts when you log in.
-settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke
+settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke, printing, lockdown, disable
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Do not disturb, its schedule, and each application's notifications.
@@ -1121,6 +1121,14 @@ settings-privacy-entry-not-saved = The entry could not be saved.
 settings-privacy-entry-not-saved-because = The entry could not be saved: { $error }
 settings-error-session-bus = The session bus is not reachable.
 settings-privacy-revoke-only = This permission can only be revoked.
+settings-privacy-features = Applications may use
+settings-privacy-features-hint = Applies to applications that ask through the desktop portal.
+settings-privacy-feature-printing = Printing
+settings-privacy-feature-saving = Saving files
+settings-privacy-feature-opening = Opening other applications
+settings-privacy-feature-off = Off for every application
+settings-privacy-feature-managed = Your administrator set this policy, so it can’t be changed here.
+settings-privacy-portal-missing = Canopa’s portal backend is not running.
 settings-privacy-location = Location
 settings-privacy-camera = Camera
 settings-privacy-microphone = Microphone

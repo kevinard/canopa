@@ -368,6 +368,11 @@ login is not offered.
 
 ## Privacy
 
+**Applications may use** turns the camera, location, printing, saving files and opening
+other applications on or off for every application that asks through the desktop
+portal. It shows when Canopa's portal backend runs. A policy set by an administrator
+cannot be changed here. See [Lockdown](portals.md#lockdown).
+
 **Application permissions** lists what the desktop portal's permission store records
 for sandboxed applications: location, camera, microphone, speakers, screenshots,
 background, notifications, and screen-sharing or remote-desktop restore grants.
