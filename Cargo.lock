@@ -1279,6 +1279,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "canopa-screenshot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "canopa-capture",
+ "canopa-clipboard",
+ "canopa-config",
+ "canopa-file",
+ "canopa-i18n",
+ "canopa-theme",
+ "canopa-ui",
+ "clap",
+ "iced",
+ "iced_exwlshell",
+ "iced_tiny_skia",
+ "image",
+ "rustix 1.1.4",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "canopa-services"
 version = "0.1.0"
 dependencies = [

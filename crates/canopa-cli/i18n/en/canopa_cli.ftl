@@ -4,6 +4,7 @@
 
 cli-about = Canopa desktop tools
 cli-settings-about = Open Canopa Settings for devices, appearance, system and desktop preferences
+cli-screenshot-about = Select a part of the screen, draw on it, then copy or save it
 cli-wallpaper-about = Wallpaper daemon and live image controls
 # "preview" and "--help" are literal arguments.
 cli-lock-about = Secure session lock; pass preview or --help for rendering tools

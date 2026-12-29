@@ -73,7 +73,7 @@ fi
 install -m755 "$build_dir/canopa-shell" "$build_dir/canopa-wifi-provider" \
     "$build_dir/canopa-audio-provider" "$build_dir/canopa-media-provider" \
     "$build_dir/canopa-notify" "$build_dir/canopa-files" "$build_dir/canopa-settings" "$build_dir/canopa" \
-    "$build_dir/xdg-desktop-portal-canopa" "$build_dir/canopa-wallpaper" "$build_dir/canopa-lock" "$build_dir/canopa-idle" "$build_dir/canopa-greeter" "$build_dir/canopa-polkit" "$build_dir/canopa-pinentry" "$dest/bin/"
+    "$build_dir/xdg-desktop-portal-canopa" "$build_dir/canopa-wallpaper" "$build_dir/canopa-lock" "$build_dir/canopa-idle" "$build_dir/canopa-greeter" "$build_dir/canopa-polkit" "$build_dir/canopa-pinentry" "$build_dir/canopa-screenshot" "$dest/bin/"
 install -m755 scripts/portal-config.py "$dest/bin/canopa-portal-config"
 install -m644 packaging/portal/*.portal "$dest/share/xdg-desktop-portal/portals/"
 if [[ -n $niri_receipt ]]; then
@@ -88,6 +88,7 @@ install -m644 packaging/settings/org.canopa.Settings.service "$dest/share/dbus-1
 install -m644 packaging/systemd/xdg-desktop-portal-canopa.service "$dest/share/systemd/user/"
 install -m644 packaging/applications/org.canopa.Files.desktop "$dest/share/applications/"
 install -m644 packaging/applications/org.canopa.Settings.desktop "$dest/share/applications/"
+install -m644 packaging/applications/org.canopa.Screenshot.desktop "$dest/share/applications/"
 mkdir -p "$dest/share/canopa/pam" "$dest/share/canopa/stasis"
 install -m644 packaging/stasis/stasis.rune "$dest/share/canopa/stasis/"
 mkdir -p "$dest/share/canopa/greetd" "$dest/share/wayland-sessions"

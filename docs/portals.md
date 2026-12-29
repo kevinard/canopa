@@ -534,8 +534,8 @@ Images are stored as read-only PNGs in `$XDG_CACHE_HOME/canopa/portal/screenshot
 most 128 files and 1 GiB. When recent screenshots fill it, new requests fail.
 Applications that keep screenshots should copy them.
 
-Niri's own screenshot keys (Print, Ctrl+Print, Alt+Print) are separate and save
-to `~/Pictures/Screenshots`.
+The Print key's [screenshot tool](screenshots.md) and Niri's Ctrl+Print and
+Alt+Print are separate and save to `Screenshots` in the pictures folder.
 
 ### Notification
 

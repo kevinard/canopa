@@ -215,7 +215,7 @@ binds {
     Mod+V { toggle-window-floating; }
     Mod+O { toggle-overview; }
     Mod+Shift+E { quit; }
-    Print { screenshot; }
+    Print { spawn "canopa-screenshot"; }
     Ctrl+Print { screenshot-screen; }
     Alt+Print { screenshot-window; }
     XF86AudioRaiseVolume allow-when-locked=true { spawn "canopa-shell" "volume" "up"; }

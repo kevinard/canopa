@@ -329,6 +329,7 @@ headless profiles can use it.
 | crate root | `read_bounded`, `read_canonical_bounded`, `read_prefix`: nonblocking, descriptor-checked reads of regular files with an overflow probe; errors carry no content |
 | `mime` | shared-mime-info detection (above) |
 | `icon_theme` | The desktop's selected icon theme |
+| `user_dirs` | Localized user folders from `user-dirs.dirs` |
 | `gtk_bookmarks` | Read, add and remove lines of `~/.config/gtk-3.0/bookmarks`, keeping other lines byte for byte |
 | `recent` | The shared `recently-used.xbel` list: reading it, and recording a file opened with an application |
 | `private_state` | Descriptor-checked private state files with atomic durable replacement |
@@ -383,7 +384,7 @@ pixels, without the cursor.
   capture always belong together. So does the caller's deadline or stop flag,
   which is checked at least every 50 ms.
 - Consent, review and what happens to the pixels stay with the caller. The
-  Screenshot portal is the only one today.
+  Screenshot portal and the [screenshot tool](screenshots.md) are the callers.
 
 ## Translations
 

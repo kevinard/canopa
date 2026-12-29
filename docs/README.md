@@ -12,6 +12,7 @@
 | [Notifications](notifications.md) | Banners, Notification Center, Do Not Disturb, history, `canopa-notify ctl` |
 | [Files](files.md) | The file manager |
 | [Settings](settings.md) | The Settings application and its pages |
+| [Screenshots](screenshots.md) | Select, draw on, copy and save a picture of the screen |
 | [Wallpaper, lock and idle](session-tools.md) | Wallpaper picker, lockscreen, idle and sleep |
 | [Login screen](greeter.md) | Canopa Greeter with greetd |
 | [Polkit](polkit.md) and [pinentry](pinentry.md) | Authorization and passphrase dialogs |

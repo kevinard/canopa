@@ -1172,7 +1172,7 @@ fn label(node: &KdlNode) -> Result<String> {
         "Mod+V" => fl!("settings-shortcut-toggle-floating-window"),
         "Mod+O" => fl!("settings-shortcut-toggle-overview"),
         "Mod+Shift+E" => fl!("settings-shortcut-log-out"),
-        "Print" => fl!("settings-shortcut-select-screenshot-region"),
+        "Print" => fl!("settings-shortcut-take-screenshot"),
         "Ctrl+Print" => fl!("settings-shortcut-capture-screen"),
         "Alt+Print" => fl!("settings-shortcut-capture-window"),
         "XF86AudioRaiseVolume" => fl!("settings-shortcut-raise-volume"),

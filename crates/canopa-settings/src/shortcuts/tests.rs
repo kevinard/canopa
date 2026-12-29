@@ -184,8 +184,8 @@ fn defaults_updates_reach_users_and_user_bindings_win_conflicts() {
         .replace("    Mod+Q { close-window; }\n", "    Mod+Y { close-window; }\n")
         .replace("gaps 16", "gaps 20")
         .replace(
-            "    Print { screenshot; }\n",
-            "    Print { screenshot; }\n    Mod+G { spawn \"canopa-browser\"; }\n    Mod+Shift+Space { spawn \"conflicting-default\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n    Mod+G { spawn \"canopa-browser\"; }\n    Mod+Shift+Space { spawn \"conflicting-default\"; }\n",
         );
     assert_ne!(updated, DEFAULTS);
     std::fs::write(&defaults, &updated).unwrap();
@@ -269,8 +269,8 @@ fn migration_keeps_every_user_change_backs_up_and_inherits_the_rest() {
     std::fs::write(
         &defaults,
         DEFAULTS.replace(
-            "    Print { screenshot; }\n",
-            "    Print { screenshot; }\n    Mod+G { spawn \"canopa-browser\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n    Mod+G { spawn \"canopa-browser\"; }\n",
         ),
     )
     .unwrap();
