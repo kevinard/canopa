@@ -162,11 +162,13 @@ change.
 
 ## Keyboard and pointer
 
-XKB layouts (up to eight, in switching order), listed by name; **Add a layout**
-offers the layouts installed on the computer, and the first one is the default.
-**Variants and keyboard options** shows the layout codes, variants and options as
-text; for example, layouts `us,fr` with option `grp:alt_shift_toggle`. Keymaps are
-compiled before saving. Also key repeat delay and rate, mouse speed, left-handed buttons and natural
+Keyboard layouts (up to eight, in switching order), listed by name; the first one is
+the default. **Add a layout** searches the layouts and variants installed on the
+computer, by words such as "french azerty" or by code. **Switch layouts with**,
+**Compose key** and **Caps Lock key** offer the common choices. **Layout codes and
+other options** shows the XKB layouts, variants and options as text, for everything
+else; a code from there stays listed in the matching choice. Keymaps are compiled
+before saving. Also key repeat delay and rate, mouse speed, left-handed buttons and natural
 scrolling, touchpad speed, tap to click, natural scrolling and disable while typing.
 Saved to `~/.config/canopa/niri-input.kdl`. Put custom device rules in
 `~/.config/canopa/niri-custom.kdl`; a managed file with edits Settings does not
@@ -448,28 +450,36 @@ default 750) and their memory budget (8–1,024 MiB, default 64 MiB). Browse the
 
 ## Shortcuts
 
+**Add shortcut** opens an application or runs a shell command with keys of your
+choice. Your shortcuts are listed first, and **Remove** deletes one. Applications
+start through the Shell, as from the launcher.
+
 Find packaged actions by name or key. Each shortcut shows its keys as key caps, named
 as keyboards print them (Mod is shown as Super). Select one and press the new keys:
 **Esc** keeps the current shortcut and **Backspace** turns it off. While you press
 keys, Settings asks the compositor to pass its own shortcuts through (the Wayland
 keyboard-shortcuts-inhibit protocol), so combinations Canopa already uses can be
-recorded. **Type instead** edits the combination as text, in Niri's syntax such as
+recorded. A key that types or moves the cursor needs Super, Ctrl or Alt with it.
+**Type instead** edits the combination as text, in Niri's syntax such as
 `Mod+Shift+Space`, for pointer triggers like `Mod+WheelScrollDown`. A shortcut whose
 keys another one also uses says so under its name; saving rejects such duplicates and
 conflicts with included bindings. **Reset to defaults**, at the end of the list,
-stages the shipped keys for review.
+stages the shipped keys for review and keeps your own shortcuts.
 
 Settings stores only your changes, in `~/.config/canopa/shortcuts.kdl`, so unchanged
 shortcuts follow Canopa updates. It generates `niri-shortcuts.kdl` (shipped bindings
 plus your changes) and includes it in `niri.kdl` in place of the shipped defaults;
 this file is regenerated at every login. If an update gives a default to a key you
-use, your binding wins and the new default is shown unassigned. Keep your own extra
-bindings in `niri-custom.kdl`.
+use, your binding wins and the new default is shown unassigned. Bindings with other
+Niri actions that you write in the `binds` block below are listed with yours; those in
+`niri-custom.kdl` are not.
 
 ```kdl
 defaults "/usr/share/canopa/niri-defaults.kdl"
 binds {
     Mod+Shift+Space { spawn "canopa-shell" "--toggle-menu" "Applications"; }
+    Mod+Alt+R repeat=false { spawn-sh "notify-send hello"; }
+    Mod+Alt+F repeat=false { spawn "canopa-shell" "--launch" "org.canopa.Files.desktop"; }
 }
 remove {
     spawn "canopa-shell" "--toggle-menu" "Applications"

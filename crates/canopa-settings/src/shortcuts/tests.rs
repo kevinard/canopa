@@ -342,7 +342,7 @@ fn migration_keeps_every_user_change_backs_up_and_inherits_the_rest() {
             .changes()
             .unwrap_err()
             .to_string()
-            .contains("already assigned in shortcuts.kdl")
+            .contains("more than one shortcut")
     );
     editor.rows[close].key = "Mod+Shift+Q".into();
     commit(&editor, &paths).unwrap();
@@ -622,4 +622,95 @@ fn pointer_triggers_are_shortcuts() {
     );
     assert!(super::normalize("Mod+Shift+MouseMiddle").is_some());
     assert!(super::normalize("Mod+WheelScrollSideways").is_none());
+}
+
+#[test]
+fn added_shortcuts_are_saved_moved_removed_and_survive_new_defaults() {
+    let Fixture {
+        _root,
+        paths,
+        defaults,
+    } = fixture();
+    let mut editor = Editor::load(&paths).unwrap();
+    let app = Runs::Application("org.canopa.Files.desktop".into());
+    let command = Runs::Command(r#"notify-send "it's \\ here""#.into());
+    editor.add(app.clone(), "Mod+Alt+F");
+    editor.add(command.clone(), "Mod+Alt+R");
+    assert!(editor.dirty());
+    commit(&editor, &paths).unwrap();
+    let shown = |editor: &Editor| {
+        (editor.own.iter())
+            .map(|own| (own.runs.clone(), own.key.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut editor = Editor::load(&paths).unwrap();
+    assert!(!editor.dirty());
+    assert_eq!(
+        shown(&editor),
+        [
+            (app.clone(), "Mod+Alt+F".into()),
+            (command, "Mod+Alt+R".into())
+        ]
+    );
+    // Shipped shortcuts and added ones cannot share keys.
+    editor.own[0].key = "Mod+E".into();
+    assert!(editor.changes().is_err());
+
+    // Defaults that later use an added key leave it to the user.
+    let updated = DEFAULTS.replace(
+        "    Ctrl+Print { screenshot-screen; }\n",
+        "    Ctrl+Print { screenshot-screen; }\n    Mod+Alt+F { spawn \"later-default\"; }\n",
+    );
+    std::fs::write(&defaults, updated).unwrap();
+    assert_eq!(refresh(&paths, Some(&defaults), check).unwrap(), None);
+    let mut editor = Editor::load(&paths).unwrap();
+    assert_eq!(shown(&editor)[0].0, app);
+
+    editor.own[0].key = "Mod+Alt+G".into();
+    editor.own.remove(1);
+    assert!(editor.dirty());
+    commit(&editor, &paths).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    assert_eq!(shown(&editor), [(app, "Mod+Alt+G".into())]);
+    let binds = generated(&paths);
+    assert!(binds.contains(&(
+        "Mod+Alt+G".into(),
+        "spawn canopa-shell --launch org.canopa.Files.desktop".into()
+    )));
+    assert!(binds.contains(&("Mod+Alt+F".into(), "spawn later-default".into())));
+
+    editor.own.clear();
+    commit(&editor, &paths).unwrap();
+    assert!(Editor::load(&paths).unwrap().delta.is_empty());
+}
+
+#[test]
+fn bindings_written_by_hand_are_listed_with_the_added_ones() {
+    let Fixture { _root, paths, .. } = fixture();
+    let mut editor = Editor::load(&paths).unwrap();
+    editor.add(Runs::Command("true".into()), "Mod+Alt+R");
+    commit(&editor, &paths).unwrap();
+    let text = std::fs::read_to_string(paths.shortcuts())
+        .unwrap()
+        .replace(
+            "binds {\n",
+            "binds {\n    Mod+F9 { focus-workspace 9; }\n    Mod+F10 { spawn \"foot\" \"-e\" \"top\"; }\n",
+        );
+    std::fs::write(paths.shortcuts(), &text).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    let runs = editor.own.iter().map(|own| own.runs.text());
+    assert_eq!(
+        runs.collect::<Vec<_>>(),
+        ["Go to workspace 9", "foot -e top", "true"]
+    );
+    // Editing another shortcut keeps them as written.
+    let files = row(&editor, "Mod+E");
+    editor.rows[files].key = "Mod+Y".into();
+    commit(&editor, &paths).unwrap();
+    let saved = std::fs::read_to_string(paths.shortcuts()).unwrap();
+    assert!(saved.contains("Mod+F9 { focus-workspace 9; }"), "{saved}");
+    assert!(
+        saved.contains("Mod+F10 { spawn \"foot\" \"-e\" \"top\"; }"),
+        "{saved}"
+    );
 }

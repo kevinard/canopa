@@ -555,6 +555,7 @@ Applications that set a wallpaper through the Wallpaper portal hand it to the Sh
 | `canopa-shell --toggle-menu NAME` | Open a named menu, or close it if open. The shipped menus are `Applications`, `Power`, `Log out?`, `Reboot?` and `Power off?`. |
 | `canopa-shell --open-menu NAME` | Open a named menu; repeating it reopens instead of closing. |
 | `canopa-shell --open-template NAME` | Open a workspace template. |
+| `canopa-shell --launch ID` | Start an installed application by its desktop file ID, such as `org.canopa.Files.desktop`, as the launcher does. |
 | `canopa-shell --toggle-panel` | Toggle the bar's panel, Quick settings by default (Super+A). |
 | `canopa-shell --toggle-provider NAME` | Open a panel provider's panel, or close it if open. Built-in providers include `notifications` (Super+N), `wifi`, `bluetooth`, `audio`, `media` and `power`. |
 | `canopa-shell --toggle-bar` | Switch bars between staying on screen and hiding automatically, until the configuration is reloaded (Super+B). |

@@ -349,6 +349,25 @@ impl App {
                 app_effects::send_ipc_response(responder, response);
                 Task::none()
             }
+            messages::IpcEvent::Launch { id, responder } => {
+                let (response, task) = match launches::installed(&id) {
+                    Some(application) => (
+                        crate::ipc::protocol::IpcResponse::Accepted,
+                        self.launch(launches::Target {
+                            application,
+                            action: None,
+                        }),
+                    ),
+                    None => (
+                        crate::ipc::protocol::IpcResponse::Rejected {
+                            reason: format!("{id} is not an installed application"),
+                        },
+                        Task::none(),
+                    ),
+                };
+                app_effects::send_ipc_response(responder, response);
+                task
+            }
             messages::IpcEvent::DmenuSelection { request, responder } => {
                 self.handle_dmenu_selection_request(request, responder)
             }

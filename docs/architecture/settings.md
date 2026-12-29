@@ -252,6 +252,9 @@ inherited key but not remove it, so Settings stores only added, changed and remo
 bindings in `shortcuts.kdl` and generates `niri-shortcuts.kdl` from the current
 shipped defaults at each login. Unchanged shortcuts follow updates, a user binding
 wins its key, and a removed action stays removed even if its default key changes.
+Bindings in the delta that carry no shipped action are the person's own shortcuts
+(`Editor::own`); an application is stored by its desktop file ID and started with
+`canopa-shell --launch`, so it keeps working when its command line changes.
 Retired shipped actions are mapped to their replacements. A full copied binding block
 in `niri.kdl` is migrated only when the result reproduces it exactly; the previous
 file is kept as `niri.kdl.before-shortcut-changes`.

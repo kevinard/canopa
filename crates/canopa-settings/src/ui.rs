@@ -6,6 +6,7 @@ mod date_time;
 mod default_apps;
 mod focus;
 mod inhibit;
+mod keyboard;
 mod kit;
 mod launcher;
 #[cfg(debug_assertions)]
@@ -96,9 +97,11 @@ enum Message {
     ShortcutsLoaded(Result<crate::shortcuts::Editor, String>),
     ShortcutsStored(Result<crate::shortcuts::Editor, String>),
     ShortcutSearch(String),
-    ShortcutKey(usize, String),
+    ShortcutKey(shortcuts::Slot, String),
     /// Record one shortcut's keys, or go back to showing them.
-    EditShortcut(Option<usize>),
+    EditShortcut(Option<shortcuts::Slot>),
+    /// Add or remove a shortcut of the person's own.
+    OwnShortcut(shortcuts::Edit),
     /// Type the shortcut being edited instead of pressing it.
     TypeShortcut,
     /// A key pressed while a shortcut is recorded.
@@ -130,6 +133,10 @@ enum Message {
     Rotation(MonitorSlot, Transform),
     Position(MonitorSlot, bool, String),
     InputText(u8, String),
+    /// The keyboard layouts, the default one first.
+    InputLayouts(Vec<crate::keyboard_layouts::Layout>),
+    /// Find a keyboard layout to add.
+    LayoutSearch(String),
     InputNumber(u8, f64),
     InputFlag(u8, bool),
     PersonalText(u8, String),
@@ -246,9 +253,15 @@ struct State {
     clipboard: Option<crate::launcher::ClipboardEditor>,
     clipboard_notice: String,
     shortcuts: Option<Result<crate::shortcuts::Editor, String>>,
+    /// The search for a keyboard layout to add.
+    layout_query: String,
     shortcut_query: String,
     /// The shortcut being recorded, or typed when `shortcut_typing`.
-    shortcut_editing: Option<usize>,
+    shortcut_editing: Option<shortcuts::Slot>,
+    /// The shortcut being added.
+    shortcut_draft: Option<shortcuts::Draft>,
+    /// Installed applications by name, once read: desktop file ID and name.
+    shortcut_apps: Option<Vec<(String, String)>>,
     shortcut_typing: bool,
     /// The last key pressed while recording could not be a shortcut.
     shortcut_unsupported: bool,
@@ -552,8 +565,11 @@ impl State {
             clipboard: None,
             clipboard_notice: String::new(),
             shortcuts: None,
+            layout_query: String::new(),
             shortcut_query: String::new(),
             shortcut_editing: None,
+            shortcut_draft: None,
+            shortcut_apps: None,
             shortcut_typing: false,
             shortcut_unsupported: false,
             shortcut_inhibition: None,
@@ -665,6 +681,7 @@ impl State {
                     | Message::Rotation(..)
                     | Message::Position(..)
                     | Message::InputText(..)
+                    | Message::InputLayouts(..)
                     | Message::InputNumber(..)
                     | Message::InputFlag(..)
                     | Message::PersonalText(..)
@@ -870,7 +887,7 @@ impl State {
             }
             Message::ShortcutSearch(value) if !self.busy => self.shortcut_query = value,
             Message::EditShortcut(editing) => {
-                self.shortcut_editing = editing;
+                let before = std::mem::replace(&mut self.shortcut_editing, editing);
                 self.shortcut_typing = false;
                 self.shortcut_unsupported = false;
                 // Dropping the held inhibition gives the desktop its keys back.
@@ -879,6 +896,10 @@ impl State {
                     return iced::window::latest()
                         .and_then(|id| iced::window::run(id, inhibit::inhibit))
                         .map(Message::ShortcutsInhibited);
+                }
+                // The keys are shown again where they were being changed.
+                if let Some(slot) = before {
+                    return iced::widget::operation::focus(format!("{}-change", slot.id()));
                 }
             }
             // Recording may have ended before the compositor answered.
@@ -891,35 +912,33 @@ impl State {
             Message::TypeShortcut => {
                 self.shortcut_typing = true;
                 self.shortcut_inhibition = None;
-                if let Some(index) = self.shortcut_editing {
-                    return iced::widget::operation::focus(format!("settings-shortcut-{index}"));
+                if let Some(slot) = self.shortcut_editing {
+                    return iced::widget::operation::focus(slot.id());
                 }
             }
             Message::ShortcutPressed(key, modifiers) if !self.busy => {
-                let Some(index) = self.shortcut_editing.filter(|_| !self.shortcut_typing) else {
+                let Some(slot) = self.shortcut_editing.filter(|_| !self.shortcut_typing) else {
                     return Task::none();
                 };
                 match shortcuts::press(&key, modifiers) {
                     shortcuts::Press::Modifier => {}
-                    shortcuts::Press::Unsupported => self.shortcut_unsupported = true,
+                    // Only a shipped shortcut can be turned off; others are removed.
+                    shortcuts::Press::Clear if matches!(slot, shortcuts::Slot::Shipped(_)) => {
+                        let _ = self.update(Message::ShortcutKey(slot, String::new()));
+                        return self.update(Message::EditShortcut(None));
+                    }
+                    shortcuts::Press::Unsupported | shortcuts::Press::Clear => {
+                        self.shortcut_unsupported = true;
+                    }
                     shortcuts::Press::Cancel => return self.update(Message::EditShortcut(None)),
-                    shortcuts::Press::Clear => {
-                        let _ = self.update(Message::ShortcutKey(index, String::new()));
-                        return self.update(Message::EditShortcut(None));
-                    }
                     shortcuts::Press::Combination(combination) => {
-                        let _ = self.update(Message::ShortcutKey(index, combination));
+                        let _ = self.update(Message::ShortcutKey(slot, combination));
                         return self.update(Message::EditShortcut(None));
                     }
                 }
             }
-            Message::ShortcutKey(index, value) if !self.busy => {
-                if let Some(Ok(editor)) = &mut self.shortcuts
-                    && let Some(shortcut) = editor.rows.get_mut(index)
-                {
-                    shortcut.key = value.chars().take(100).collect();
-                }
-            }
+            Message::ShortcutKey(slot, value) if !self.busy => self.set_shortcut_key(slot, &value),
+            Message::OwnShortcut(edit) if !self.busy => return self.edit_own_shortcut(edit),
             Message::ResetShortcuts if !self.busy => {
                 if let Some(Ok(editor)) = &mut self.shortcuts {
                     for row in &mut editor.rows {
@@ -1041,6 +1060,14 @@ impl State {
                 1 => self.input.value.variants = value,
                 _ => self.input.value.options = value,
             },
+            Message::InputLayouts(layouts) => {
+                let input = &mut self.input.value;
+                (input.layouts, input.variants) = crate::keyboard_layouts::codes(&layouts);
+                self.layout_query.clear();
+            }
+            Message::LayoutSearch(query) => {
+                self.layout_query = query.chars().take(64).collect();
+            }
             Message::InputNumber(field, value) => match field {
                 0 => self.input.value.repeat_delay = value as u16,
                 1 => self.input.value.repeat_rate = value as u8,
@@ -1980,6 +2007,7 @@ impl State {
         let changed = page != self.page;
         if changed {
             self.shortcut_editing = None;
+            self.shortcut_draft = None;
             self.shortcut_inhibition = None;
         }
         self.page = page;
@@ -2014,10 +2042,15 @@ impl State {
         }
         if page == Page::Shortcuts && self.shortcuts.is_none() {
             let paths = self.paths.clone();
-            return task(
-                move || crate::shortcuts::Editor::load(&paths),
-                Message::ShortcutsLoaded,
-            );
+            return Task::batch([
+                task(
+                    move || crate::shortcuts::Editor::load(&paths),
+                    Message::ShortcutsLoaded,
+                ),
+                task(shortcuts::installed, |apps| {
+                    Message::OwnShortcut(shortcuts::Edit::Installed(apps.unwrap_or_default()))
+                }),
+            ]);
         }
         Task::none()
     }
@@ -2851,67 +2884,7 @@ impl State {
                 )
             }
         };
-        // One row per layout, by name; the codes stay editable below.
-        let layouts = value.layouts.clone();
-        let codes = crate::keyboard_layouts::codes(&value.layouts);
-        let single = codes.len() <= 1;
-        let mut keyboard_rows: Vec<Element<'_, Message>> = codes
-            .iter()
-            .enumerate()
-            .map(|(index, code)| {
-                let remaining = crate::keyboard_layouts::without(&layouts, code);
-                let mut lead = vec![text(crate::keyboard_layouts::name(code)).into()];
-                // The first layout is the one in use at login.
-                if index == 0 {
-                    lead.push(kit::badge(fl!("settings-input-layout-first")));
-                }
-                // The only layout cannot be removed.
-                direction::row([
-                    direction::row(lead)
-                        .spacing(8)
-                        .align_y(Alignment::Center)
-                        .width(Length::Fill)
-                        .into(),
-                    if single {
-                        space().into()
-                    } else {
-                        self.treated_action(
-                            format!("settings-input-layout-remove-{code}"),
-                            fl!("settings-input-layout-remove"),
-                            Some(Message::InputText(0, remaining)),
-                            kit::Treatment::Destructive,
-                        )
-                    },
-                ])
-                .spacing(16)
-                .align_y(Alignment::Center)
-                .into()
-            })
-            .collect();
-        keyboard_rows.push(kit::row(
-            fl!("settings-input-layouts-add-label"),
-            Some(if single {
-                fl!("settings-input-layout-only")
-            } else {
-                fl!("settings-input-layouts-switch")
-            }),
-            hinted_choice(
-                "settings-input-layout-add",
-                crate::keyboard_layouts::all()
-                    .iter()
-                    .map(|layout| layout.name.clone())
-                    .collect(),
-                None,
-                fl!("settings-input-layouts-add"),
-                move |name| {
-                    let code = crate::keyboard_layouts::all()
-                        .iter()
-                        .find(|layout| layout.name == name)
-                        .map_or(name.as_str(), |layout| layout.code.as_str());
-                    Message::InputText(0, crate::keyboard_layouts::with(&layouts, code))
-                },
-            ),
-        ));
+        let mut keyboard_rows = self.layout_rows(value);
         keyboard_rows.push(self.disclosure(
             "input-advanced",
             fl!("settings-input-advanced"),
@@ -4157,11 +4130,32 @@ fn pick<'a, V: Clone + PartialEq + 'a>(
 ) -> Element<'a, Message> {
     sized_pick(id, options, selected, kit::PICK_WIDTH, change)
 }
+/// A [`pick`] that shows `placeholder` while nothing is chosen.
+fn hinted_pick<'a, V: Clone + PartialEq + 'a>(
+    id: impl Into<String>,
+    options: Vec<(V, String)>,
+    selected: Option<V>,
+    placeholder: String,
+    change: impl Fn(V) -> Message + 'a,
+) -> Element<'a, Message> {
+    any_pick(id, options, selected, placeholder, kit::PICK_WIDTH, change)
+}
 /// A [`pick`] of a given width, for dense rows.
 fn sized_pick<'a, V: Clone + PartialEq + 'a>(
     id: impl Into<String>,
     options: Vec<(V, String)>,
     selected: Option<V>,
+    width: f32,
+    change: impl Fn(V) -> Message + 'a,
+) -> Element<'a, Message> {
+    let placeholder = fl!("settings-choice-placeholder");
+    any_pick(id, options, selected, placeholder, width, change)
+}
+fn any_pick<'a, V: Clone + PartialEq + 'a>(
+    id: impl Into<String>,
+    options: Vec<(V, String)>,
+    selected: Option<V>,
+    placeholder: String,
     width: f32,
     change: impl Fn(V) -> Message + 'a,
 ) -> Element<'a, Message> {
@@ -4176,20 +4170,13 @@ fn sized_pick<'a, V: Clone + PartialEq + 'a>(
             .find(|(value, _)| *value == selected)
             .map(|(_, label)| label.clone())
     });
-    sized_choice(
-        id,
-        labels,
-        selected,
-        fl!("settings-choice-placeholder"),
-        width,
-        move |label| {
-            let value = options
-                .iter()
-                .find(|(_, known)| *known == label)
-                .map_or_else(|| fallback.clone(), |(value, _)| value.clone());
-            change(value)
-        },
-    )
+    sized_choice(id, labels, selected, placeholder, width, move |label| {
+        let value = options
+            .iter()
+            .find(|(_, known)| *known == label)
+            .map_or_else(|| fallback.clone(), |(value, _)| value.clone());
+        change(value)
+    })
 }
 fn mode_label(mode: &niri_ipc::Mode) -> String {
     // Pixel counts are passed as text: no digit grouping.

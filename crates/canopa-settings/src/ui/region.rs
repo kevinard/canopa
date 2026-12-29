@@ -213,16 +213,10 @@ impl State {
                 let keyboard = if system.x11_layout.is_empty() {
                     fl!(
                         "settings-region-keyboard-unset",
-                        layout = crate::keyboard_layouts::name("us")
+                        layout = crate::keyboard_layouts::names("us", "")
                     )
-                } else if system.x11_variant.is_empty() {
-                    crate::keyboard_layouts::codes(&system.x11_layout)
-                        .into_iter()
-                        .map(crate::keyboard_layouts::name)
-                        .collect::<Vec<_>>()
-                        .join(", ")
                 } else {
-                    format!("{} ({})", system.x11_layout, system.x11_variant)
+                    crate::keyboard_layouts::names(&system.x11_layout, &system.x11_variant)
                 };
                 let same = system.x11_layout == layouts.layouts
                     && system.x11_variant == layouts.variants
@@ -241,11 +235,10 @@ impl State {
                             Some(fl!(
                                 "settings-region-keyboard-detail",
                                 system = keyboard,
-                                mine = crate::keyboard_layouts::codes(&layouts.layouts)
-                                    .into_iter()
-                                    .map(crate::keyboard_layouts::name)
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
+                                mine = crate::keyboard_layouts::names(
+                                    &layouts.layouts,
+                                    &layouts.variants
+                                )
                             )),
                             self.action(
                                 "settings-button-use-my-layouts-for-the-login-screen-and-console",
