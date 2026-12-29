@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $# -lt 1 ]]; then
-    echo 'usage: smoke-release.sh ARCHIVE [--require-print-runtime] [--require-print-backend] [--require-desktop-sharing] [--require-extra-portals]' >&2
+    echo 'usage: smoke-release.sh ARCHIVE [--require-print-runtime] [--require-print-backend] [--require-desktop-sharing]' >&2
     exit 2
 fi
 archive=$1
@@ -14,7 +14,6 @@ while [[ $# -gt 0 ]]; do
         --require-print-runtime) runtime_args+=(--required) ;;
         --require-print-backend) backend_args+=(--required); runtime_args+=(--required) ;;
         --require-desktop-sharing) desktop_args+=(--required) ;;
-        --require-extra-portals) desktop_args+=(--required --require-extra-portals) ;;
         *) echo "Unknown smoke option: $1" >&2; exit 2 ;;
     esac
     shift

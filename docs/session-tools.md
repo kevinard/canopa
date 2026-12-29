@@ -455,7 +455,9 @@ Keyboard & pointer). Text uses complex-script shaping, bidirectional layout and 
 fallback; install fonts for the scripts you need.
 
 Each surface publishes an AT-SPI tree for screen readers: prompt, status, request
-context and actions. Secret fields expose only bullets. Typed secrets live in locked,
+context and actions. Secret fields expose only bullets. The
+lock screen can always be read this way, but its buttons and fields accept
+accessibility actions only while Orca (49 or newer) runs; typing always works. Typed secrets live in locked,
 non-dumpable memory and are erased after use; copies made by PAM, D-Bus, GnuPG or the
 compositor are outside Canopa's control.
 

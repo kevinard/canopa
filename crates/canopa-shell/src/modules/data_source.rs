@@ -11,6 +11,7 @@ pub enum ModuleDataSourceIdentity {
     Volume,
     KeyboardLayout,
     NightLight,
+    Privacy,
 }
 
 pub trait ModuleDataSourceMapper: Send + Sync {
@@ -20,7 +21,7 @@ pub trait ModuleDataSourceMapper: Send + Sync {
 }
 
 impl ModuleDataSourceIdentity {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Media,
         Self::IdleInhibitor,
         Self::Stasis,
@@ -30,6 +31,7 @@ impl ModuleDataSourceIdentity {
         Self::Notifications,
         Self::KeyboardLayout,
         Self::NightLight,
+        Self::Privacy,
     ];
 }
 
@@ -47,7 +49,10 @@ pub struct VolumeReading {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModuleDataSourceState {
-    Media(canopa_shell::media::Snapshot),
+    Media(
+        canopa_shell::media::Snapshot,
+        Option<iced::widget::image::Handle>,
+    ),
     IdleInhibitor(super::idle_inhibitor::IdleInhibitorState),
     Stasis(canopa_widgets::idle::Snapshot),
     Battery(BatteryReading),
@@ -56,6 +61,7 @@ pub enum ModuleDataSourceState {
     Volume(VolumeReading),
     KeyboardLayout(super::keyboard_layout::Layouts),
     NightLight(canopa_services::night_light::NightLight),
+    Privacy(Vec<canopa_shell::privacy::Use>),
 }
 
 impl ModuleDataSourceState {
@@ -64,12 +70,13 @@ impl ModuleDataSourceState {
             Self::Stasis(_) => ModuleDataSourceIdentity::Stasis,
             Self::IdleInhibitor(_) => ModuleDataSourceIdentity::IdleInhibitor,
             Self::Battery(_) => ModuleDataSourceIdentity::Battery,
-            Self::Media(_) => ModuleDataSourceIdentity::Media,
+            Self::Media(..) => ModuleDataSourceIdentity::Media,
             Self::Notifications(_) => ModuleDataSourceIdentity::Notifications,
             Self::Network(_) => ModuleDataSourceIdentity::Network,
             Self::Volume(_) => ModuleDataSourceIdentity::Volume,
             Self::KeyboardLayout(_) => ModuleDataSourceIdentity::KeyboardLayout,
             Self::NightLight(_) => ModuleDataSourceIdentity::NightLight,
+            Self::Privacy(_) => ModuleDataSourceIdentity::Privacy,
         }
     }
 }

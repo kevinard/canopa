@@ -377,6 +377,11 @@ login is not offered.
 
 ## Privacy
 
+**Applications may use** turns the camera, location, printing, saving files and opening
+other applications on or off for every application that asks through the desktop
+portal. It shows when Canopa's portal backend runs. A policy set by an administrator
+cannot be changed here. See [Lockdown](portals.md#lockdown).
+
 **Application permissions** lists what the desktop portal's permission store records
 for sandboxed applications: location, camera, microphone, speakers, screenshots,
 background, notifications, and screen-sharing or remote-desktop restore grants.
@@ -390,6 +395,13 @@ Device name, hardware (model, processor, memory, graphics, disk, firmware) and s
 (operating system, kernel, Canopa version). **Rename** sets the device name through
 systemd-hostnamed. Without hostnamed the page still reads `/etc/os-release`, `/proc`
 and `/sys`.
+
+With fwupd installed, **Firmware** lists the devices its catalog knows. **Update…**
+installs a newer version after a confirmation and an authorization prompt; some
+devices finish at the next restart. **Check now** downloads the catalog again.
+
+**Format or encrypt a drive** opens GNOME Disks
+(`gnome-disk-utility`), when it is installed.
 
 ## Notifications
 

@@ -979,6 +979,7 @@ impl App {
             ModuleParams::Minimap(_) | ModuleParams::AirplaneMode | ModuleParams::NightLight => {
                 return None;
             }
+            ModuleParams::Privacy => return td::privacy_default(),
             #[cfg(test)]
             ModuleParams::None => return None,
         };

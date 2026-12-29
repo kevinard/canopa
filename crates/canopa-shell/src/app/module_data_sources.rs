@@ -80,6 +80,16 @@ const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
             )
         },
     },
+    ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::Privacy,
+        subscription: |enabled, _| {
+            if enabled {
+                crate::modules::privacy::subscription()
+            } else {
+                iced::Subscription::none()
+            }
+        },
+    },
 ];
 
 fn dbus_subscription<F>(
@@ -228,9 +238,10 @@ impl ModuleDataSourceRuntime {
     pub(super) fn handle_media_event(
         &mut self,
         snapshot: canopa_shell::media::Snapshot,
+        artwork: Option<iced::widget::image::Handle>,
     ) -> ModuleDataSourceTransition {
         if snapshot.available {
-            self.apply_source_state(ModuleDataSourceState::Media(snapshot))
+            self.apply_source_state(ModuleDataSourceState::Media(snapshot, artwork))
         } else {
             self.mark_unavailable(ModuleDataSourceIdentity::Media)
         }
@@ -276,6 +287,13 @@ impl ModuleDataSourceRuntime {
             }
             _ => None,
         }
+    }
+
+    pub(super) fn handle_privacy_uses(
+        &mut self,
+        uses: Vec<canopa_shell::privacy::Use>,
+    ) -> ModuleDataSourceTransition {
+        self.apply_source_state(ModuleDataSourceState::Privacy(uses))
     }
 
     pub(super) fn handle_stasis_event(

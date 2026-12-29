@@ -59,7 +59,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-theme`](../../crates/canopa-theme/) | library | Toolkit-free appearance: palettes, typography, UI style resolution, contrast |
 | [`canopa-ui`](../../crates/canopa-ui/) | library | Shared Iced styling, right-to-left helpers, icon handles, the AccessKit layer |
 | [`canopa-i18n`](../../crates/canopa-i18n/) | library | Fluent translations, language negotiation, ICU4X formatting |
-| [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, the freedesktop thumbnail cache |
+| [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, bounded image downloads, the freedesktop thumbnail cache |
 | [`canopa-clipboard`](../../crates/canopa-clipboard/) | library | The Wayland data-control clipboard worker shared by Shell history, Files and the portal |
 | [`canopa-capture`](../../crates/canopa-capture/) | library | Still images of every output through `ext-image-copy-capture` or `wlr-screencopy` |
 | [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, private state files, path watching, upgrade-safe executable paths |
@@ -202,6 +202,7 @@ Session-bus names Canopa processes own:
 | `org.freedesktop.impl.portal.desktop.canopa` | xdg-desktop-portal-canopa | All other portal backend interfaces, at `/org/freedesktop/portal/desktop` |
 | `org.canopa.Shell.Wallpaper` | canopa-shell | Durable wallpaper selection (`org.canopa.Shell.Wallpaper1`) |
 | `org.canopa.Shell.Media` | canopa-shell | The selected MPRIS player, read by media keys and the lock screen |
+| `org.canopa.Shell.Privacy` | canopa-shell | Who records the screen, a camera or the microphone, read by the indicators' panel |
 | `org.kde.StatusNotifierWatcher` | canopa-shell | Tray host, while a tray module is placed |
 | `org.canopa.Settings` | canopa-settings | Single Settings window: `Activate`, `OpenPage` |
 | `org.freedesktop.FileManager1` | canopa-files | File manager interface (activation file installed opt-in on Arch) |
@@ -232,7 +233,7 @@ separate **provider** processes that the Shell starts when a panel opens and
 closes when it closes. They speak the panel protocol over stdin/stdout; see
 [panel-protocol.md](panel-protocol.md). Built-in providers are
 `canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider`,
-`canopa-shell --hardware-panel bluetooth|power`, and
+`canopa-shell --hardware-panel bluetooth|power|privacy`, and
 `canopa-notify panel-provider` for the Notification Center. The Shell looks for
 each beside its own executable first, then on `PATH`.
 

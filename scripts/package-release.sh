@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 usage() {
-    echo 'usage: package-release.sh BUILD_DIR OUTPUT_DIR [--cups-runtime BUILD_RECEIPT] [--cups-ipp-backend BUILD_RECEIPT] [--desktop-niri BUILD_RECEIPT --desktop-frontend BUILD_RECEIPT [--extra-portals]]' >&2
+    echo 'usage: package-release.sh BUILD_DIR OUTPUT_DIR [--cups-runtime BUILD_RECEIPT] [--cups-ipp-backend BUILD_RECEIPT] [--desktop-niri BUILD_RECEIPT --desktop-frontend BUILD_RECEIPT]' >&2
 }
 if [[ $# -lt 2 ]]; then
     usage
@@ -14,7 +14,6 @@ cups_receipt=
 backend_receipt=
 niri_receipt=
 frontend_receipt=
-extra_portals=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --cups-runtime)
@@ -37,7 +36,6 @@ while [[ $# -gt 0 ]]; do
             frontend_receipt=$(realpath -- "$2")
             shift 2
             ;;
-        --extra-portals) extra_portals=true; shift ;;
         *) usage; exit 2 ;;
     esac
 done
@@ -47,10 +45,6 @@ if [[ -n $backend_receipt && -z $cups_receipt ]]; then
 fi
 if [[ -n $niri_receipt && -z $frontend_receipt || -z $niri_receipt && -n $frontend_receipt ]]; then
     echo '--desktop-niri and --desktop-frontend must be supplied together' >&2
-    exit 2
-fi
-if [[ $extra_portals == true && -z $niri_receipt ]]; then
-    echo '--extra-portals requires --desktop-niri and --desktop-frontend' >&2
     exit 2
 fi
 build_dir=$(realpath -- "$build_input")
@@ -77,9 +71,7 @@ install -m755 "$build_dir/canopa-shell" "$build_dir/canopa-wifi-provider" \
 install -m755 scripts/portal-config.py "$dest/bin/canopa-portal-config"
 install -m644 packaging/portal/*.portal "$dest/share/xdg-desktop-portal/portals/"
 if [[ -n $niri_receipt ]]; then
-    desktop_args=(--niri-build "$niri_receipt" --frontend-build "$frontend_receipt")
-    if [[ $extra_portals == true ]]; then desktop_args+=(--extra-portals); fi
-    python3 scripts/package-desktop-sharing.py "$dest" "${desktop_args[@]}"
+    python3 scripts/package-desktop-sharing.py "$dest" --niri-build "$niri_receipt" --frontend-build "$frontend_receipt"
 fi
 install -m644 packaging/portal/*.service "$dest/share/dbus-1/services/"
 install -m644 packaging/file-manager/org.freedesktop.FileManager1.service "$dest/share/dbus-1/services/"

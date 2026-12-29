@@ -98,12 +98,13 @@ mod config_tests {
             vec!["launcher", "overview", "workspaces", "taskbar"]
         );
         assert!(config.bars[0].modules.center.is_empty());
-        // The shipped bar shows status at a glance: tray, network, volume and
-        // battery (hidden without a battery) sit above the existing controls.
+        // The shipped bar shows status at a glance: tray, recordings,
+        // network, volume and battery (hidden without a battery) sit above the existing controls.
         assert_eq!(
             config.bars[0].modules.end,
             vec![
                 "tray",
+                "privacy",
                 "network",
                 "volume",
                 "battery",

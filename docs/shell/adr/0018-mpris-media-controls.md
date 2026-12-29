@@ -36,7 +36,7 @@ canceling them releases that work. The provider preserves partially read host
 frames across metadata updates. Errors are shown in the panel, and controls appear
 only when the player advertises the relevant MPRIS capability.
 
-The first version omits artwork, seeking, queue management, shuffle/repeat and
+[ADR 0035](0035-media-artwork-and-position.md) adds artwork and seeking. The first version omits artwork, seeking, queue management, shuffle/repeat and
 per-player volume. These can be added when needed without making the shell a
 media player. See [the user guide](../../shell.md) and the
 [MPRIS player interface](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html).

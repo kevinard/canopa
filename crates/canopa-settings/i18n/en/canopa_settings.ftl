@@ -79,7 +79,7 @@ settings-page-users-keywords = accounts, user, password, picture, avatar, full n
 
 settings-page-privacy-title = Privacy
 settings-page-privacy-description = Review what applications may use, and what starts when you log in.
-settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke
+settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke, printing, lockdown, disable
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Do not disturb, its schedule, and each application's notifications.
@@ -103,7 +103,7 @@ settings-page-widgets-keywords = bar, panel, modules, layout, lock screen, shell
 
 settings-page-about-title = About
 settings-page-about-description = This computer's name, hardware and software.
-settings-page-about-keywords = system, information, device name, hostname, computer name, version, operating system, kernel, hardware, model, processor, cpu, memory, ram, graphics, gpu, disk, storage, firmware
+settings-page-about-keywords = system, information, device name, hostname, computer name, version, operating system, kernel, hardware, model, processor, cpu, memory, ram, graphics, gpu, disk, storage, firmware, firmware update, fwupd, bios, format, encrypt, usb, disks
 
 # Debug builds only.
 settings-page-live-example-title = Live page example
@@ -1123,6 +1123,30 @@ settings-about-build = Build
 settings-about-kernel = Kernel
 # The version of an operating system without releases, such as Arch Linux.
 settings-about-rolling = Rolling release
+settings-about-format-drive = Format or encrypt a drive
+settings-about-open-disks = Open Disks
+settings-about-not-installed = Not installed
+
+settings-firmware-up-to-date = Up to date
+settings-firmware-update = Update…
+# $version is the installed version, $update the one that can be installed.
+settings-firmware-available = { $version }, { $update } available
+# $available is settings-firmware-available.
+settings-firmware-restarts = { $available } · restarts the computer
+settings-firmware-shuts-down = { $available } · needs a shutdown
+settings-firmware-waiting-restart = Restart to finish the update
+settings-firmware-waiting-shutdown = Shut down to finish the update
+settings-firmware-confirm = Keep the computer plugged in, and don’t turn it off while the update runs.
+settings-firmware-confirm-button = Update
+settings-firmware-cancel = Cancel
+settings-firmware-look = Look for updates
+settings-firmware-check = Check now
+# $when is relative, such as “2 hours ago”.
+settings-firmware-checked = Last checked { $when }
+settings-firmware-missing = fwupd is not installed.
+settings-firmware-timed-out = fwupd did not answer in time.
+settings-firmware-unexpected = fwupd gave an unexpected answer.
+settings-firmware-failed = fwupd could not do this.
 
 ## Privacy
 
@@ -1138,6 +1162,14 @@ settings-privacy-entry-not-saved = The entry could not be saved.
 settings-privacy-entry-not-saved-because = The entry could not be saved: { $error }
 settings-error-session-bus = The session bus is not reachable.
 settings-privacy-revoke-only = This permission can only be revoked.
+settings-privacy-features = Applications may use
+settings-privacy-features-hint = Applies to applications that ask through the desktop portal.
+settings-privacy-feature-printing = Printing
+settings-privacy-feature-saving = Saving files
+settings-privacy-feature-opening = Opening other applications
+settings-privacy-feature-off = Off for every application
+settings-privacy-feature-managed = Your administrator set this policy, so it can’t be changed here.
+settings-privacy-portal-missing = Canopa’s portal backend is not running.
 settings-privacy-location = Location
 settings-privacy-camera = Camera
 settings-privacy-microphone = Microphone

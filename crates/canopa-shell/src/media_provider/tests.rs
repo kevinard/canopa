@@ -17,12 +17,17 @@ fn state() -> Snapshot {
         can_pause: true,
         can_next: false,
         can_previous: false,
+        position: None,
+        length_ms: 0,
+        can_seek: false,
+        art: None,
     };
     Snapshot {
         available: true,
         selected: Some(p.id.clone()),
         players: vec![p],
         pinned: false,
+        artwork: None,
     }
 }
 
@@ -43,6 +48,9 @@ fn event(revision: u64, target: InteractionTarget, key: &str, value: Option<&str
 fn panel_only_advertises_supported_actions_and_rejects_retired_revisions() {
     let mut panel = MediaPanel::default();
     let mut state = state();
+    let mut second = state.players[0].clone();
+    second.id.bus.push('2');
+    state.players.push(second);
     let view = panel.publish(&state, None).unwrap();
     let Content::Rich(content) = &view.content else {
         panic!("rich media panel")
@@ -72,7 +80,9 @@ fn panel_only_advertises_supported_actions_and_rejects_retired_revisions() {
     ));
     let select = event(
         view.revision,
-        InteractionTarget::Section { id: "media".into() },
+        InteractionTarget::Section {
+            id: "players".into(),
+        },
         "player",
         Some("0"),
     );
@@ -84,6 +94,56 @@ fn panel_only_advertises_supported_actions_and_rejects_retired_revisions() {
     panel.publish(&state, None).unwrap();
     assert!(panel.request(&pause).is_none());
     assert!(panel.request(&select).is_none());
+}
+
+#[test]
+fn a_track_shows_its_picture_and_moves_within_its_length() {
+    let mut panel = MediaPanel::default();
+    let mut state = state();
+    state.artwork = Some("/run/cover".into());
+    let live = panel.publish(&state, None).unwrap();
+    let Content::Rich(content) = &live.content else {
+        panic!("rich media panel")
+    };
+    assert_eq!(content.sections.len(), 1, "one player leaves no choice");
+    let track = &content.sections[0].items[0];
+    assert_eq!(track.body.as_deref(), Some("Artist"));
+    assert!(track.slider.is_none(), "a stream has nowhere to move to");
+
+    let player = &mut state.players[0];
+    player.length_ms = 247_900;
+    player.can_seek = true;
+    player.position = Some(Position {
+        ms: 83_400,
+        at_ms: 7,
+        rate: 1000,
+    });
+    let view = panel.publish(&state, None).unwrap();
+    let Content::Rich(content) = &view.content else {
+        panic!("rich media panel")
+    };
+    let track = &content.sections[0].items[0];
+    let playback = track.playback.as_ref().unwrap();
+    assert_eq!(playback.artwork.as_deref(), Some("/run/cover"));
+    assert_eq!((playback.position_ms, playback.at_ms), (83_400, 7));
+    let slider = track.slider.as_ref().unwrap();
+    assert_eq!((slider.value, slider.max), (83, 247));
+    let seek = |value| {
+        event(
+            view.revision,
+            InteractionTarget::Item { id: "track".into() },
+            "seek",
+            Some(value),
+        )
+    };
+    assert!(matches!(
+        panel.request(&seek("120")),
+        Some(Request::Seek {
+            position_ms: 120_000,
+            ..
+        })
+    ));
+    assert!(panel.request(&seek("248")).is_none());
 }
 
 #[tokio::test]

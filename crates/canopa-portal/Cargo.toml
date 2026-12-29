@@ -11,7 +11,7 @@ default = ["desktop", "accessibility-testing"]
 # Native AT-SPI acceptance helpers for the lib tests. A dev-dependency would
 # pull Iced into the core (--no-default-features) test profile.
 accessibility-testing = ["desktop", "canopa-ui/accessibility-testing"]
-desktop = ["dep:iced", "dep:canopa-capture", "dep:canopa-clipboard", "dep:canopa-ui", "canopa-ui/accessibility", "dep:canopa-files", "dep:canopa-apps", "dep:canopa-services", "dep:canopa-assets", "dep:whoami", "dep:image", "dep:sha2", "dep:tempfile", "dep:base64", "dep:reqwest", "dep:pipewire", "dep:reis", "dep:libloading"]
+desktop = ["dep:iced", "dep:canopa-capture", "dep:canopa-clipboard", "dep:canopa-ui", "canopa-ui/accessibility", "dep:canopa-files", "dep:canopa-apps", "dep:canopa-services", "dep:canopa-assets", "dep:whoami", "dep:image", "dep:sha2", "dep:tempfile", "dep:base64", "dep:pipewire", "dep:reis", "dep:libloading"]
 
 [[bin]]
 name = "xdg-desktop-portal-canopa"
@@ -41,7 +41,7 @@ canopa-ui = { workspace = true, optional = true }
 iced = { workspace = true, optional = true, features = ["tiny-skia"] }
 canopa-apps = { workspace = true, optional = true }
 canopa-services = { workspace = true, optional = true }
-canopa-assets = { workspace = true, optional = true, features = ["svg"] }
+canopa-assets = { workspace = true, optional = true, features = ["remote", "svg"] }
 canopa-capture = { workspace = true, optional = true }
 canopa-clipboard = { workspace = true, optional = true }
 canopa-file.workspace = true
@@ -51,8 +51,7 @@ image = { workspace = true, optional = true, features = ["gif", "webp"] }
 sha2 = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
-reqwest = { workspace = true, optional = true }
-pipewire = { version = "0.9.2", optional = true, features = ["v0_3_64"] }
+pipewire = { workspace = true, optional = true }
 reis = { workspace = true, optional = true }
 libc.workspace = true
 libloading = { version = "0.8.9", optional = true }

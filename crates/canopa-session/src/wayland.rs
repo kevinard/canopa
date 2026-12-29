@@ -265,9 +265,10 @@ fn initialize(
     };
     let accessibility = ui.as_ref().map(|_| {
         let sender = updates.clone();
-        canopa_session_ui::accessibility::Accessibility::new(&fl!("lock-title"), move |request| {
+        let send = canopa_session_ui::accessibility::while_screen_reader_runs(move |request| {
             let _ = sender.send(Update::Accessibility(request));
-        })
+        });
+        canopa_session_ui::accessibility::Accessibility::new(&fl!("lock-title"), send)
     });
     let graphics = canopa_session_ui::presentation::Graphics::new(
         &conn,

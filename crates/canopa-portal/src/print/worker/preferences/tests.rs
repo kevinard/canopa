@@ -48,6 +48,7 @@ fn caps() -> Capabilities {
         colors: vec![false, true],
         default_color: Some(false),
         formats: vec!["application/pdf".into()],
+        resolution_limited: false,
         controls: Box::new(Controls {
             source: control(&["tray-1", "manual"]),
             paper_type: control(&["stationery", "labels"]),

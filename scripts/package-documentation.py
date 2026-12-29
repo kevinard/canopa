@@ -12,6 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = {
     "README.md": "share/canopa/README.md",
     "LICENSES.md": "share/canopa/LICENSES.md",
+    "LICENSE-MIT": "share/canopa/LICENSE-MIT",
+    "LICENSE-APACHE": "share/canopa/LICENSE-APACHE",
     "config/canopa.kdl": "share/canopa/canopa.kdl",
     **{f"docs/{name}.md": f"share/canopa/{name}.md" for name in (
         "building", "installation", "configuration", "theme-customization", "shell", "launcher",

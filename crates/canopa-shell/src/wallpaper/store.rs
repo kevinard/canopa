@@ -110,6 +110,16 @@ pub(super) struct Store {
     root: PathBuf,
 }
 
+/// The store's lock. A process being started holds a copy of every descriptor
+/// until it runs its program, so closing ours alone could leave the lock held.
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 impl Store {
     pub(super) fn discover() -> io::Result<Self> {
         let state = std::env::var_os("XDG_STATE_HOME")
@@ -127,7 +137,7 @@ impl Store {
         })
     }
 
-    fn acquire(&self, create: bool, wait: bool) -> io::Result<Option<File>> {
+    fn acquire(&self, create: bool, wait: bool) -> io::Result<Option<Lock>> {
         if !create && !self.root.try_exists()? {
             return Ok(None);
         }
@@ -155,7 +165,7 @@ impl Store {
         } else {
             lock.try_lock().map_err(io::Error::other)?;
         }
-        Ok(Some(lock))
+        Ok(Some(Lock(lock)))
     }
 
     fn selection(&self) -> io::Result<Selection> {

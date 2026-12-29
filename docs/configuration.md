@@ -338,7 +338,7 @@ modules {
 
 Types: `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
 `idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
-`night-light`, `notifications`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
+`night-light`, `notifications`, `privacy`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
 
 Keys every module accepts:
 
@@ -393,6 +393,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
 | `night-light` | none (a Quick settings tile; hidden when no display can change its colors) | `{value}` (`Until 07:12`), `{label}`, `{state}` | |
 | `notifications` | | `{value}` (count, or `?`), `{state}`, `{label}` | `available`, `dnd`, `unavailable` |
+| `privacy` | none (hidden while nothing records) | | |
 | `script` | `command`; `interval` seconds, at least 1 | `{output}` | |
 | `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |

@@ -125,6 +125,21 @@ shell-notifications-unavailable = Notifications indisponibles
 shell-notifications-banners-paused = Bannières suspendues · { $detail }
 shell-notifications-banners-allowed = Bannières autorisées
 
+## Privacy module: who records right now
+
+shell-privacy-title = En cours d’utilisation
+shell-privacy-screen = Écran
+shell-privacy-camera = Caméra
+shell-privacy-microphone = Microphone
+shell-privacy-used-by = { $kind } : { $applications }
+shell-privacy-unknown-application = Application inconnue
+shell-privacy-window = Une fenêtre
+shell-privacy-just-started = À l’instant
+shell-privacy-nothing = Aucun enregistrement en cours
+shell-privacy-stop = Arrêter
+shell-privacy-sound = Son…
+shell-privacy-action-failed = Cela n’a pas fonctionné. Réessayez.
+
 ## Idle inhibitor module
 
 shell-idle-help-off = Maintien de l’éveil désactivé · Cliquer pour garder l’écran allumé
@@ -358,7 +373,7 @@ shell-audio-too-many-changes = Trop de modifications du son sont en attente. Veu
 
 ## Media provider
 
-shell-media-now-playing = En cours de lecture
+shell-media-position = Position
 shell-media-automatic = Automatique
 shell-media-player = Lecteur
 shell-media-player-option = { $player } · { $status }

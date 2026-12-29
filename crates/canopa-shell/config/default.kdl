@@ -150,7 +150,9 @@ bar "main" {
         // it hides with a single layout.
         // Network, volume and battery form one status group that opens Quick
         // settings; add "system" for a separate Quick settings button.
-        end "tray" "network" "volume" "battery" "notifications" "clock"
+        // "privacy" shows an icon for each kind of recording in progress (screen,
+        // camera, microphone) and takes no room otherwise.
+        end "tray" "privacy" "network" "volume" "battery" "notifications" "clock"
     }
 
     // Default panel content for this bar.
@@ -335,6 +337,10 @@ modules {
     }
     // Manual keep-awake control in Quick settings, initially off.
     module "idle-inhibitor"
+    // Who uses the screen, camera or microphone right now. Click lists them.
+    module "privacy" {
+        ui { padding 6 0; }
+    }
     // Airplane mode switches every radio off through rfkill; it hides on
     // machines without radios.
     module "airplane-mode"

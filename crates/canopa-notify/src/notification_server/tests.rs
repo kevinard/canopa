@@ -27,7 +27,8 @@ impl ServerFixture {
             .build()
             .await
             .unwrap();
-        attach_with_ids(server.clone(), daemon.clone(), ids)
+        let sandboxes = Sandboxes::for_test(temp.path().join("flatpak"));
+        attach_with_ids(server.clone(), daemon.clone(), ids, sandboxes)
             .await
             .unwrap();
         let proxy = zbus::Proxy::new_owned(
@@ -521,6 +522,47 @@ async fn client_disconnect_preserves_session_global_live_replacement() {
         .await
         .unwrap();
     assert!(fixture.daemon.snapshot().await.unwrap().active.is_empty());
+}
+
+#[tokio::test]
+async fn a_program_cannot_pass_for_a_sandboxed_application() {
+    let ids = NotificationSenderIds::new();
+    let fixture = ServerFixture::new("Impersonation", ids.clone()).await;
+    std::fs::create_dir_all(fixture.temp.path().join("flatpak/org.example.Chat")).unwrap();
+    fixture
+        .daemon
+        .upsert_user_rule(canopa_notify::UserRule::for_app(
+            "org.example.Chat",
+            canopa_notify::DeliveryOutcome::Dropped,
+        ))
+        .await
+        .unwrap();
+    // This process claims the name from outside the application's sandbox.
+    let hints = HashMap::from([(
+        "desktop-entry",
+        zbus::zvariant::Value::from("org.example.Chat"),
+    )]);
+    let none = Vec::<String>::new();
+    let id: u32 = fixture
+        .proxy
+        .call("Notify", &("Chat", 0u32, "", "Hi", "", none, hints, 0i32))
+        .await
+        .unwrap();
+    let thread = fixture.daemon.snapshot().await.unwrap().active.remove(0);
+    let notification = &thread.accepted_notification;
+    assert_eq!(notification.app_identity, "unverified:org.example.Chat");
+    assert_eq!(notification.app_name, "Chat (unverified)");
+    let log = fixture.daemon.delivery_decision_logs().await.remove(0);
+    assert!(!log.verified && log.app_identity == notification.app_identity);
+
+    // Nor may it replace or close what the application itself sent.
+    ids.own(thread.id, "org.example.Chat".into());
+    const DENIED: &str = "org.freedesktop.DBus.Error.AccessDenied";
+    assert_dbus_error(fixture.notify(id, "Changed").await, DENIED);
+    let closed: zbus::Result<()> = fixture.proxy.call("CloseNotification", &(id,)).await;
+    assert_dbus_error(closed, DENIED);
+    let active = fixture.daemon.snapshot().await.unwrap().active;
+    assert_eq!(active[0].accepted_notification.summary, "Hi");
 }
 
 #[derive(Clone, Debug)]

@@ -9,6 +9,7 @@ pub mod date_time;
 pub mod default_apps;
 pub mod display;
 pub mod file_page;
+pub mod firmware;
 #[cfg(feature = "desktop")]
 pub mod gtk_interface;
 pub mod identify;
