@@ -1,8 +1,10 @@
 use crate::native::{Event, Runtime};
 use canopa_session_ui::{
+    process::{self, Program},
     settings::Settings,
     view::{
-        AuthenticationPanel, Control, ControlKind, Emblem, Prompt, SessionView, request_summary,
+        AuthenticationPanel, Control, ControlKind, Emblem, Prompt, Requester, SessionView,
+        request_summary,
     },
 };
 use std::time::{Duration, Instant};
@@ -27,8 +29,8 @@ pub struct Controller {
     action: String,
     description: String,
     subject_pid: Option<u32>,
-    /// The requesting program's name, as the agent read it for this request.
-    subject_name: Option<String>,
+    /// The requesting program, as the agent read it for this request.
+    subject: Option<Subject>,
     policy_publisher: String,
     notice: String,
     prompt: Option<Prompt>,
@@ -53,6 +55,7 @@ impl Controller {
             list_actions: false,
             checked_control: None,
             choice_details: Default::default(),
+            requester: None,
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
@@ -69,7 +72,7 @@ impl Controller {
             action: String::new(),
             description: String::new(),
             subject_pid: None,
-            subject_name: None,
+            subject: None,
             policy_publisher: String::new(),
             notice: String::new(),
             prompt: None,
@@ -120,7 +123,7 @@ impl Controller {
                 self.prompt = None;
                 self.action = action;
                 self.subject_pid = subject_pid;
-                self.subject_name = None;
+                self.subject = None;
                 self.policy_publisher.clear();
                 self.description = message
                     .chars()
@@ -231,7 +234,7 @@ impl Controller {
         self.action.clear();
         self.description.clear();
         self.subject_pid = None;
-        self.subject_name = None;
+        self.subject = None;
         self.policy_publisher.clear();
         self.details = None;
         self.notice.clear();
@@ -254,11 +257,12 @@ impl Controller {
         };
         panel.account = None;
         // Who asked comes first, under what is asked.
-        panel.subtitle = match (&self.subject_name, self.details.is_some()) {
+        panel.requester = self.subject.as_ref().map(Subject::requester);
+        panel.subtitle = if self.details.is_some() {
             // The details keep the decision in view; the requester is a row there.
-            (_, true) => fl!("polkit-request-details"),
-            (Some(name), _) => fl!("polkit-requested-by", name = name.as_str()),
-            _ => fl!("polkit-subtitle"),
+            fl!("polkit-request-details")
+        } else {
+            fl!("polkit-subtitle")
         };
         self.ui.custom.clear();
         self.ui.prompt = if self.details.is_none() {
@@ -304,15 +308,14 @@ impl Controller {
                 })
                 .or_else(|| selected_uid.map(|uid| fl!("polkit-uid", uid = uid.to_string())))
                 .unwrap_or_default();
-            let process =
-                self.subject_pid
-                    .map_or_else(String::new, |pid| match &self.subject_name {
-                        // The name first; the process on a secondary line.
-                        Some(name) => {
-                            format!("{name}\n{}", fl!("polkit-process", pid = pid.to_string()))
-                        }
-                        None => fl!("polkit-process", pid = pid.to_string()),
-                    });
+            let process = self.subject_pid.map_or_else(String::new, |pid| {
+                let process = fl!("polkit-process", pid = pid.to_string());
+                match &self.subject {
+                    // The program first; the process on the last line.
+                    Some(subject) => format!("{}\n{process}", subject.lines()),
+                    None => process,
+                }
+            });
             // What is asked, by whom and as whom first; identifiers after.
             facts = [
                 (fl!("polkit-fact-requester"), process),
@@ -326,6 +329,12 @@ impl Controller {
             Vec::new()
         } else {
             self.ui.custom.insert("action".into(), self.action.clone());
+            if let Some(subject) = &self.subject {
+                self.ui.custom.insert(
+                    "subject-name".into(),
+                    fl!("polkit-requested-by", name = subject.lines()),
+                );
+            }
             if !self.description.is_empty()
                 && !self.description.contains('\n')
                 && self.description.chars().count() <= 40
@@ -384,9 +393,6 @@ impl Controller {
                     "subject-process".into(),
                     fl!("polkit-process", pid = pid.to_string()),
                 );
-            }
-            if let Some(name) = &self.subject_name {
-                self.ui.custom.insert("subject-name".into(), name.clone());
             }
             self.ui
                 .custom
@@ -548,10 +554,19 @@ impl Controller {
             self.refresh();
         }
     }
-    /// Name the program that asked, for the current request only.
-    pub fn subject_name(&mut self, generation: u64, name: Option<String>) {
+    /// Show the program that asked, for the current request only.
+    pub fn subject(&mut self, generation: u64, subject: Subject) {
         if generation == self.generation && self.active() {
-            self.subject_name = name;
+            self.subject = Some(subject);
+        }
+    }
+    /// Name the package of the program that asked.
+    pub fn package(&mut self, generation: u64, package: String) {
+        if generation == self.generation
+            && let Some(subject) = &mut self.subject
+        {
+            subject.package = Some(package);
+            self.refresh();
         }
     }
 
@@ -581,18 +596,120 @@ impl Controller {
             name: "Alex Morgan".into(),
             rgba: None,
         });
-        c.subject_name(1, Some("Advanced Network Configuration".into()));
+        c.subject(
+            1,
+            Subject {
+                name: "Advanced Network Configuration".into(),
+                program: Program::Installed("/usr/bin/nm-connection-editor".into()),
+                package: Some("network-manager-applet".into()),
+            },
+        );
         c.refresh();
         Ok(c)
     }
 }
 
-/// The requesting program's application name from its desktop entry, else its
-/// program name. Read once per request for display; the process can choose it.
-pub fn process_name(pid: u32) -> Option<String> {
-    let program = canopa_session_ui::process::program_name(pid)?;
-    let applications = canopa_apps::discover_choice_metadata().unwrap_or_default();
-    Some(application_name(&applications, &program).unwrap_or(program))
+/// The program that asked for authorization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Subject {
+    /// From the file an installed program runs, else what the program calls itself.
+    name: String,
+    program: Program,
+    /// The package of an installed program, once it is known.
+    package: Option<String>,
+}
+
+impl Subject {
+    /// Look at process `pid`. Read once per request.
+    pub fn read(pid: u32) -> Self {
+        let program = process::program(pid);
+        let own = match &program {
+            Program::Installed(path) | Program::Replaced(path) => path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+            Program::Other(_) | Program::Unknown => None,
+        };
+        let name = own
+            .or_else(|| process::program_name(pid))
+            .unwrap_or_default();
+        let applications = canopa_apps::discover_choice_metadata().unwrap_or_default();
+        Self {
+            name: application_name(&applications, &name).unwrap_or(name),
+            program,
+            package: None,
+        }
+    }
+
+    /// The file to look up in the package database.
+    pub fn installed(&self) -> Option<&std::path::Path> {
+        match &self.program {
+            Program::Installed(path) => Some(path),
+            _ => None,
+        }
+    }
+
+    fn requester(&self) -> Requester {
+        let path = match &self.program {
+            Program::Installed(path) | Program::Replaced(path) | Program::Other(path) => {
+                // A path cannot draw outside its line.
+                Some(path.to_string_lossy().replace(char::is_control, " "))
+            }
+            Program::Unknown => None,
+        };
+        let claim = || {
+            if self.name.is_empty() {
+                String::new()
+            } else {
+                fl!("polkit-program-claims", name = self.name.as_str())
+            }
+        };
+        match &self.program {
+            Program::Installed(file) => Requester {
+                title: self.name.clone(),
+                note: if process::runs_scripts(file) {
+                    fl!("polkit-program-scripts")
+                } else if let Some(package) = &self.package {
+                    fl!("polkit-program-package", package = package.as_str())
+                } else {
+                    fl!("polkit-program-installed")
+                },
+                path,
+                warning: false,
+            },
+            Program::Replaced(_) => Requester {
+                title: self.name.clone(),
+                note: fl!("polkit-program-replaced"),
+                path,
+                warning: false,
+            },
+            Program::Other(_) => Requester {
+                title: fl!("polkit-program-other"),
+                note: claim(),
+                path,
+                warning: true,
+            },
+            Program::Unknown => Requester {
+                title: fl!("polkit-program-unknown"),
+                note: claim(),
+                path,
+                warning: true,
+            },
+        }
+    }
+
+    /// Everything the card shows, for the details and for screen readers.
+    fn lines(&self) -> String {
+        let requester = self.requester();
+        [
+            Some(requester.title),
+            requester.path,
+            Some(requester.note).filter(|note| !note.is_empty()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+    }
 }
 
 /// The display name of the desktop entry whose program is `program`.
@@ -838,18 +955,43 @@ mod tests {
         );
         assert_eq!(application_name(&apps, "pkexec"), None);
         let mut c = controller();
-        c.subject_name(c.generation, Some("Advanced Network Configuration".into()));
-        c.refresh();
-        assert_eq!(
-            c.ui.custom["subject-name"],
-            "Advanced Network Configuration"
+        let subject = |name: &str, program| Subject {
+            name: name.into(),
+            program,
+            package: None,
+        };
+        let shown = |c: &Controller| {
+            let panel = c.ui.authentication_panel.as_ref().unwrap();
+            panel.requester.clone().unwrap()
+        };
+        let editor = Program::Installed("/usr/bin/nm-connection-editor".into());
+        c.subject(
+            c.generation,
+            subject("Advanced Network Configuration", editor),
         );
-        // A later request starts without the previous requester's name.
-        c.subject_name(c.generation + 1, Some("Stale".into()));
         c.refresh();
-        assert_ne!(
-            c.ui.custom.get("subject-name").map(String::as_str),
-            Some("Stale")
+        assert!(!shown(&c).warning && shown(&c).note == fl!("polkit-program-installed"));
+        c.package(c.generation, "network-manager-applet".into());
+        assert!(shown(&c).note.contains("network-manager-applet"));
+        assert!(c.ui.custom["subject-name"].contains("/usr/bin/nm-connection-editor"));
+        // A later request starts without the previous requester.
+        c.package(c.generation + 1, "stale".into());
+        assert!(!shown(&c).note.contains("stale"));
+
+        // A script's interpreter is installed, which says nothing about the script.
+        let python = Program::Installed("/usr/bin/python3.14".into());
+        c.subject(c.generation, subject("python3.14", python));
+        c.package(c.generation, "python".into());
+        assert_eq!(shown(&c).note, fl!("polkit-program-scripts"));
+
+        let copy = Program::Other("/home/alex/net-fix".into());
+        c.subject(
+            c.generation,
+            subject("Advanced Network Configuration", copy),
         );
+        c.refresh();
+        assert!(shown(&c).warning);
+        assert_eq!(shown(&c).title, fl!("polkit-program-other"));
+        assert!(shown(&c).note.contains("Advanced Network Configuration"));
     }
 }
