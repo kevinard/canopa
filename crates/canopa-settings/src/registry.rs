@@ -327,6 +327,8 @@ pub static PAGES: &[Entry] = &[
             "clock",
             "text size",
             "font",
+            "icons",
+            "cursor",
             "motion",
             "animation",
         ],

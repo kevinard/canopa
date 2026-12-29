@@ -9,16 +9,64 @@ pub struct Personal {
     pub text_scale: u16,
     pub reduced_motion: bool,
     pub high_contrast: bool,
+    /// The lock screen's own font; `None` follows the appearance.
+    pub lock_font: Option<String>,
+    /// The fonts as read, so a theme's are only pinned by a choice made here.
+    saved_fonts: Fonts,
 }
+
+/// The interface and fixed-width fonts of an appearance.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Fonts {
+    interface: Vec<String>,
+    monospace: Option<String>,
+}
+impl Fonts {
+    fn of(appearance: &Appearance) -> Self {
+        let typography = appearance.typography();
+        Self {
+            interface: typography.family.clone(),
+            monospace: typography.monospace.clone(),
+        }
+    }
+}
+
 impl Personal {
     pub fn from_lock(lock: canopa_session_ui::settings::Settings) -> Self {
         Self {
+            saved_fonts: Fonts::of(&lock.appearance),
+            // Naming the interface's font means following it.
+            lock_font: Some(lock.font.clone())
+                .filter(|font| lock.appearance.typography().family.first() != Some(font)),
             appearance: lock.appearance.clone(),
             text_scale: lock.appearance.text_scale(),
             reduced_motion: lock.appearance.reduced_motion(),
             high_contrast: lock.appearance.high_contrast(),
             lock,
         }
+    }
+
+    /// The family of ordinary text.
+    pub fn interface_font(&self) -> &str {
+        self.appearance
+            .typography()
+            .family
+            .first()
+            .map_or("sans-serif", String::as_str)
+    }
+    /// Put `family` first and keep the other families as fallbacks.
+    pub fn set_interface_font(&mut self, family: String) {
+        let families = &mut self.typography_mut().family;
+        let fallbacks = std::mem::take(families).into_iter().skip(1);
+        *families = std::iter::once(family.clone())
+            .chain(fallbacks.filter(|known| *known != family))
+            .collect();
+    }
+    pub fn set_monospace_font(&mut self, family: Option<String>) {
+        self.typography_mut().monospace = family;
+    }
+    fn typography_mut(&mut self) -> &mut canopa_theme::Typography {
+        &mut std::sync::Arc::make_mut(&mut self.appearance.customization).typography
     }
 
     pub fn load(snapshot: &Snapshot) -> Result<Self> {
@@ -76,6 +124,20 @@ impl Personal {
         if self.high_contrast || appearance.get("high-contrast").is_some() {
             put(appearance, "high-contrast", Some(self.high_contrast.into()));
         }
+        let fonts = Fonts::of(&self.appearance);
+        if fonts != self.saved_fonts {
+            let typography = block(appearance, "typography")?;
+            if fonts.interface != self.saved_fonts.interface {
+                put_all(
+                    typography,
+                    "family",
+                    fonts.interface.into_iter().map(Into::into),
+                );
+            }
+            if fonts.monospace != self.saved_fonts.monospace {
+                put(typography, "monospace", fonts.monospace.map(Into::into));
+            }
+        }
         let lock = block(&mut document, "lockscreen")?;
         // An empty pattern is left out: the lock screen then follows the
         // language's formats (ADR 0145).
@@ -83,7 +145,7 @@ impl Personal {
         put(lock, "clock-format", pattern(&self.lock.clock_format));
         put(lock, "date-format", pattern(&self.lock.date_format));
         put(lock, "dim", Some(i128::from(self.lock.dim).into()));
-        put(lock, "font", Some(self.lock.font.clone().into()));
+        put(lock, "font", self.lock_font.clone().map(Into::into));
         put(
             lock,
             "avatar",
@@ -302,18 +364,26 @@ pub(crate) fn block<'a>(
 }
 fn put(document: &mut kdl::KdlDocument, name: &str, value: Option<kdl::KdlValue>) {
     if let Some(value) = value {
-        if let Some(node) = document.get_mut(name) {
-            node.entries_mut().clear();
-            node.push(value);
-        } else {
-            let mut node = kdl::KdlNode::new(name);
-            node.push(value);
-            document.nodes_mut().push(node);
-        }
+        put_all(document, name, std::iter::once(value));
     } else {
         document
             .nodes_mut()
             .retain(|node| node.name().value() != name);
+    }
+}
+
+fn put_all(
+    document: &mut kdl::KdlDocument,
+    name: &str,
+    values: impl Iterator<Item = kdl::KdlValue>,
+) {
+    if document.get(name).is_none() {
+        document.nodes_mut().push(kdl::KdlNode::new(name));
+    }
+    let node = document.get_mut(name).expect("node installed");
+    node.entries_mut().clear();
+    for value in values {
+        node.push(value);
     }
 }
 

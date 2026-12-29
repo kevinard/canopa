@@ -335,6 +335,46 @@ pub fn month_year(value: NaiveDate) -> String {
     .unwrap_or_else(|| value.format("%B %Y").to_string())
 }
 
+/// A month's name on its own: `Long` (`November`, `novembre`) or `Medium`
+/// (`Nov`, `nov.`).
+pub fn month(value: NaiveDate, length: Length) -> String {
+    let Some(input) = icu_date(value) else {
+        return value.format("%B").to_string();
+    };
+    cached!(
+        Length,
+        std::sync::Arc<FixedCalendarDateTimeFormatter<Gregorian, fieldsets::M>>,
+        length,
+        |length| FixedCalendarDateTimeFormatter::try_new(
+            time_locale(HourCycleChoice::Locale).into(),
+            fieldsets::M::for_length(length)
+        )
+        .ok()
+        .map(std::sync::Arc::new)
+    )
+    .map(|f| f.format(&input).to_string())
+    .unwrap_or_else(|| value.format("%B").to_string())
+}
+
+/// `value` in a person's own strftime `pattern`, which must be valid, with
+/// the names of days and months in the `LC_TIME` language.
+pub fn pattern<Tz: chrono::TimeZone>(value: &chrono::DateTime<Tz>, pattern: &str) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    use chrono::format::{Fixed, Item, StrftimeItems};
+    let date = value.date_naive();
+    StrftimeItems::new(pattern)
+        .map(|item| match item {
+            Item::Fixed(Fixed::LongWeekdayName) => weekday(date.weekday(), Length::Long),
+            Item::Fixed(Fixed::ShortWeekdayName) => weekday(date.weekday(), Length::Medium),
+            Item::Fixed(Fixed::LongMonthName) => month(date, Length::Long),
+            Item::Fixed(Fixed::ShortMonthName) => month(date, Length::Medium),
+            item => value.format_with_items(std::iter::once(item)).to_string(),
+        })
+        .collect()
+}
+
 /// A weekday's name: `Long` (`Monday`, `lundi`), `Medium` (`Mon`, `lun.`) or
 /// `Short` (`M`, `L`).
 pub fn weekday(day: Weekday, style: Length) -> String {

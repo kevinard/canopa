@@ -290,6 +290,8 @@ impl ResolvedStyle {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Typography {
     pub family: Vec<String>,
+    /// The fixed-width family; `None` leaves it to fontconfig.
+    pub monospace: Option<String>,
     pub body_size: Pixels,
     pub label_size: Pixels,
     pub title_size: Pixels,
@@ -298,6 +300,7 @@ impl Default for Typography {
     fn default() -> Self {
         Self {
             family: vec!["Inter".into(), "sans-serif".into()],
+            monospace: None,
             body_size: Pixels::whole(14),
             label_size: Pixels::whole(12),
             title_size: Pixels::whole(20),

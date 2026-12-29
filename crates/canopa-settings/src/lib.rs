@@ -35,6 +35,7 @@ pub mod session;
 pub mod shortcuts;
 pub mod sound;
 pub mod storage;
+pub mod themes;
 pub mod titlebar;
 #[cfg(feature = "desktop")]
 pub mod ui;

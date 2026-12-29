@@ -16,6 +16,7 @@ mod navigation;
 mod network;
 mod night_light;
 mod notifications;
+mod personal;
 mod power;
 mod printers;
 mod privacy;
@@ -139,7 +140,9 @@ enum Message {
     LayoutSearch(String),
     InputNumber(u8, f64),
     InputFlag(u8, bool),
-    PersonalText(u8, String),
+    /// The accent as typed.
+    Accent(String),
+    PersonalForm(personal::Edit),
     Light(bool),
     /// Show or hide a collapsible section, by its key.
     Expand(&'static str),
@@ -154,9 +157,9 @@ enum Message {
     TextScale(f64),
     ReducedMotion(bool),
     HighContrast(bool),
-    /// Apply a Niri cursor size at once (`None`: Niri's default).
-    CursorSize(Option<u16>),
-    CursorSizeStored(Result<Snapshot, String>),
+    /// Apply a cursor size or theme at once.
+    Cursor(crate::input::Cursor),
+    CursorStored(Result<Snapshot, String>),
     CompositorMotion(bool),
     CompositorMotionStored(Result<bool, String>),
     /// Apply a window layout over the shipped defaults at once (`None`:
@@ -329,6 +332,7 @@ struct State {
     users: users::UsersPage,
     users_forms: users::UsersForms,
     privacy: privacy::PrivacyPage,
+    personal_forms: personal::PersonalForms,
     printers: printers::PrintersPage,
     input_level: Option<f32>,
     /// As chosen here, which can be ahead of the file while `alerts_saving`.
@@ -623,6 +627,7 @@ impl State {
             users: live_page::LivePage::new(Default::default()),
             users_forms: Default::default(),
             privacy: live_page::LivePage::new(Default::default()),
+            personal_forms: Default::default(),
             printers: live_page::LivePage::new(Default::default()),
             input_level: None,
             alert_sounds: None,
@@ -684,12 +689,19 @@ impl State {
                     | Message::InputLayouts(..)
                     | Message::InputNumber(..)
                     | Message::InputFlag(..)
-                    | Message::PersonalText(..)
+                    | Message::Accent(..)
+                    | Message::PersonalForm(
+                        personal::Edit::Font(..)
+                            | personal::Edit::Icons(_)
+                            | personal::Edit::Format(..)
+                            | personal::Edit::Pattern(..)
+                            | personal::Edit::Picture(_)
+                    )
                     | Message::Light(..)
                     | Message::TextScale(..)
                     | Message::ReducedMotion(..)
                     | Message::HighContrast(..)
-                    | Message::CursorSize(..)
+                    | Message::Cursor(..)
                     | Message::Dim(..)
                     | Message::IdleTime(..)
                     | Message::LidClose(..)
@@ -1081,16 +1093,8 @@ impl State {
                 3 => self.input.value.touchpad_natural_scroll = value,
                 _ => self.input.value.touchpad_disable_while_typing = value,
             },
-            Message::PersonalText(field, value) => match field {
-                0 => self.personal.value.accent = value,
-                1 => self.personal.value.values.lock.clock_format = value,
-                2 => self.personal.value.values.lock.date_format = value,
-                3 => self.personal.value.values.lock.font = value,
-                _ => {
-                    self.personal.value.values.lock.avatar =
-                        (!value.is_empty()).then(|| value.into())
-                }
-            },
+            Message::Accent(value) => self.personal.value.accent = value,
+            Message::PersonalForm(change) => return self.personal_edit(change),
             Message::Light(value) => {
                 self.personal.value.values.appearance.color_scheme = if value {
                     canopa_theme::ColorScheme::Light
@@ -1106,33 +1110,36 @@ impl State {
                 // Preview at once; Save writes it for every Canopa surface.
                 Arc::make_mut(&mut values.appearance.customization).high_contrast = value;
             }
-            Message::CursorSize(size)
-                if self.paths.active() && size != self.input.value.cursor_size =>
-            {
+            Message::Cursor(cursor) if self.paths.active() => {
+                let mut changed = self.input.value.clone();
+                cursor.clone().apply(&mut changed);
+                if changed == self.input.value {
+                    return Task::none();
+                }
                 let unsaved = self
                     .input
                     .source()
                     .and_then(|source| <Input as FileModel>::read(source).ok())
                     .is_none_or(|saved| saved != self.input.value);
                 if unsaved {
-                    self.notice = fl!("settings-cursor-size-unsaved-input");
+                    self.notice = fl!("settings-cursor-unsaved-input");
                     return Task::none();
                 }
                 self.busy = true;
                 self.notice.clear();
                 let paths = self.paths.clone();
                 return task(
-                    move || crate::input::set_cursor_size(&paths, size),
-                    Message::CursorSizeStored,
+                    move || crate::input::set_cursor(&paths, cursor),
+                    Message::CursorStored,
                 );
             }
-            Message::CursorSizeStored(result) => {
+            Message::CursorStored(result) => {
                 self.busy = false;
                 match result {
                     Ok(_) => {
                         // The Input draft had no edits; read the new include.
                         self.input.reload(&self.paths);
-                        self.notice = fl!("settings-cursor-size-applied");
+                        self.notice = fl!("settings-cursor-applied");
                     }
                     Err(error) => self.notice = error,
                 }
@@ -1763,10 +1770,11 @@ impl State {
                 self.personal.reload(&paths);
                 self.compositor_motion = Self::load_motion(&paths);
                 self.window_layout = Self::load_window_layout(&paths);
+                self.personal_forms.reset();
                 if self.page == Page::Accessibility {
                     self.input.reload(&paths);
                 }
-                Task::none()
+                self.read_lock_picture()
             }
             Page::Power => {
                 self.idle.reload(&paths);
@@ -2034,6 +2042,9 @@ impl State {
         }
         if page == Page::DateTime {
             self.date_time_opened();
+        }
+        if page == Page::Personal {
+            return self.personal_opened();
         }
         if page == Page::Notifications && self.notification_apps.is_none() {
             return task(notifications::installed, |apps| {
@@ -3030,13 +3041,13 @@ impl State {
                     "settings-cursor-size",
                     cursor_options,
                     Some(cursor),
-                    Message::CursorSize,
+                    |size| Message::Cursor(crate::input::Cursor::Size(size)),
                 ),
             )
         } else {
             kit::row(
                 fl!("settings-a11y-cursor-size-label"),
-                Some(fl!("settings-cursor-size-needs-session")),
+                Some(fl!("settings-cursor-needs-session")),
                 space(),
             )
         };
@@ -3195,7 +3206,7 @@ impl State {
                     Some(hex) => typed == hex,
                 };
                 let color = hex.and_then(canopa_theme::Rgb::parse_hex);
-                let choose = Message::PersonalText(0, hex.unwrap_or_default().to_owned());
+                let choose = Message::Accent(hex.unwrap_or_default().to_owned());
                 semantic(
                     Node::button(name.clone())
                         .key(format!("settings-accent-{key}"))
@@ -3275,7 +3286,7 @@ impl State {
                         fl!("settings-personal-accent"),
                         "#RRGGBB",
                         &self.personal.value.accent,
-                        |v| Message::PersonalText(0, v),
+                        Message::Accent,
                         Length::Fixed(kit::PICK_WIDTH),
                     ),
                 ),
@@ -3302,7 +3313,7 @@ impl State {
                 .spacing(8),
             ),
         ]);
-        let lockscreen = kit::rows([
+        let lockscreen = [
             kit::slider_row(
                 fl!("settings-personal-dimming-label"),
                 canopa_i18n::format::percent(f64::from(values.lock.dim)),
@@ -3324,56 +3335,15 @@ impl State {
                     false,
                 ),
             ),
-            self.disclosure(
-                "personal-lock",
-                fl!("settings-personal-lock-advanced"),
-                || {
-                    column![
-                        row![
-                            hinted_field(
-                                "settings-field-clock-format",
-                                fl!("settings-personal-clock-format"),
-                                &fl!("settings-personal-format-default"),
-                                &values.lock.clock_format,
-                                |v| { Message::PersonalText(1, v) }
-                            ),
-                            hinted_field(
-                                "settings-field-date-format",
-                                fl!("settings-personal-date-format"),
-                                &fl!("settings-personal-format-default"),
-                                &values.lock.date_format,
-                                |v| { Message::PersonalText(2, v) }
-                            ),
-                        ]
-                        .spacing(16),
-                        kit::caption(fl!("settings-personal-formats-hint")),
-                        field(
-                            "settings-field-font-family",
-                            fl!("settings-personal-font"),
-                            &values.lock.font,
-                            |v| Message::PersonalText(3, v),
-                        ),
-                        field(
-                            "settings-field-avatar-image-optional-absolute-path",
-                            fl!("settings-personal-avatar"),
-                            &values
-                                .lock
-                                .avatar
-                                .as_ref()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default(),
-                            |v| Message::PersonalText(4, v),
-                        ),
-                    ]
-                    .spacing(12)
-                    .into()
-                },
-            ),
-        ]);
+        ];
+        let lockscreen = kit::rows(self.lock_rows().into_iter().chain(lockscreen));
         let personal = match self.personal.problem() {
             Some(problem) => self.read_only(problem),
             None => column![
                 settings_group(fl!("settings-personal-appearance"), appearance),
+                self.fonts_section(),
+                self.icons_section(),
+                self.cursor_section(),
                 settings_group(fl!("settings-personal-lock-screen"), lockscreen),
             ]
             .spacing(28)
@@ -4730,7 +4700,7 @@ mod tests {
         let (_root, mut state) = fresh();
         let _ = state.update(Message::Page(Page::Input));
         let _ = state.update(Message::InputText(0, "fr".into()));
-        let _ = state.update(Message::PersonalText(0, "#123456".into()));
+        let _ = state.update(Message::Accent("#123456".into()));
         let _ = state.update(Message::ReloadSaved);
         assert_eq!(state.input.value.layouts, Input::default().layouts);
         assert_eq!(state.personal.value.accent, "#123456");
@@ -4789,7 +4759,7 @@ mod tests {
         assert!(lock.appearance.high_contrast());
         // Without a Canopa session the cursor size is not applied.
         let _ = state.update(Message::Page(Page::Accessibility));
-        let _ = state.update(Message::CursorSize(Some(48)));
+        let _ = state.update(Message::Cursor(crate::input::Cursor::Size(Some(48))));
         assert!(!state.busy);
         assert_eq!(state.input.value.cursor_size, None);
     }
@@ -4813,7 +4783,7 @@ mod tests {
     #[test]
     fn saving_widgets_keeps_pending_personalization_edits() {
         let (_root, mut state) = fresh();
-        let _ = state.update(Message::PersonalText(0, "#abcdef".into()));
+        let _ = state.update(Message::Accent("#abcdef".into()));
         open_widgets(&mut state);
         let saved = save_widgets(&mut state);
         let common = state.personal.source().cloned().unwrap();
