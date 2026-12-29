@@ -54,12 +54,12 @@ the descriptor, so recreate it after upgrading Canopa.
 
 The dialog talks to the CUPS scheduler through the CUPS client library. It lays
 out and converts documents with external tools, each run in an isolated
-bubblewrap sandbox. Install them before turning Print on; the Arch package does
-not pull them in:
+bubblewrap sandbox. The Arch package depends on all of them; elsewhere, install them
+before turning Print on:
 
 | Program or library | Arch package | Used for |
 | --- | --- | --- |
-| `libcups.so.2` | `libcups` | Printers, options and job submission (unless the private runtime is bundled) |
+| `libcups.so.2` | `libcups` | Printers, options and job submission (the fallback for the private client) |
 | `/usr/bin/bwrap` | `bubblewrap` | Sandbox for every converter |
 | `/usr/bin/gs` | `ghostscript` | Normalizing PDF and PostScript, and PostScript output |
 | `libqpdf` | `qpdf` | Page layout |
@@ -154,7 +154,11 @@ run with `--experimental-print`. Choose a printer, select a job marked "Sign-in
 needed", and choose Sign in…. From the keyboard, the arrow keys select a job,
 Ctrl+Enter signs in and Escape closes the window. The job continues with the document the printer
 service already holds. The review never sends the document again, creates a job
-or cancels one. It lists only jobs owned by the account you are signed in as.
+or cancels one. It lists your jobs: those of the account you are signed in as, and those sent
+under an account you signed in to that print server with from here. Canopa keeps
+the names of those accounts, never their passwords, and forgets each one once it
+has no unfinished jobs left. A server may hide the title of such a job; it then
+shows as “Printed document” and you can't sign in for it from the list.
 If there are no printers, **Open printer settings** takes you to the Printers
 page in Canopa Settings. Use **Refresh** after adding a printer.
 
@@ -194,11 +198,12 @@ is full, new print jobs are refused until records are resolved or removed.
 
 ## Private CUPS client runtime
 
-Packagers can bundle a private CUPS client built from Canopa's CUPS fork. It
+The Arch packages and the release archive include a private CUPS client, the library
+`libcups.so.2` built from Canopa's CUPS fork. It
 allows longer credentials, handles quoted and Digest authentication fields
 correctly, and rejects incomplete server replies. Only Canopa's isolated print
 workers load it; the CUPS scheduler, filters and other programs keep the system
-library. Bundling it does not turn Print on.
+library. It does not turn Print on.
 
 The backend looks for `lib/canopa/print/libcups.so.2` in its own installation
 prefix (for `/usr/bin/xdg-desktop-portal-canopa`, that is
@@ -207,8 +212,7 @@ prefix (for `/usr/bin/xdg-desktop-portal-canopa`, that is
 absolute path when starting the backend. If the selected file is present but
 invalid, printing to printers is unavailable rather than falling back.
 
-The Arch packages do not include the private runtime. The release workflow
-builds it and adds it to the release archive. To build and package it yourself:
+To build it and package it in a release archive yourself:
 
 ```sh
 python3 scripts/build-cups-authentication.py --archives target/fork-archives --download \
@@ -257,12 +261,13 @@ administrator explicitly configures to use it.
 ## Known limitations
 
 - Print is opt-in: start the backend with `--experimental-print` and list Print in the descriptor.
-- The Arch packages do not include the private CUPS client or declare the print tools as dependencies.
 - Qt applications that use `QPrintDialog` show Qt's own dialog and print through CUPS directly.
-- Driverless and PDF-only queues offer only the device's default resolution.
+- Driverless queues offer only the printer's default resolution, because CUPS leaves the
+  others out; the dialog says so. A higher print quality uses a finer resolution on
+  printers that have one.
 - With the stock CUPS IPP backend, an explicitly chosen resolution does not reach the device.
 - With the system `libcups`, long credentials are refused and some Digest servers fail.
-- The printer-job review lists only jobs of the account you are signed in as, so jobs created under another CUPS account can be hidden.
+- The printer-job review shows jobs of another CUPS account only when Canopa sent them.
 - Prepared print approvals are kept in memory only and do not survive a backend restart.
 - The print, authentication, recovery and printer-job dialogs do not yet publish an accessibility tree.
 

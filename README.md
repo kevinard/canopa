@@ -25,8 +25,8 @@ appearance (dark or light theme with an accent color) and one set of translation
 
 ## Install
 
-The supported installation is the set of Arch Linux packages built from
-`packaging/arch/`, which provide a dedicated **Canopa** login session with the
+Canopa is the desktop of the Canopa distribution. On Arch Linux, build the packages
+in `packaging/arch/`, which provide a dedicated **Canopa** login session with the
 pinned compositor. A portable release archive with user services is also
 available. See [installation](docs/installation.md).
 
@@ -59,7 +59,8 @@ for how the pieces fit together. Issues are tracked on
 
 ## License
 
-Canopa's own code is MIT or MIT OR Apache-2.0 depending on the crate; distributed
+Canopa's own code is MIT or MIT OR Apache-2.0 depending on the crate (texts in
+[LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)); distributed
 Shell and Settings executables are GPL-3.0-or-later because they link `niri-ipc`.
 Forked dependencies keep their upstream licenses. See [LICENSES.md](LICENSES.md)
 and the generated [dependency attributions](docs/dependency-attributions.md).

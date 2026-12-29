@@ -10,6 +10,7 @@ pub mod picker;
 pub mod private_state;
 pub mod recent;
 pub mod user_dirs;
+pub mod wall_clock;
 pub mod watch;
 use std::io::Read;
 use std::path::Path;

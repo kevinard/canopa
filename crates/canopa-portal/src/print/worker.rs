@@ -36,6 +36,8 @@ use std::{
 pub enum Operation {
     ListLiveJobs {
         destination: Destination,
+        #[serde(default)]
+        store: Option<RecoveryStore>,
     },
     AuthenticateHeldJob {
         job: super::live_jobs::Job,
@@ -382,9 +384,10 @@ pub fn run_worker() -> anyhow::Result<()> {
         None
     };
     let result = match input.operation {
-        Operation::ListLiveJobs { destination } => {
+        Operation::ListLiveJobs { destination, store } => {
             let cancel = Cancellation(inherited(&[input.cancel])?.remove(0));
-            cups::live_jobs(destination, &cancel).map(|jobs| Event::LiveJobs { jobs })
+            cups::live_jobs(destination, store.as_ref(), &cancel)
+                .map(|jobs| Event::LiveJobs { jobs })
         }
         Operation::AuthenticateHeldJob { job } => {
             let cancel = Cancellation(inherited(&[input.cancel])?.remove(0));

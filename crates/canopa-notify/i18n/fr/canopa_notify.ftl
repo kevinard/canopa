@@ -13,6 +13,7 @@ notify-reply-send = Envoyer
 notify-reply-cancel = Annuler
 notify-hidden-summary = Nouvelle notification
 notify-lock-unnamed-app = Application
+notify-unverified-app = { $app } (non vérifié)
 
 ## Boutons de portail sans libellé
 

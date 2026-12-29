@@ -26,7 +26,7 @@ settings-group-developer = Développement
 
 settings-page-displays-title = Écrans
 settings-page-displays-description = Gérer les écrans connectés et enregistrer des dispositions d’affichage.
-settings-page-displays-keywords = écran, moniteur, affichage, résolution, fréquence de rafraîchissement, échelle, mise à l’échelle, rotation, position, disposition, profil, station d’accueil
+settings-page-displays-keywords = écran, moniteur, affichage, résolution, fréquence de rafraîchissement, échelle, mise à l’échelle, rotation, position, disposition, profil, station d’accueil, éclairage nocturne, lumière bleue, température des couleurs, chaud
 
 settings-page-input-title = Clavier et pointeur
 settings-page-input-description = Régler le comportement du clavier, de la souris et du pavé tactile.
@@ -74,7 +74,7 @@ settings-page-users-keywords = comptes, utilisateur, mot de passe, photo, image,
 
 settings-page-privacy-title = Confidentialité
 settings-page-privacy-description = Voir ce que les applications peuvent utiliser et ce qui démarre à l’ouverture de session.
-settings-page-privacy-keywords = autorisations, permissions, localisation, caméra, micro, microphone, capture d’écran, partage d’écran, bureau à distance, arrière-plan, démarrage automatique, démarrage, ouverture de session, portail, révoquer
+settings-page-privacy-keywords = autorisations, permissions, localisation, caméra, micro, microphone, capture d’écran, partage d’écran, bureau à distance, arrière-plan, démarrage automatique, démarrage, ouverture de session, portail, révoquer, impression, bloquer, désactiver
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Ne pas déranger, sa programmation et les notifications de chaque application.
@@ -98,7 +98,7 @@ settings-page-widgets-keywords = barre, panneau, modules, disposition, écran de
 
 settings-page-about-title = À propos
 settings-page-about-description = Le nom, le matériel et les logiciels de cet ordinateur.
-settings-page-about-keywords = système, informations, nom de l’appareil, nom d’hôte, nom de l’ordinateur, version, système d’exploitation, noyau, matériel, modèle, processeur, mémoire, graphiques, carte graphique, disque, stockage, micrologiciel
+settings-page-about-keywords = système, informations, nom de l’appareil, nom d’hôte, nom de l’ordinateur, version, système d’exploitation, noyau, matériel, modèle, processeur, mémoire, graphiques, carte graphique, disque, stockage, micrologiciel, mise à jour du micrologiciel, firmware, fwupd, bios, formater, chiffrer, usb, disques
 
 settings-page-live-example-title = Exemple de page en direct
 settings-page-live-example-description = Le modèle de page de service en direct, sur un service simulé.
@@ -129,6 +129,23 @@ settings-session-required = Connectez-vous au bureau Canopa pour enregistrer les
 settings-displays-arrangement = Disposition
 settings-displays-arrangement-hint = Faites glisser les écrans pour les disposer. Les modifications sont testées avant d’être conservées.
 settings-displays-arrangement-single = Branchez-en un autre pour les disposer côte à côte, puis rechargez.
+settings-night-light = Éclairage nocturne
+settings-night-light-description = Rendre les écrans plus chauds le soir.
+settings-night-light-connecting = Connexion à l’éclairage nocturne…
+settings-night-light-missing = L’éclairage nocturne n’est pas lancé. Il a besoin du programme canopa-night-light.
+settings-night-light-unsupported = Aucun écran ne laisse Canopa changer ses couleurs. Le compositeur ou l’écran ne le permet peut-être pas, ou un autre programme règle déjà les couleurs.
+settings-night-light-unreadable = Le fichier de configuration ne peut pas être lu : l’éclairage nocturne ne peut pas être modifié ici.
+settings-night-light-schedule = Activer
+settings-night-light-by-hand = À la main
+settings-night-light-sunset = Du coucher au lever du soleil
+settings-night-light-times = À heures fixes
+settings-night-light-tonight = Cette nuit
+settings-night-light-period = De { $start } à { $end }
+settings-night-light-no-sunset = Pas de coucher de soleil connu ici
+settings-night-light-from = De
+settings-night-light-to = à
+settings-night-light-temperature = Température des couleurs
+settings-night-light-kelvin = { $value } K
 settings-displays-login-title = Écran de connexion
 settings-displays-login-label = Utiliser cette disposition quand personne n’est connecté
 settings-displays-login-hint = Enregistrez d’abord vos modifications. L’appliquer demande l’autorisation d’un administrateur.
@@ -1027,6 +1044,30 @@ settings-about-os = Système d’exploitation
 settings-about-build = Version de construction
 settings-about-kernel = Noyau
 settings-about-rolling = Publication continue
+settings-about-format-drive = Formater ou chiffrer un disque
+settings-about-open-disks = Ouvrir Disques
+settings-about-not-installed = Non installé
+
+settings-firmware-up-to-date = À jour
+settings-firmware-update = Mettre à jour…
+# $version is the installed version, $update the one that can be installed.
+settings-firmware-available = { $version }, { $update } disponible
+# $available is settings-firmware-available.
+settings-firmware-restarts = { $available } · redémarre l’ordinateur
+settings-firmware-shuts-down = { $available } · nécessite un arrêt
+settings-firmware-waiting-restart = Redémarrez pour terminer la mise à jour
+settings-firmware-waiting-shutdown = Éteignez l’ordinateur pour terminer la mise à jour
+settings-firmware-confirm = Laissez l’ordinateur branché et ne l’éteignez pas pendant la mise à jour.
+settings-firmware-confirm-button = Mettre à jour
+settings-firmware-cancel = Annuler
+settings-firmware-look = Rechercher des mises à jour
+settings-firmware-check = Rechercher
+# $when is relative, such as “2 hours ago”.
+settings-firmware-checked = Dernière recherche { $when }
+settings-firmware-missing = fwupd n’est pas installé.
+settings-firmware-timed-out = fwupd n’a pas répondu à temps.
+settings-firmware-unexpected = fwupd a donné une réponse inattendue.
+settings-firmware-failed = fwupd n’a pas pu effectuer cette opération.
 
 ## Privacy
 
@@ -1041,6 +1082,14 @@ settings-privacy-entry-not-saved = L’entrée n’a pas pu être enregistrée.
 settings-privacy-entry-not-saved-because = L’entrée n’a pas pu être enregistrée : { $error }
 settings-error-session-bus = Le bus de session est inaccessible.
 settings-privacy-revoke-only = Cette autorisation peut seulement être révoquée.
+settings-privacy-features = Les applications peuvent utiliser
+settings-privacy-features-hint = S’applique aux applications qui passent par le portail du bureau.
+settings-privacy-feature-printing = Impression
+settings-privacy-feature-saving = Enregistrement de fichiers
+settings-privacy-feature-opening = Ouverture d’autres applications
+settings-privacy-feature-off = Désactivé pour toutes les applications
+settings-privacy-feature-managed = Votre administrateur a défini cette règle. Elle ne peut pas être modifiée ici.
+settings-privacy-portal-missing = Le service de portail de Canopa n’est pas lancé.
 settings-privacy-location = Localisation
 settings-privacy-camera = Caméra
 settings-privacy-microphone = Micro

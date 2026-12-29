@@ -139,6 +139,12 @@ lockscreen {{
     # Success needs BOTH fresh password and OTP, including ECHO_ON prompts.
     before,pid=request('otp');wait_event('Password:',before)
     session.run(['loginctl','lock-session','canopa-fixture'])
+    # Without a screen reader the tree can be read, but nothing acts through it.
+    attempts=len(events())
+    a11y.request(session,'--window','Canopa Lock','--name','Password:','--value','canopa-fixture-password')
+    a11y.request(session,'--window','Canopa Lock','--name','Submit response','--click')
+    time.sleep(1);assert len(events())==attempts,'an accessibility client acted without a screen reader'
+    a11y.screen_reader(session)
     a11y.request(session,'--window','Canopa Lock','--name','Password:','--value','canopa-fixture-password')
     time.sleep(.2)
     protected=json.loads(a11y.request(session,'--window','Canopa Lock','--name','Password:'))
@@ -251,7 +257,7 @@ lockscreen {{
 
     result={'status':'passed','checks':['actual loginctl lock-session and lock-sessions transport',
         'session ownership and ambiguous-session refusal','listener exclusion','foreign signal isolation','duplicate Lock coalesced',
-        'compositor-confirmed true / authenticated false hints','password plus fresh OTP',
+        'compositor-confirmed true / authenticated false hints','accessibility actions need a screen reader','password plus fresh OTP',
         'expired-password explicit consent/cancel/change/account recheck', 'failed password change remains locked',
         'visible PAM prompts','hardware-touch cue and pending device','cancelled worker reaped / stale result refused',
         'fingerprint-style passwordless PAM success','worker death remains locked','authentication timeout and fresh retry',

@@ -4,6 +4,16 @@ use serde::{Deserialize, Serialize};
 use std::io;
 
 pub(crate) const MAX_JOBS: usize = 16;
+pub(crate) const MAX_ACCOUNTS: usize = 16;
+
+/// Another print account that owns jobs sent from here, because its name was used to
+/// sign in. The name only selects jobs to show; a password is never stored.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Account {
+    pub server: Server,
+    pub queue: String,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +22,12 @@ pub(crate) struct Server {
     pub port: i32,
     pub encryption: i32,
     pub user: Vec<u8>,
+}
+impl Server {
+    /// The same configured server, whoever uses it.
+    pub fn same_host(&self, other: &Self) -> bool {
+        (&self.name, self.port, self.encryption) == (&other.name, other.port, other.encryption)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

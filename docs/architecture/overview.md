@@ -51,7 +51,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-files`](../../crates/canopa-files/) | application | Canopa Files: browser windows, file operations and Undo, Quick Look, Trash, devices, `org.freedesktop.FileManager1` |
 | [`canopa-settings`](../../crates/canopa-settings/) | application | Canopa Settings (`org.canopa.Settings`) and session helpers such as `init-session` |
 | [`canopa-portal`](../../crates/canopa-portal/) | application | `xdg-desktop-portal-canopa`, the portal backend |
-| [`canopa-session`](../../crates/canopa-session/) | application | `canopa-wallpaper`, `canopa-lock` and `canopa-idle` |
+| [`canopa-session`](../../crates/canopa-session/) | application | `canopa-wallpaper`, `canopa-lock`, `canopa-idle` and `canopa-night-light` |
 | [`canopa-greeter`](../../crates/canopa-greeter/) | application | greetd login screen |
 | [`canopa-polkit`](../../crates/canopa-polkit/) | application | polkit authentication agent |
 | [`canopa-pinentry`](../../crates/canopa-pinentry/) | application | GnuPG pinentry, plus the dialog behind the GCR keyring prompter |
@@ -61,7 +61,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-theme`](../../crates/canopa-theme/) | library | Toolkit-free appearance: palettes, typography, UI style resolution, contrast |
 | [`canopa-ui`](../../crates/canopa-ui/) | library | Shared Iced styling, right-to-left helpers, icon handles, the AccessKit layer |
 | [`canopa-i18n`](../../crates/canopa-i18n/) | library | Fluent translations, language negotiation, ICU4X formatting |
-| [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, the freedesktop thumbnail cache |
+| [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, bounded image downloads, the freedesktop thumbnail cache |
 | [`canopa-clipboard`](../../crates/canopa-clipboard/) | library | The Wayland data-control clipboard worker shared by Shell history, Files and the portal |
 | [`canopa-capture`](../../crates/canopa-capture/) | library | Still images of every output through `ext-image-copy-capture` or `wlr-screencopy` |
 | [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, XDG user folders, private state files, path watching, upgrade-safe executable paths |
@@ -83,7 +83,7 @@ Every member of the root `Cargo.toml` workspace:
 | `canopa-files` | canopa-files | The user, the Shell, or `org.freedesktop.FileManager1` activation when installed |
 | `canopa-settings` | canopa-settings | The user, `org.canopa.Settings` activation, `canopa-session` (`init-session`), `canopa-display-profiles.service` |
 | `xdg-desktop-portal-canopa` | canopa-portal | D-Bus activation from the portal frontend |
-| `canopa-wallpaper`, `canopa-lock`, `canopa-idle` | canopa-session | `canopa-wallpaper.service`, `canopa-lock.service`, `canopa-idle.service` |
+| `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light` | canopa-session | `canopa-wallpaper.service`, `canopa-lock.service`, `canopa-idle.service`, `canopa-night-light.service` |
 | `canopa-greeter` | canopa-greeter | greetd |
 | `canopa-polkit` | canopa-polkit | `canopa-polkit.service` |
 | `canopa-pinentry` | canopa-pinentry | gpg-agent (`pinentry-program`), or the keyring prompter |
@@ -192,6 +192,7 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | `canopa-wallpaper.service` | `canopa-wallpaper daemon` | |
 | `canopa-lock.service` | `canopa-lock daemon` | Needs `/etc/pam.d/canopa-lock`; `KillMode=process` so an active lock survives a listener restart |
 | `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service`; needs `~/.config/canopa/stasis.rune` (and, on Arch, `/usr/bin/stasis`) |
+| `canopa-night-light.service` | `canopa-night-light run` | Starts after the compositor |
 | `canopa-polkit.service` | `canopa-polkit` | `Type=notify` |
 | `canopa-display-profiles.service` | `canopa-settings watch-display-profiles` | Arch session only; follows display profiles and the lid-close choice, and writes GTK's interface settings (ADR 0170) |
 | `xdg-desktop-portal-canopa.service` | `xdg-desktop-portal-canopa` | `Type=dbus`, started on demand; `ExecReload` sends SIGHUP |
@@ -207,6 +208,7 @@ Session-bus names Canopa processes own:
 | `org.freedesktop.impl.portal.desktop.canopa` | xdg-desktop-portal-canopa | All other portal backend interfaces, at `/org/freedesktop/portal/desktop` |
 | `org.canopa.Shell.Wallpaper` | canopa-shell | Durable wallpaper selection (`org.canopa.Shell.Wallpaper1`) |
 | `org.canopa.Shell.Media` | canopa-shell | The selected MPRIS player, read by media keys and the lock screen |
+| `org.canopa.Shell.Privacy` | canopa-shell | Who records the screen, a camera or the microphone, read by the indicators' panel |
 | `org.kde.StatusNotifierWatcher` | canopa-shell | Tray host, while a tray module is placed |
 | `org.canopa.Settings` | canopa-settings | Single Settings window: `Activate`, `OpenPage` |
 | `org.freedesktop.FileManager1` | canopa-files | File manager interface (activation file installed opt-in on Arch) |
@@ -237,7 +239,7 @@ separate **provider** processes that the Shell starts when a panel opens and
 closes when it closes. They speak the panel protocol over stdin/stdout; see
 [panel-protocol.md](panel-protocol.md). Built-in providers are
 `canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider`,
-`canopa-shell --hardware-panel bluetooth|power`, and
+`canopa-shell --hardware-panel bluetooth|power|privacy`, and
 `canopa-notify panel-provider` for the Notification Center. The Shell looks for
 each beside its own executable first, then on `PATH`.
 

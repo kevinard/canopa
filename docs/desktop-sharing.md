@@ -14,22 +14,21 @@ For the general portal setup and routing, see [Desktop portals](portals.md).
 
 ## What is available
 
-| Interface | What it does | Arch packages | Portable archive |
-| --- | --- | --- | --- |
-| ScreenCast | Share displays or windows as video (browsers, meeting apps, recorders) | On | With the desktop-sharing component |
-| RemoteDesktop | Let an application send keyboard, pointer and touch input | On | With the desktop-sharing component |
-| Clipboard | Let a remote-desktop or input-capture session read and replace the clipboard | On | With the desktop-sharing component |
-| InputCapture | Let an application take over your keyboard and pointer when the pointer crosses a screen edge (input-sharing tools) | Opt-in, see below | With `--extra-portals` |
-| GlobalShortcuts | Let an application register shortcuts that work while other windows are focused | Opt-in, see below | With `--extra-portals` |
-| Usb | Let a sandboxed application open chosen USB devices | Opt-in, see below | With `--extra-portals` |
+| Interface | What it does |
+| --- | --- |
+| ScreenCast | Share displays or windows as video (browsers, meeting apps, recorders) |
+| RemoteDesktop | Let an application send keyboard, pointer and touch input |
+| Clipboard | Let a remote-desktop or input-capture session read and replace the clipboard |
+| InputCapture | Let an application take over your keyboard and pointer when the pointer crosses a screen edge (input-sharing tools). Experimental |
+| GlobalShortcuts | Let an application register shortcuts that work while other windows are focused. Experimental |
+| Usb | Let a sandboxed application open chosen USB devices. Experimental |
 
-The backend always serves all six interfaces. Whether applications reach them
-depends on the portal descriptor `canopa.portal`, which lists the interfaces the
-frontend may route to Canopa. The Arch package installs a descriptor that adds
-ScreenCast, RemoteDesktop and Clipboard to Canopa's dialog portals. InputCapture,
-GlobalShortcuts and Usb are not listed. GTK's portal does not provide them
-either, so by default applications in the Canopa session have no InputCapture,
-GlobalShortcuts or Usb portal.
+In the Arch packages all six are on. The portable archive has them when it is built
+with the desktop-sharing component. Experimental means that the interface passes its
+tests but has seen little use with real applications and devices.
+
+The portal descriptor `canopa.portal` lists the interfaces the frontend may route to
+Canopa. To turn one off, see [Turn an interface off](#turn-an-interface-off).
 
 ## Sharing your screen
 
@@ -162,24 +161,18 @@ The portal frontend opens the devices; Canopa only records your choice.
 A stock Niri build lacks the interfaces these portals use. With it, the backend
 refuses to start sharing before it shows a dialog.
 
-## Enable InputCapture, GlobalShortcuts and Usb on Arch
+## Turn an interface off
 
-These three interfaces are experimental. To try them, give the portal frontend a
-per-user descriptor that lists them. The frontend reads
-`~/.local/share/xdg-desktop-portal/portals/` before the system directory, and a
-user `canopa.portal` replaces the packaged one.
+Name it with the value `none` in your own copy of the portal routing:
 
 ```sh
-mkdir -p ~/.local/share/xdg-desktop-portal/portals
-sed 's/^Interfaces=/Interfaces=org.freedesktop.impl.portal.InputCapture;org.freedesktop.impl.portal.GlobalShortcuts;org.freedesktop.impl.portal.Usb;/' \
-  /usr/share/xdg-desktop-portal/portals/canopa.portal \
-  > ~/.local/share/xdg-desktop-portal/portals/canopa.portal
+mkdir -p ~/.config/xdg-desktop-portal
+cp /usr/share/xdg-desktop-portal/canopa-portals.conf ~/.config/xdg-desktop-portal/
+echo 'org.freedesktop.impl.portal.Usb=none' >> ~/.config/xdg-desktop-portal/canopa-portals.conf
 ```
 
-The packaged routing (`default=canopa;gtk;`) then sends them to Canopa. Log out
-and back in to apply it. Remove the file to undo the change. While the file
-exists it also hides later package changes to the descriptor, so recreate it
-after upgrading Canopa.
+Log out and back in to apply it. Your copy replaces the packaged file, so compare
+them after upgrading Canopa.
 
 ## Portable installs
 
@@ -210,9 +203,7 @@ bash scripts/smoke-release.sh OUTPUT_DIR/canopa-x86_64-unknown-linux-gnu.tar.gz 
 | --- | --- |
 | `--desktop-niri RECEIPT` | Adds the compositor build. Must be given with `--desktop-frontend`. |
 | `--desktop-frontend RECEIPT` | Adds the portal frontend build. Must be given with `--desktop-niri`. |
-| `--extra-portals` | Also lists InputCapture, GlobalShortcuts and Usb. Needs both receipts. |
 | `smoke-release.sh --require-desktop-sharing` | Fails unless the archive contains a complete component. |
-| `smoke-release.sh --require-extra-portals` | Also requires the three extra interfaces. |
 
 The packager accepts only builds of the pinned fork commits and refuses changed
 sources, mismatched executables and incomplete components. The component adds:
@@ -259,7 +250,8 @@ already set up as described in [Desktop portals](portals.md). Keep
    ```sh
    bin/canopa-portal-config --base CURRENT_SESSION_CONFIG \
      --interface Settings --interface FileChooser --interface ScreenCast \
-     --interface RemoteDesktop --interface Clipboard \
+     --interface RemoteDesktop --interface Clipboard --interface InputCapture \
+     --interface GlobalShortcuts --interface Usb \
      --output ~/niri-portals.conf.canopa
    ```
 
@@ -291,14 +283,15 @@ Packaging never changes the live session; each of these steps is explicit.
   bundled `niri` for a portable install).
 - **No metadata cursor.** Check the installed PipeWire version; metadata needs
   1.4.8 or newer.
-- **InputCapture, GlobalShortcuts or Usb do nothing.** They are not routed by
-  default; see [Enable InputCapture, GlobalShortcuts and Usb on Arch](#enable-inputcapture-globalshortcuts-and-usb-on-arch).
+- **InputCapture, GlobalShortcuts or Usb do nothing.** A descriptor from an older
+  setup may hide the packaged one: remove
+  `~/.local/share/xdg-desktop-portal/portals/canopa.portal` and log in again.
 - **Logs.** Run
   `journalctl --user -u xdg-desktop-portal.service -u xdg-desktop-portal-canopa.service`.
 
 ## Known limitations
 
-- InputCapture, GlobalShortcuts and Usb are experimental and not routed by the Arch packages.
+- InputCapture, GlobalShortcuts and Usb are experimental.
 - Grants are never saved; every session asks again and restore requests are ignored.
 - InputCapture cannot capture touchscreens.
 - The sharing interfaces work only with the Canopa compositor and portal frontend builds.

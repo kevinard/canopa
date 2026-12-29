@@ -31,6 +31,18 @@ fn attach(desktop: &mut Desktop, state: &Path) -> OperationJobs {
     service
 }
 
+/// Waits for the deletion job itself: the files are gone a little earlier, and a
+/// shutdown in between interrupts the job.
+fn deleted(service: &OperationJobs) {
+    wait(|| {
+        service
+            .snapshot()
+            .jobs
+            .iter()
+            .any(|job| job.delete.is_some() && job.phase == Phase::Finished)
+    });
+}
+
 fn finish(desktop: Desktop, service: OperationJobs) {
     drop(desktop);
     iced::futures::executor::block_on(service.shutdown().unwrap())
@@ -95,13 +107,7 @@ fn shift_delete_asks_first_and_only_confirmation_deletes() {
     let _ = desktop.update(Message::DeleteDialog(delete_dialog::Event::Confirm(dialog)));
     assert!(desktop.delete_dialog.is_none());
     wait(|| !first.exists() && !second.exists());
-    wait(|| {
-        service
-            .snapshot()
-            .jobs
-            .iter()
-            .any(|job| job.delete.is_some() && job.phase == Phase::Finished)
-    });
+    deleted(&service);
     assert!(service.snapshot().undo.is_none());
     finish(desktop, service);
 }
@@ -206,6 +212,7 @@ fn empty_trash_names_the_count_and_removes_only_the_listed_items() {
             .unwrap()
             .is_empty()
     });
+    deleted(&service);
     assert!(items.iter().all(|item| !item.path.exists()));
     let _ = desktop.confirm_delete_trash(window, Vec::new(), true, false);
     assert!(desktop.delete_dialog.is_none(), "nothing to confirm");

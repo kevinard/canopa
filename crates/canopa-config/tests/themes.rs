@@ -39,6 +39,7 @@ fn theme_file_inline_and_kind_overrides_resolve_per_property() {
         Component::Greeter,
         Component::Polkit,
         Component::Pinentry,
+        Component::NightLight,
     ] {
         let document = Document::load(&Request::common(&config), component, "").unwrap();
         let appearance = document.appearance();

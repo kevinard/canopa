@@ -31,7 +31,7 @@ settings-group-developer = Developer
 
 settings-page-displays-title = Displays
 settings-page-displays-description = Manage connected monitors and save display layouts.
-settings-page-displays-keywords = monitor, screen, resolution, refresh rate, scale, rotation, position, arrangement, profile, dock
+settings-page-displays-keywords = monitor, screen, resolution, refresh rate, scale, rotation, position, arrangement, profile, dock, night light, blue light, color temperature, warm
 
 settings-page-input-title = Keyboard & pointer
 settings-page-input-description = Adjust keyboard, mouse, and touchpad behavior.
@@ -79,7 +79,7 @@ settings-page-users-keywords = accounts, user, password, picture, avatar, full n
 
 settings-page-privacy-title = Privacy
 settings-page-privacy-description = Review what applications may use, and what starts when you log in.
-settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke
+settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke, printing, lockdown, disable
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Do not disturb, its schedule, and each application's notifications.
@@ -103,7 +103,7 @@ settings-page-widgets-keywords = bar, panel, modules, layout, lock screen, shell
 
 settings-page-about-title = About
 settings-page-about-description = This computer's name, hardware and software.
-settings-page-about-keywords = system, information, device name, hostname, computer name, version, operating system, kernel, hardware, model, processor, cpu, memory, ram, graphics, gpu, disk, storage, firmware
+settings-page-about-keywords = system, information, device name, hostname, computer name, version, operating system, kernel, hardware, model, processor, cpu, memory, ram, graphics, gpu, disk, storage, firmware, firmware update, fwupd, bios, format, encrypt, usb, disks
 
 # Debug builds only.
 settings-page-live-example-title = Live page example
@@ -139,6 +139,23 @@ settings-session-required = Sign in to the Canopa desktop to save display and in
 settings-displays-arrangement = Arrangement
 settings-displays-arrangement-hint = Drag displays to arrange them. Changes are tested before they are kept.
 settings-displays-arrangement-single = Plug in another to arrange them side by side, then reload.
+settings-night-light = Night light
+settings-night-light-description = Make the displays warmer in the evening.
+settings-night-light-connecting = Connecting to Night light…
+settings-night-light-missing = Night light is not running. It needs the program canopa-night-light.
+settings-night-light-unsupported = No display here lets Canopa change its colors. The compositor or the display may not support it, or another program may control the colors.
+settings-night-light-unreadable = The settings file cannot be read, so Night light cannot be changed here.
+settings-night-light-schedule = Turn on
+settings-night-light-by-hand = By hand
+settings-night-light-sunset = Sunset to sunrise
+settings-night-light-times = At set times
+settings-night-light-tonight = Tonight
+settings-night-light-period = { $start } to { $end }
+settings-night-light-no-sunset = No sunset known here
+settings-night-light-from = From
+settings-night-light-to = to
+settings-night-light-temperature = Color temperature
+settings-night-light-kelvin = { $value } K
 settings-displays-login-title = Login screen
 settings-displays-login-label = Use this layout when nobody is logged in
 settings-displays-login-hint = Save your changes first. Applying it asks for an administrator’s permission.
@@ -1106,6 +1123,30 @@ settings-about-build = Build
 settings-about-kernel = Kernel
 # The version of an operating system without releases, such as Arch Linux.
 settings-about-rolling = Rolling release
+settings-about-format-drive = Format or encrypt a drive
+settings-about-open-disks = Open Disks
+settings-about-not-installed = Not installed
+
+settings-firmware-up-to-date = Up to date
+settings-firmware-update = Update…
+# $version is the installed version, $update the one that can be installed.
+settings-firmware-available = { $version }, { $update } available
+# $available is settings-firmware-available.
+settings-firmware-restarts = { $available } · restarts the computer
+settings-firmware-shuts-down = { $available } · needs a shutdown
+settings-firmware-waiting-restart = Restart to finish the update
+settings-firmware-waiting-shutdown = Shut down to finish the update
+settings-firmware-confirm = Keep the computer plugged in, and don’t turn it off while the update runs.
+settings-firmware-confirm-button = Update
+settings-firmware-cancel = Cancel
+settings-firmware-look = Look for updates
+settings-firmware-check = Check now
+# $when is relative, such as “2 hours ago”.
+settings-firmware-checked = Last checked { $when }
+settings-firmware-missing = fwupd is not installed.
+settings-firmware-timed-out = fwupd did not answer in time.
+settings-firmware-unexpected = fwupd gave an unexpected answer.
+settings-firmware-failed = fwupd could not do this.
 
 ## Privacy
 
@@ -1121,6 +1162,14 @@ settings-privacy-entry-not-saved = The entry could not be saved.
 settings-privacy-entry-not-saved-because = The entry could not be saved: { $error }
 settings-error-session-bus = The session bus is not reachable.
 settings-privacy-revoke-only = This permission can only be revoked.
+settings-privacy-features = Applications may use
+settings-privacy-features-hint = Applies to applications that ask through the desktop portal.
+settings-privacy-feature-printing = Printing
+settings-privacy-feature-saving = Saving files
+settings-privacy-feature-opening = Opening other applications
+settings-privacy-feature-off = Off for every application
+settings-privacy-feature-managed = Your administrator set this policy, so it can’t be changed here.
+settings-privacy-portal-missing = Canopa’s portal backend is not running.
 settings-privacy-location = Location
 settings-privacy-camera = Camera
 settings-privacy-microphone = Microphone

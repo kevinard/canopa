@@ -1,6 +1,7 @@
 //! Media presentation, focus and drafts. The playback host owns every decoder.
 use super::*;
 use crate::playback::{self, Playback, Session, Snapshot};
+use canopa_i18n::format::playback_time;
 use iced::{
     Length,
     futures::{StreamExt, channel::mpsc},
@@ -342,11 +343,11 @@ impl State {
         let position = self
             .seek_draft
             .unwrap_or(self.snapshot.position.as_secs_f64());
-        let elapsed = time(position as u64);
+        let elapsed = playback_time(position as u64);
         let total = self
             .snapshot
             .duration
-            .map_or_else(|| "—".into(), |d| time(d.as_secs()));
+            .map_or_else(|| "—".into(), |d| playback_time(d.as_secs()));
         let time = text(if self.snapshot.seeking {
             fl!("files-media-time-seeking", elapsed = elapsed, total = total)
         } else {
@@ -444,19 +445,6 @@ impl State {
             .width(Length::Fill)
             .style(move |_| chrome::highlight(appearance, canopa_theme::ColorRole::Spine))
             .into()
-    }
-}
-
-fn time(seconds: u64) -> String {
-    if seconds >= 3600 {
-        format!(
-            "{}:{:02}:{:02}",
-            seconds / 3600,
-            seconds / 60 % 60,
-            seconds % 60
-        )
-    } else {
-        format!("{}:{:02}", seconds / 60, seconds % 60)
     }
 }
 

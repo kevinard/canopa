@@ -1580,6 +1580,7 @@ impl App {
         let provider = match self.modules.kind_for(target) {
             Some(crate::modules::ModuleKind::Volume) => Some("audio".to_owned()),
             Some(crate::modules::ModuleKind::Media) => Some("media".to_owned()),
+            Some(crate::modules::ModuleKind::Privacy) => Some("privacy".to_owned()),
             Some(crate::modules::ModuleKind::Battery) => Some("power".to_owned()),
             Some(crate::modules::ModuleKind::Network) => self
                 .config

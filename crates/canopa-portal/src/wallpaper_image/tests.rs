@@ -2,6 +2,7 @@ use super::*;
 use std::{
     io::{Cursor, Read},
     path::Path,
+    time::Duration,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -123,7 +124,7 @@ async fn admission_covers_the_whole_review_and_rejects_bad_local_sources() {
 fn network_images() -> Images {
     Images {
         slots: Arc::new(Semaphore::new(2)),
-        client: Some(client_builder().no_proxy().build().unwrap()),
+        client: canopa_assets::remote::Client::without_proxy(),
     }
 }
 
@@ -288,34 +289,6 @@ async fn chunked_download_cannot_bypass_the_byte_limit() {
         .unwrap();
     assert!(error.to_string().contains("download too large"), "{error}");
     server.abort();
-}
-
-#[tokio::test]
-async fn resolver_admission_is_independent_of_cancelled_request_admission() {
-    use reqwest::dns::Resolve;
-    let resolver = BoundedDns {
-        slots: Arc::new(Semaphore::new(2)),
-    };
-    let first = resolver.slots.clone().try_acquire_owned().unwrap();
-    let second = resolver.slots.clone().try_acquire_owned().unwrap();
-    assert!(
-        resolver
-            .resolve("localhost".parse().unwrap())
-            .await
-            .is_err()
-    );
-    drop(first);
-    let addresses: Vec<_> = resolver
-        .resolve("127.0.0.1".parse().unwrap())
-        .await
-        .unwrap()
-        .collect();
-    assert_eq!(
-        addresses,
-        ["127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap()]
-    );
-    drop(second);
-    assert_eq!(resolver.slots.available_permits(), 2);
 }
 
 #[tokio::test]

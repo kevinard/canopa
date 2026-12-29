@@ -43,6 +43,7 @@ session-current-selection-detail = Current selection. { $detail }
 # The account that authenticates. $name is a person's name or username.
 session-account = Account: { $name }
 # Request card in authorization dialogs.
+session-requested-by = Requested by
 session-authenticating-as = Authenticating as
 session-fingerprint = Fingerprint
 session-key-identity = Key identity

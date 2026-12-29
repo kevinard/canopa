@@ -28,6 +28,7 @@
 | [Building](building.md) | Build profiles and the free-space guard |
 | [Testing](testing.md) | Check gates, test layout, native desktop harnesses |
 | [Continuous integration](ci.md) | Workflows and the self-hosted desktop runner |
+| [Authentication review](authentication-review.md) | What an outside security review should cover |
 | [Releasing and packaging](releasing.md) | Release archive, Arch packages, tagging |
 | [Translations](translations.md) | Fluent strings, adding languages |
 | [Fork maintenance](vendor-maintenance.md) and [fork inventory](fork-inventory.md) | Patched upstream dependencies and their upstream status |

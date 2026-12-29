@@ -123,7 +123,8 @@ opened with.
 - **Launch.** One thread with a descriptor table of its own starts every helper
   and worker (`process/launcher.rs`). A child therefore never copies, and never
   has to close, a file that an application sent the backend: that close can block
-  for good. Inherited descriptors reach the child over a socket just before exec
+  for good. The thread blocks signals: a handler there could not reach the
+  process's descriptors, and a stop request would be lost. Inherited descriptors reach the child over a socket just before exec
   ([ADR 0172](../adr/0172-start-portal-helpers-from-a-separate-descriptor-table.md)).
 - **Lifetime.** Dropping a helper kills it. Helpers request `PR_SET_PDEATHSIG` with
   SIGKILL and check their parent before exec, so a backend crash cannot leave
@@ -514,7 +515,8 @@ request is denied rather than copying another desktop's allowlist.
 must persist, but `config.kdl` is shared and hand-edited, and an atomic rename
 cannot compare-and-swap against other editors. A private SQLite database with
 transactions gives durable, concurrent-safe updates. Failed reads never turn
-restrictive switches off. The hand-written D-Bus adapter exists because the
+restrictive switches off. `Set` does not check the caller, because the same programs
+can edit the file ([ADR 0175](../adr/0175-lockdown-switches-trust-the-user-s-own-programs.md)). The hand-written D-Bus adapter exists because the
 `zbus` property macro emits on every set and ties emission to the caller.
 
 **Shell owns wallpaper.** Writing GNOME preferences would change neither Niri's
@@ -552,7 +554,6 @@ into a base file the user chooses and treats `none` as a veto, not a fallback.
 - Background observation relies on Niri's numeric connection PIDs, not a compositor-issued process handle.
 - Background resolves only Flatpak identities; other sandbox formats make observation fail.
 - DynamicLauncher icons are read-only and `RequestInstallToken` is always denied.
-- Lockdown `Set` has no caller check; any session-bus client can change a switch.
 - The Wallpaper lock image reaches only `canopa-shell lock`, not `canopa-lock`.
 - FileChooser handles local paths including mounted devices with a local path. It
   does not connect to remote locations. Portal MIME filters use filename patterns.
