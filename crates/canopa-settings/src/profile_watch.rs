@@ -115,6 +115,7 @@ pub(crate) async fn file_changed(watcher: &mut AsyncFd<Watcher>) -> Result<()> {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct DisplayIdentity {
     connector: String,
+    path: Option<String>,
     make: String,
     model: String,
     serial: Option<String>,
@@ -124,6 +125,7 @@ fn topology(outputs: &HashMap<String, Output>) -> Vec<DisplayIdentity> {
         .values()
         .map(|o| DisplayIdentity {
             connector: o.name.clone(),
+            path: o.path.clone(),
             make: o.make.clone(),
             model: o.model.clone(),
             serial: o.serial.clone(),

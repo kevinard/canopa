@@ -41,6 +41,8 @@ impl fmt::Display for Switching {
 #[derive(Clone, Debug, Default)]
 struct Selector {
     connector: Option<String>,
+    /// The port of a DisplayPort MST dock, such as `mst:95-1`.
+    path: Option<String>,
     make: Option<String>,
     model: Option<String>,
     serial: Option<String>,
@@ -51,6 +53,7 @@ impl Selector {
             pattern.is_none_or(|pattern| pattern == "*" || value == Some(pattern))
         }
         field(self.connector.as_deref(), Some(&output.name))
+            && field(self.path.as_deref(), output.path.as_deref())
             && field(self.make.as_deref(), Some(&output.make))
             && field(self.model.as_deref(), Some(&output.model))
             && field(self.serial.as_deref(), output.serial.as_deref())
@@ -59,8 +62,20 @@ impl Selector {
     /// The selector a saved profile uses for `output` among the connected `outputs`.
     /// Make, model and serial follow a monitor between ports. When two monitors report
     /// the same identity, niri unnames whichever connects second, so the name moves
-    /// between them across hotplugs; both are then selected by connector alone.
+    /// between them across hotplugs; both are then selected by where they are plugged in
+    /// alone. Behind an MST dock that is the dock's port: its connectors are named in the
+    /// order the monitors appear, so their names can swap.
     fn for_output(output: &Output, outputs: &HashMap<String, Output>) -> Self {
+        let place = || match &output.path {
+            Some(path) => Self {
+                path: Some(path.clone()),
+                ..Self::default()
+            },
+            None => Self {
+                connector: Some(output.name.clone()),
+                ..Self::default()
+            },
+        };
         let has_unnamed_twin = || {
             outputs.values().any(|other| {
                 other.name != output.name
@@ -71,17 +86,14 @@ impl Selector {
             })
         };
         if unnamed(output) || has_unnamed_twin() {
-            return Self {
-                connector: Some(output.name.clone()),
-                ..Self::default()
-            };
+            return place();
         }
         let serial = output
             .serial
             .as_ref()
             .filter(|s| !s.trim().is_empty() && !s.eq_ignore_ascii_case("unknown"))
             .cloned();
-        let mut selector = Self {
+        let selector = Self {
             make: Some(output.make.clone()),
             model: Some(output.model.clone()),
             serial,
@@ -90,7 +102,12 @@ impl Selector {
         if selector.serial.is_none()
             || outputs.values().filter(|o| selector.matches(o)).count() != 1
         {
-            selector.connector = Some(output.name.clone());
+            return Self {
+                make: selector.make,
+                model: selector.model,
+                serial: selector.serial,
+                ..place()
+            };
         }
         selector
     }
@@ -120,6 +137,7 @@ impl Layout {
             0,
             &[
                 "connector",
+                "path",
                 "make",
                 "model",
                 "serial",
@@ -137,12 +155,14 @@ impl Layout {
         ensure!(node.children().is_none(), "output rules use properties");
         let selector = Selector {
             connector: string_property(node, "connector")?,
+            path: string_property(node, "path")?,
             make: string_property(node, "make")?,
             model: string_property(node, "model")?,
             serial: string_property(node, "serial")?,
         };
         ensure!(
             selector.connector.is_some()
+                || selector.path.is_some()
                 || selector.make.is_some()
                 || selector.model.is_some()
                 || selector.serial.is_some(),
@@ -302,7 +322,7 @@ impl Profile {
         for (rule, &output) in matched.iter().enumerate() {
             ensure!(
                 assignment(&edges, Some((rule, output))).is_none(),
-                "display selectors are ambiguous; specify a connector or serial"
+                "display selectors are ambiguous; specify a connector, path or serial"
             );
         }
         self.layouts
@@ -521,6 +541,7 @@ impl Book {
             text.push_str("    output");
             for (key, value) in [
                 ("connector", selector.connector),
+                ("path", selector.path),
                 ("make", selector.make),
                 ("model", selector.model),
                 ("serial", selector.serial),

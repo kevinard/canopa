@@ -139,14 +139,15 @@ profile "Desk" priority=10 {
 | `settle-ms` | Wait for hotplug events to settle, 100–5000 |
 | `offer-ms` | How long an offer stays, 1000–120000 |
 | `profile "NAME" priority=N hotplug=#false` | Higher priority wins; equal top priorities need a manual choice; `hotplug=#false` keeps a profile manual |
-| `output` | Selectors `connector`, `make`, `model`, `serial` (`"*"` matches anything); `enabled`, `width`/`height`/`refresh-mhz` (all three), `custom-mode`, `scale`, `transform` (`normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270`), `x`, `y` |
+| `output` | Selectors `connector`, `path` (the port of a DisplayPort MST dock), `make`, `model`, `serial` (`"*"` matches anything); `enabled`, `width`/`height`/`refresh-mhz` (all three), `custom-mode`, `scale`, `transform` (`normal`, `90`, `180`, `270`, `flipped`, `flipped-90`, `flipped-180`, `flipped-270`), `x`, `y` |
 
 A profile must cover every connected display, each selector must match exactly one
 display, and at least one display must be on. Saved layouts select monitors by
 make, model and serial so they follow a monitor to another port. Identical monitors
-that report the same identity are saved by connector instead, so keep each one on
-the same port. `canopa-settings outputs` prints the
-connector names and monitor identities. The session unit
+that report the same identity are saved by connector instead, or behind a DisplayPort
+MST dock by the dock's port (`path="mst:95-1"`), because the dock's connector names can
+swap when the monitors sleep. Keep each one on the same port. `canopa-settings outputs`
+prints the connector names, paths and monitor identities. The session unit
 `canopa-display-profiles.service` follows hotplug; file edits apply at the next
 change.
 
