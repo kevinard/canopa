@@ -147,7 +147,7 @@ Live pages and their clients:
 | Region & language | `accounts`, `locale`; writes `~/.config/locale.conf` | AccountsService, systemd-localed |
 | Users | `accounts`; `passwd` | AccountsService, PAM |
 | Privacy | `permission_store`; `lockdown`; autostart `.desktop` overrides | xdg-desktop-portal permission store, Canopa portal backend |
-| About | `hostname`; `/etc/os-release`, `/proc`, `/sys` | systemd-hostnamed |
+| About | `hostname`; `fwupdmgr --json`; `/etc/os-release`, `/proc`, `/sys` | systemd-hostnamed, fwupd |
 | Notifications | `canopa_notify_client::preferences` over Notify's control socket | Canopa Notify ([API](../notify/settings-control-api.md)) |
 | Default applications | `canopa_apps::mime_apps` | `mimeapps.list`, `xdg-terminals.list` |
 

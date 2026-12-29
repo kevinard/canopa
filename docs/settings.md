@@ -387,6 +387,13 @@ Device name, hardware (model, processor, memory, graphics, disk, firmware) and s
 systemd-hostnamed. Without hostnamed the page still reads `/etc/os-release`, `/proc`
 and `/sys`.
 
+With fwupd installed, **Firmware** lists the devices its catalog knows. **Update…**
+installs a newer version after a confirmation and an authorization prompt; some
+devices finish at the next restart. **Check now** downloads the catalog again.
+
+**Format or encrypt a drive** opens GNOME Disks
+(`gnome-disk-utility`), when it is installed.
+
 ## Notifications
 
 The page talks to Canopa Notify through its
