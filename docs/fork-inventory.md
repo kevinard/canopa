@@ -22,7 +22,7 @@ exists), **Drop** (no longer needed).
 | winit | 0.30.13 | 29 files, +3,690/−60 | Files, portal, Settings (via iced_winit) | Port to 0.31; upstream focus, inhibitor, parents |
 | iced_winit | 0.14.1 | 6 files, +660/−41 | all ordinary Iced windows | Upstream transient/dialog/token/event batching |
 | iced_runtime | 0.14.1 | 4 files, +632 | same | Public API for the above |
-| exwlshellev, iced_exwlshell | master 996f60f (waycrate, 0.21.4) | four topics | Shell, Notify, Settings labels | Upstream idle inhibition, token binding, RedrawAll; keep the iced-fork replies while those actions exist |
+| exwlshellev, iced_exwlshell | master 996f60f (waycrate, 0.21.4) | five topics | Shell, Notify, Settings labels | Upstream idle inhibition, token binding, RedrawAll; keep the iced-fork replies while those actions exist |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 16 files, +261/−23 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
@@ -76,7 +76,7 @@ of returning `None` as documented.
 ## exwlshellev and iced_exwlshell (waycrate master 996f60f)
 
 `canopa/base` is upstream master `996f60f` (v0.21.4 plus three commits);
-Canopa pins `canopa/main` `4a2ddcd7`, which merges the four topics below
+Canopa pins `canopa/main` `2f210388`, which merges the five topics below
 ([ADR 0168](adr/0168-move-the-layer-shell-runtime-to-exwlshell-0-21.md)). The
 0.19.1 base (`5e39311c`) and its pin `cf808408` stay fetchable as
 `canopa/archive/base-5e39311c`.
@@ -87,6 +87,7 @@ Canopa pins `canopa/main` `4a2ddcd7`, which merges the four topics below
 | [#4](https://github.com/kevinard/exwlshelleventloop/pull/4) | Activation tokens carry the latest button, touch or key serial only for the surface that received it; a request without a window answers `NoSurface` | Notify banner actions and Shell launches need a serial the compositor accepts for focus | master mints `RequestActivationToken(ActivationTokenSink)` with the latest serial from any surface | **Upstream** |
 | [#5](https://github.com/kevinard/exwlshelleventloop/pull/5) | Handle iced `RedrawAll`/`RelayoutAll` | Idle bars kept blank icons after an asynchronous image load | ignored on master | **Upstream** |
 | [#6](https://github.com/kevinard/exwlshelleventloop/pull/6) | Answer the kevinard/iced window actions (shortcut inhibition, drag, transient and dialog windows, activation tokens) with `None` | Callers on layer surfaces fall back instead of waiting forever | none (the actions exist only in the iced fork) | Keep while those actions exist |
+| [#8](https://github.com/kevinard/exwlshelleventloop/pull/8) | Each surface keeps its own input-method request, sent again when focus returns; the purpose of a field reaches the compositor | A surface closed with its field focused left the input method on for the next one, and a password field was reported as ordinary text ([issue #47](https://github.com/kevinard/canopa/issues/47)) | one flag for all surfaces on master | **Upstream** |
 
 Closed for upstream equivalents: [#2](https://github.com/kevinard/exwlshelleventloop/pull/2)
 retired-window cleanup (master answers and drops actions for closed or unknown

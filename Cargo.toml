@@ -156,11 +156,11 @@ iced_tiny_skia = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4
 iced_wgpu = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
 iced_widget = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
 iced_winit = { git = "https://github.com/kevinard/iced", rev = "7637f143d8e4ce8034333693eacdc64a59ee8389" }
-exwlshellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
-iced_exwlshell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
-iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
-iced_wayland_subscriber = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
-waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "4a2ddcd734cf2e497e8d9cb23c34009c681914b7" }
+exwlshellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
+iced_exwlshell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
+iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
+iced_wayland_subscriber = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
+waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
 reis = { git = "https://github.com/kevinard/reis", rev = "c99f5a7195977bec7e4cc06861b7b3b447c75625" }
 niri-ipc = { git = "https://github.com/kevinard/niri", rev = "42aca0dfe8becf7fc69024efe566c1600b0a4591" }
 
