@@ -101,7 +101,9 @@ deadlines.
    requests get `org.freedesktop.DBus.Error.LimitsExceeded` and consume no ID.
 2. **Identity.** App identity prefers the `desktop-entry` hint, then the app name
    ([ADR 0002](../notify/adr/0002-app-identity-uses-desktop-entry-first.md)).
-   Claimed identity is grouping and policy metadata, not authentication.
+   It is a claim, except for installed Flatpak applications: `sender.rs` checks that
+   the sender runs in the application's sandbox and gives impostors a separate
+   identity ([ADR 0060](../notify/adr/0060-protect-the-names-of-sandboxed-applications.md)).
 3. **Delivery decision** (`DeliveryPolicy::decide_at`): an explicit drop rule wins
    first; then DND and automatic suppression silence the notification unless it is
    critical or a break-through category; then user rules, configuration rules and

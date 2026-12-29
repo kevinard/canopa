@@ -49,6 +49,17 @@ polkit-fact-publisher = Policy source
 # A requesting process with its application name.
 polkit-checking = Checking…
 polkit-requested-by = Requested by { $name }
+# The card about the requesting program.
+# $package is the name of a software package.
+polkit-program-package = Installed by { $package }
+polkit-program-installed = Installed for every user
+# For Python, a shell and other programs that run scripts.
+polkit-program-scripts = It can run any script, so check what you started
+polkit-program-replaced = Updated or removed since it started
+polkit-program-other = Not an installed program
+polkit-program-unknown = Unknown program
+# $name is what the program calls itself.
+polkit-program-claims = It calls itself “{ $name }”
 polkit-admin-required = Administrator account
 # Label of the password field when PAM asks for a plain password.
 polkit-admin-password = Administrator password

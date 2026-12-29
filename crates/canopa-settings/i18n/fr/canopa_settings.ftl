@@ -74,7 +74,7 @@ settings-page-users-keywords = comptes, utilisateur, mot de passe, photo, image,
 
 settings-page-privacy-title = Confidentialité
 settings-page-privacy-description = Voir ce que les applications peuvent utiliser et ce qui démarre à l’ouverture de session.
-settings-page-privacy-keywords = autorisations, permissions, localisation, caméra, micro, microphone, capture d’écran, partage d’écran, bureau à distance, arrière-plan, démarrage automatique, démarrage, ouverture de session, portail, révoquer
+settings-page-privacy-keywords = autorisations, permissions, localisation, caméra, micro, microphone, capture d’écran, partage d’écran, bureau à distance, arrière-plan, démarrage automatique, démarrage, ouverture de session, portail, révoquer, impression, bloquer, désactiver
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Ne pas déranger, sa programmation et les notifications de chaque application.
@@ -98,7 +98,7 @@ settings-page-widgets-keywords = barre, panneau, modules, disposition, écran de
 
 settings-page-about-title = À propos
 settings-page-about-description = Le nom, le matériel et les logiciels de cet ordinateur.
-settings-page-about-keywords = système, informations, nom de l’appareil, nom d’hôte, nom de l’ordinateur, version, système d’exploitation, noyau, matériel, modèle, processeur, mémoire, graphiques, carte graphique, disque, stockage, micrologiciel
+settings-page-about-keywords = système, informations, nom de l’appareil, nom d’hôte, nom de l’ordinateur, version, système d’exploitation, noyau, matériel, modèle, processeur, mémoire, graphiques, carte graphique, disque, stockage, micrologiciel, mise à jour du micrologiciel, firmware, fwupd, bios, formater, chiffrer, usb, disques
 
 settings-page-live-example-title = Exemple de page en direct
 settings-page-live-example-description = Le modèle de page de service en direct, sur un service simulé.
@@ -1027,6 +1027,30 @@ settings-about-os = Système d’exploitation
 settings-about-build = Version de construction
 settings-about-kernel = Noyau
 settings-about-rolling = Publication continue
+settings-about-format-drive = Formater ou chiffrer un disque
+settings-about-open-disks = Ouvrir Disques
+settings-about-not-installed = Non installé
+
+settings-firmware-up-to-date = À jour
+settings-firmware-update = Mettre à jour…
+# $version is the installed version, $update the one that can be installed.
+settings-firmware-available = { $version }, { $update } disponible
+# $available is settings-firmware-available.
+settings-firmware-restarts = { $available } · redémarre l’ordinateur
+settings-firmware-shuts-down = { $available } · nécessite un arrêt
+settings-firmware-waiting-restart = Redémarrez pour terminer la mise à jour
+settings-firmware-waiting-shutdown = Éteignez l’ordinateur pour terminer la mise à jour
+settings-firmware-confirm = Laissez l’ordinateur branché et ne l’éteignez pas pendant la mise à jour.
+settings-firmware-confirm-button = Mettre à jour
+settings-firmware-cancel = Annuler
+settings-firmware-look = Rechercher des mises à jour
+settings-firmware-check = Rechercher
+# $when is relative, such as “2 hours ago”.
+settings-firmware-checked = Dernière recherche { $when }
+settings-firmware-missing = fwupd n’est pas installé.
+settings-firmware-timed-out = fwupd n’a pas répondu à temps.
+settings-firmware-unexpected = fwupd a donné une réponse inattendue.
+settings-firmware-failed = fwupd n’a pas pu effectuer cette opération.
 
 ## Privacy
 
@@ -1041,6 +1065,14 @@ settings-privacy-entry-not-saved = L’entrée n’a pas pu être enregistrée.
 settings-privacy-entry-not-saved-because = L’entrée n’a pas pu être enregistrée : { $error }
 settings-error-session-bus = Le bus de session est inaccessible.
 settings-privacy-revoke-only = Cette autorisation peut seulement être révoquée.
+settings-privacy-features = Les applications peuvent utiliser
+settings-privacy-features-hint = S’applique aux applications qui passent par le portail du bureau.
+settings-privacy-feature-printing = Impression
+settings-privacy-feature-saving = Enregistrement de fichiers
+settings-privacy-feature-opening = Ouverture d’autres applications
+settings-privacy-feature-off = Désactivé pour toutes les applications
+settings-privacy-feature-managed = Votre administrateur a défini cette règle. Elle ne peut pas être modifiée ici.
+settings-privacy-portal-missing = Le service de portail de Canopa n’est pas lancé.
 settings-privacy-location = Localisation
 settings-privacy-camera = Caméra
 settings-privacy-microphone = Micro

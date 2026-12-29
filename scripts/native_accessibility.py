@@ -26,6 +26,17 @@ def start(session):
     session.start([str(registry)], 'a11y-registry.log')
 
 
+def screen_reader(session):
+    """Own Orca's bus name, as a running screen reader does."""
+    session.start([sys.executable, '-c', """from gi.repository import Gio, GLib
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.gnome.Orca1.Service', 0, None, None, None)
+GLib.MainLoop().run()"""], 'orca-name.log')
+    session.wait_for(lambda: 'true' in session.run(
+        ['busctl', '--address='+session.env['DBUS_SESSION_BUS_ADDRESS'], 'call', 'org.freedesktop.DBus',
+         '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'NameHasOwner', 's', 'org.gnome.Orca1.Service']),
+        'screen reader name')
+
+
 def request(session, *arguments):
     try:
         return session.run([sys.executable, '-B', str(ROOT/'scripts/desktop-fixture/session-a11y.py'), *map(str, arguments)])

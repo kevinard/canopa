@@ -85,7 +85,10 @@ class SystemInstallTests(unittest.TestCase):
 
     def test_desktop_staging_uses_system_paths_and_does_not_enable_units(self):
         destination = self.root / 'desktop'
-        install.stage(destination, self.bin, frontend=self.frontend)
+        receipt = self.root / 'cups-build.json'
+        with mock.patch.object(install.print_runtime, 'stage') as print_client:
+            install.stage(destination, self.bin, frontend=self.frontend, print_client=receipt)
+        print_client.assert_called_once_with(destination / 'usr', receipt)
         for name in install.PROGRAMS:
             self.assertTrue(os.access(destination / 'usr/bin' / name, os.X_OK))
         units = destination / 'usr/lib/systemd/user'
@@ -128,6 +131,7 @@ class SystemInstallTests(unittest.TestCase):
             'org.freedesktop.impl.portal.' + name for name in (
                 'Settings', 'FileChooser', 'AppChooser', 'Access', 'Account', 'Background', 'DynamicLauncher',
                 'Lockdown', 'Wallpaper', 'Screenshot', 'ScreenCast', 'RemoteDesktop', 'Clipboard',
+                'InputCapture', 'GlobalShortcuts', 'Usb',
             )
         })
         self.assertTrue(os.access(destination / 'usr/lib/canopa/xdg-desktop-portal', os.X_OK))

@@ -19,8 +19,7 @@ PROGRAMS = Path('libexec/canopa/desktop-sharing')
 NOTICES = Path('share/licenses/canopa-desktop-sharing')
 PROFILE = Path('share/canopa/desktop-sharing')
 DESCRIPTOR = Path('share/xdg-desktop-portal/portals/canopa.portal')
-INTERFACES = ('ScreenCast', 'RemoteDesktop', 'Clipboard')
-EXTRA_INTERFACES = ('InputCapture', 'GlobalShortcuts', 'Usb')
+INTERFACES = ('ScreenCast', 'RemoteDesktop', 'Clipboard', 'InputCapture', 'GlobalShortcuts', 'Usb')
 FORKS = {'niri': 'niri', 'frontend': 'xdg-desktop-portal'}
 SCHEMA = 2
 EXECUTABLES = {'niri': PROGRAMS / 'niri', 'frontend': PROGRAMS / 'xdg-desktop-portal'}
@@ -133,21 +132,17 @@ def verified_build(path, kind):
     return binary, metadata, files
 
 
-def descriptor(interfaces=INTERFACES):
+def descriptor():
     base = (ROOT / 'packaging/portal/canopa.portal').read_text()
-    additions = ''.join(f'org.freedesktop.impl.portal.{name};' for name in interfaces)
+    additions = ''.join(f'org.freedesktop.impl.portal.{name};' for name in INTERFACES)
     return base.replace('Interfaces=', 'Interfaces=' + additions, 1).encode()
 
 
-def assets(components, interfaces=INTERFACES):
+def assets(components):
     """Repository routing files and generated data; notices come from the verified builds."""
-    if interfaces not in (INTERFACES, INTERFACES + EXTRA_INTERFACES):
-        raise ValueError('Unsupported optional portal selection')
     files = {}
-    fragment = (ROOT / 'packaging/portal/desktop-sharing/portals.conf.fragment').read_bytes()
-    if EXTRA_INTERFACES[0] in interfaces:
-        fragment += ''.join(f'org.freedesktop.impl.portal.{name}=canopa\n' for name in EXTRA_INTERFACES).encode()
-    generated = {DESCRIPTOR: descriptor(interfaces), PROFILE / 'portals.conf.fragment': fragment}
+    generated = {DESCRIPTOR: descriptor()}
+    files[PROFILE / 'portals.conf.fragment'] = ROOT / 'packaging/portal/desktop-sharing/portals.conf.fragment'
     files[PROFILE / 'xdg-desktop-portal.service.conf'] = ROOT / 'packaging/portal/desktop-sharing/xdg-desktop-portal.service.conf'
     for name in ('canopa-screencast.lua', '90-canopa-screencast.conf'):
         files[PROFILE / 'wireplumber' / name] = ROOT / 'packaging/portal/desktop-sharing' / name
@@ -172,11 +167,10 @@ def safe_destination(bundle, relative):
     return path
 
 
-def stage(bundle, niri, frontend, extra_portals=False):
+def stage(bundle, niri, frontend):
     builds = {kind: verified_build(path, kind) for kind, path in [('niri', niri), ('frontend', frontend)]}
     components = {kind: metadata for kind, (_, metadata, _) in builds.items()}
-    interfaces = INTERFACES + EXTRA_INTERFACES if extra_portals else INTERFACES
-    files, generated = assets(components, interfaces)
+    files, generated = assets(components)
     files.update({EXECUTABLES[kind]: binary for kind, (binary, _, _) in builds.items()})
     for kind, (_, _, notices) in builds.items():
         files.update({NOTICES / kind / relative: notice for relative, notice in notices.items()})
@@ -199,30 +193,27 @@ def stage(bundle, niri, frontend, extra_portals=False):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         target.chmod(0o644)
-    manifest = dict(schema_version=SCHEMA, interfaces=list(interfaces), components=components,
+    manifest = dict(schema_version=SCHEMA, interfaces=list(INTERFACES), components=components,
                     files={str(relative): digest(bundle / relative) for relative in [*files, *generated]})
     (bundle / MANIFEST).parent.mkdir(parents=True, exist_ok=True)
     (bundle / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
     check(bundle, required=True)
 
 
-def check(bundle, required=False, require_extra_portals=False):
+def check(bundle, required=False):
     if not any((bundle / path).exists() or (bundle / path).is_symlink()
                for path in [PROGRAMS, PROFILE, MANIFEST, NOTICES]):
-        if required or require_extra_portals or ((bundle / DESCRIPTOR).exists() and any(
-                f'org.freedesktop.impl.portal.{name};' in (bundle / DESCRIPTOR).read_text() for name in INTERFACES + EXTRA_INTERFACES)):
+        if required or ((bundle / DESCRIPTOR).exists() and any(
+                f'org.freedesktop.impl.portal.{name};' in (bundle / DESCRIPTOR).read_text() for name in INTERFACES)):
             raise ValueError('Missing packaged desktop-sharing companions')
         print('Release desktop sharing: absent; existing routing retained.')
         return
     regular(safe_destination(bundle, MANIFEST))
     manifest = json.loads((bundle / MANIFEST).read_text())
-    if (manifest.get('schema_version') != SCHEMA or manifest.get('interfaces') not in [list(INTERFACES), list(INTERFACES + EXTRA_INTERFACES)]
+    if (manifest.get('schema_version') != SCHEMA or manifest.get('interfaces') != list(INTERFACES)
             or set(manifest.get('components', {})) != set(EXECUTABLES)):
         raise ValueError('Incomplete desktop-sharing manifest')
-    interfaces = tuple(manifest['interfaces'])
-    if require_extra_portals and interfaces != INTERFACES + EXTRA_INTERFACES:
-        raise ValueError('Missing optional InputCapture/GlobalShortcuts/Usb selection')
-    files, generated = assets(manifest['components'], interfaces)
+    files, generated = assets(manifest['components'])
     notices = notice_inventory(manifest['components'])
     expected = {str(p) for p in [*files, *generated, *notices, *EXECUTABLES.values()]}
     if set(manifest.get('files', {})) != expected:
@@ -253,19 +244,17 @@ def main():
     parser.add_argument('--frontend-build', type=Path)
     parser.add_argument('--check', action='store_true')
     parser.add_argument('--required', action='store_true')
-    parser.add_argument('--extra-portals', action='store_true', help='Also select InputCapture, GlobalShortcuts and Usb')
-    parser.add_argument('--require-extra-portals', action='store_true', help='Require all six optional interfaces when checking')
     args = parser.parse_args()
     if args.check:
-        if args.niri_build or args.frontend_build or args.extra_portals:
+        if args.niri_build or args.frontend_build:
             parser.error('--check does not accept build receipts')
-    elif args.required or args.require_extra_portals or not (args.niri_build and args.frontend_build):
+    elif args.required or not (args.niri_build and args.frontend_build):
         parser.error('provide both --niri-build and --frontend-build, or --check [--required]')
     try:
         if args.check:
-            check(args.bundle.resolve(), args.required, args.require_extra_portals)
+            check(args.bundle.resolve(), args.required)
         else:
-            stage(args.bundle.resolve(), args.niri_build, args.frontend_build, args.extra_portals)
+            stage(args.bundle.resolve(), args.niri_build, args.frontend_build)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         parser.exit(1, f'Desktop-sharing packaging: {error}\n')
 

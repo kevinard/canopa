@@ -71,6 +71,7 @@ fn caps() -> Capabilities {
         default_color: Some(false),
         formats: vec![Format::Pdf.mime().into()],
         controls: Default::default(),
+        resolution_limited: false,
         preferences: None,
         authentication: Default::default(),
     }
