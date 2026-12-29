@@ -228,6 +228,25 @@ fn disabling_sound_cancels_playback_without_resetting_outstanding_capacity() {
 }
 
 #[test]
+fn volume_scales_the_samples_like_the_desktop_sliders() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("sound.wav");
+    wave_file(&path, 8_000);
+    let (presenter, mut output) = offline_presenter();
+    presenter
+        .apply_sound_settings(NotificationSoundSettings {
+            volume: 50,
+            ..Default::default()
+        })
+        .unwrap();
+    presenter
+        .play_notification_sound(file_playback(&path))
+        .unwrap();
+    // A quarter of full scale, times half cubed.
+    wait_until(|| output.next() == Some(0.25 * 0.125));
+}
+
+#[test]
 fn sound_presentation_truncates_audio_at_ten_seconds() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("long.wav");

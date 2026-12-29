@@ -460,6 +460,9 @@ fn parse_sound(node: &KdlNode) -> anyhow::Result<NotificationSoundSettings> {
         entries
             .default_sound
             .unwrap_or_else(|| NotificationSoundSettings::default().default_sound),
+        entries
+            .volume
+            .unwrap_or_else(|| NotificationSoundSettings::default().volume),
     )
 }
 
@@ -528,6 +531,7 @@ struct SoundEntries {
     enabled: Option<bool>,
     theme: Option<String>,
     default_sound: Option<String>,
+    volume: Option<u8>,
 }
 
 impl SoundEntries {
@@ -547,9 +551,22 @@ impl SoundEntries {
                 Some("default") => {
                     set_string_property(&mut entries.default_sound, entry, "default", "sound")?
                 }
-                Some(_) => {
-                    anyhow::bail!("sound has unknown property; expected enabled, theme or default")
+                Some("volume") => {
+                    anyhow::ensure!(
+                        entries.volume.is_none(),
+                        "sound has duplicate volume properties"
+                    );
+                    entries.volume = Some(
+                        entry
+                            .value()
+                            .as_integer()
+                            .and_then(|value| u8::try_from(value).ok())
+                            .context("sound volume must be an integer between 0 and 100")?,
+                    );
                 }
+                Some(_) => anyhow::bail!(
+                    "sound has unknown property; expected enabled, theme, default or volume"
+                ),
             }
         }
 
@@ -763,7 +780,7 @@ mod tests {
     fn parses_top_level_sound_settings() {
         let configuration = NotificationConfiguration::parse(
             r#"
-            sound enabled=#false theme="freedesktop" default="message-new-instant"
+            sound enabled=#false theme="freedesktop" default="message-new-instant" volume=40
             rule "quiet-chat" app="Chat" outcome="silenced"
             "#,
         )
@@ -773,6 +790,7 @@ mod tests {
         assert!(!sound.enabled);
         assert_eq!(sound.theme, "freedesktop");
         assert_eq!(sound.default_sound, "message-new-instant");
+        assert_eq!(sound.volume, 40);
     }
 
     #[test]
@@ -789,6 +807,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(empty_theme_error.contains("sound theme"));
+
+        for volume in ["101", "-1", "#true", "40 volume=50"] {
+            let error = NotificationConfiguration::parse(&format!("sound volume={volume}"))
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("volume"), "{error}");
+        }
 
         let path_default_error = NotificationConfiguration::parse(r#"sound default="/tmp/a.oga""#)
             .unwrap_err()
