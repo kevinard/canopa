@@ -460,6 +460,9 @@ gdbus call --session \
   org.freedesktop.impl.portal.Lockdown disable-camera '<true>'
 ```
 
+The switches limit sandboxed applications. Any program that runs outside a sandbox
+can change them, as `gdbus` does here.
+
 Changes take effect immediately and persist in
 `$XDG_STATE_HOME/canopa/portal/lockdown.sqlite3` (or
 `~/.local/state/canopa/portal/lockdown.sqlite3`). The file is created on the
@@ -467,8 +470,8 @@ first change; without it every switch is `false`.
 
 - `--lockdown-policy FILE` selects another database (an absolute path).
 - `--lockdown-read-only` requires an existing valid database, publishes it and
-  answers every change with AccessDenied. An administrator can supply a fixed
-  policy this way.
+  answers every change with AccessDenied. This is how an administrator enforces a
+  policy: combine it with `--lockdown-policy` and a file only root can write.
 - A malformed, symlinked or oversized (over 1 MiB) database stops the backend
   from starting. On reload it is rejected and the previous switches stay.
 - A tool that edits the database directly must use SQLite transactions and then
