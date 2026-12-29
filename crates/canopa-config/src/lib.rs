@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 mod appearance;
 pub use appearance::{dimension, insets, ui_style};
 pub mod gtk;
+pub mod night_light;
 mod theme_source;
 pub use theme_source::{ThemeSource, capture_theme, theme_path};
 mod shared;
@@ -25,6 +26,7 @@ pub enum Component {
     Greeter,
     Polkit,
     Pinentry,
+    NightLight,
 }
 
 impl Component {
@@ -38,6 +40,7 @@ impl Component {
             Self::Greeter => "greeter",
             Self::Polkit => "polkit",
             Self::Pinentry => "pinentry",
+            Self::NightLight => "night-light",
         }
     }
 
@@ -54,7 +57,8 @@ impl Component {
             | Self::Lockscreen
             | Self::Greeter
             | Self::Polkit
-            | Self::Pinentry => None,
+            | Self::Pinentry
+            | Self::NightLight => None,
         }
     }
 }
@@ -241,7 +245,7 @@ impl std::fmt::Display for Diagnostic {
             Code::Location => "configuration requires an absolute XDG_CONFIG_HOME or HOME",
             Code::Read => "configuration must be a readable regular UTF-8 file of at most 1 MiB",
             Code::Syntax => "invalid configuration KDL",
-            Code::Envelope => "expected schema-version 1 and unique appearance/shell/notifications/files/wallpaper/lockscreen/greeter/polkit/pinentry blocks without arguments or annotations",
+            Code::Envelope => "expected schema-version 1 and unique appearance/shell/notifications/files/wallpaper/lockscreen/greeter/polkit/pinentry/night-light blocks without arguments or annotations",
             Code::Schema => "invalid component configuration; use the local configuration checker for details",
             Code::Appearance => "invalid appearance; check theme, palette, typography and UI settings with the local configuration checker",
         })?;
@@ -465,7 +469,7 @@ fn validate_envelope(document: &KdlDocument) -> Result<(), Diagnostic> {
                 }
             }
             "shell" | "notifications" | "appearance" | "files" | "wallpaper" | "lockscreen"
-            | "greeter" | "polkit" | "pinentry" => {
+            | "greeter" | "polkit" | "pinentry" | "night-light" => {
                 if !node.entries().is_empty() || node.children().is_none() {
                     return Err(fail());
                 }

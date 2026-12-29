@@ -135,6 +135,10 @@ impl App {
                 let transition = self.data_sources.handle_keyboard_layouts(layouts);
                 self.apply_module_data_source_transition(transition)
             }
+            ModuleRuntimeEvent::NightLight(state) => {
+                let transition = self.data_sources.handle_night_light(state);
+                self.apply_module_data_source_transition(transition)
+            }
             ModuleRuntimeEvent::SwitchKeyboardLayout(layout) => {
                 super::niri::run_compositor_action(niri_ipc::Action::SwitchLayout { layout });
                 Task::none()

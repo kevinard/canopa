@@ -147,6 +147,8 @@ shell-idle-help-unavailable = Idle inhibition unavailable · Requires compositor
 # Stasis paused the session idle on its own (for example for media).
 shell-idle-inhibited = Inhibited
 shell-idle-keep-awake = Keep awake
+shell-night-light = Night light
+shell-night-light-until = Until { $time }
 shell-idle-paused = Screen idle is paused
 shell-idle-automatic = Screen can idle automatically
 shell-idle-updating = Updating…

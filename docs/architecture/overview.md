@@ -50,7 +50,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-files`](../../crates/canopa-files/) | application | Canopa Files: browser windows, file operations and Undo, Quick Look, Trash, devices, `org.freedesktop.FileManager1` |
 | [`canopa-settings`](../../crates/canopa-settings/) | application | Canopa Settings (`org.canopa.Settings`) and session helpers such as `init-session` |
 | [`canopa-portal`](../../crates/canopa-portal/) | application | `xdg-desktop-portal-canopa`, the portal backend |
-| [`canopa-session`](../../crates/canopa-session/) | application | `canopa-wallpaper`, `canopa-lock` and `canopa-idle` |
+| [`canopa-session`](../../crates/canopa-session/) | application | `canopa-wallpaper`, `canopa-lock`, `canopa-idle` and `canopa-night-light` |
 | [`canopa-greeter`](../../crates/canopa-greeter/) | application | greetd login screen |
 | [`canopa-polkit`](../../crates/canopa-polkit/) | application | polkit authentication agent |
 | [`canopa-pinentry`](../../crates/canopa-pinentry/) | application | GnuPG pinentry, plus the dialog behind the GCR keyring prompter |
@@ -81,7 +81,7 @@ Every member of the root `Cargo.toml` workspace:
 | `canopa-files` | canopa-files | The user, the Shell, or `org.freedesktop.FileManager1` activation when installed |
 | `canopa-settings` | canopa-settings | The user, `org.canopa.Settings` activation, `canopa-session` (`init-session`), `canopa-display-profiles.service` |
 | `xdg-desktop-portal-canopa` | canopa-portal | D-Bus activation from the portal frontend |
-| `canopa-wallpaper`, `canopa-lock`, `canopa-idle` | canopa-session | `canopa-wallpaper.service`, `canopa-lock.service`, `canopa-idle.service` |
+| `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light` | canopa-session | `canopa-wallpaper.service`, `canopa-lock.service`, `canopa-idle.service`, `canopa-night-light.service` |
 | `canopa-greeter` | canopa-greeter | greetd |
 | `canopa-polkit` | canopa-polkit | `canopa-polkit.service` |
 | `canopa-pinentry` | canopa-pinentry | gpg-agent (`pinentry-program`), or the keyring prompter |
@@ -186,6 +186,7 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | `canopa-wallpaper.service` | `canopa-wallpaper daemon` | |
 | `canopa-lock.service` | `canopa-lock daemon` | Needs `/etc/pam.d/canopa-lock`; `KillMode=process` so an active lock survives a listener restart |
 | `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service`; needs `~/.config/canopa/stasis.rune` (and, on Arch, `/usr/bin/stasis`) |
+| `canopa-night-light.service` | `canopa-night-light run` | Starts after the compositor |
 | `canopa-polkit.service` | `canopa-polkit` | `Type=notify` |
 | `canopa-display-profiles.service` | `canopa-settings watch-display-profiles` | Arch session only; follows display profiles and the lid-close choice, and writes GTK's interface settings (ADR 0170) |
 | `xdg-desktop-portal-canopa.service` | `xdg-desktop-portal-canopa` | `Type=dbus`, started on demand; `ExecReload` sends SIGHUP |

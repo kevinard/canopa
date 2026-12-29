@@ -2,4 +2,5 @@
 //! Filter by module with `cargo test --test integration MODULE::`.
 
 mod intake;
+mod night_light;
 mod themes;

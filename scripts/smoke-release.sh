@@ -47,6 +47,9 @@ test -x "$bundle/bin/canopa-idle"
 "$bundle/bin/canopa-idle" --help > /dev/null
 test -s "$bundle/share/canopa/stasis/stasis.rune"
 test -s "$bundle/share/systemd/user/canopa-idle.service"
+test -x "$bundle/bin/canopa-night-light"
+"$bundle/bin/canopa-night-light" check-config --defaults > /dev/null
+test -s "$bundle/share/systemd/user/canopa-night-light.service"
 test -x "$bundle/bin/canopa-polkit"
 "$bundle/bin/canopa-polkit" --defaults check-config > /dev/null
 test -s "$bundle/share/systemd/user/canopa-polkit.service"

@@ -1,7 +1,7 @@
 # Session architecture
 
 This document covers the programs around the desktop session: wallpaper, lock screen,
-idle supervision, the greetd login screen, the polkit agent, pinentry and the keyring
+idle supervision, Night light, the greetd login screen, the polkit agent, pinentry and the keyring
 prompt bridge, the shared presentation crate they use, and how the supported Canopa
 session starts. User guides: [session tools](../session-tools.md),
 [login screen](../greeter.md), [polkit](../polkit.md), [pinentry](../pinentry.md).
@@ -16,6 +16,7 @@ the git history at commit cb300936 under docs/adr/.
 | `canopa-session` | `canopa-wallpaper` | wlr-layer-shell background per output; picker is an xdg toplevel `org.canopa.WallpaperPicker` | user service `canopa-wallpaper.service` |
 | `canopa-session` | `canopa-lock` | ext-session-lock-v1 surface per output | on demand; listener `canopa-lock.service` |
 | `canopa-session` | `canopa-idle` | none | user service `canopa-idle.service`, supervises Stasis |
+| `canopa-session` | `canopa-night-light` | none (gamma ramps per output) | user service `canopa-night-light.service` |
 | `canopa-greeter` | `canopa-greeter` | fullscreen xdg toplevel `org.canopa.Greeter` in Niri, Cage or Weston | started by greetd |
 | `canopa-greeter` | `canopa-greeter-displays` | none | run as root through `pkexec` by Settings |
 | `canopa-polkit` | `canopa-polkit` | xdg toplevel `org.canopa.Polkit` per request | user service `canopa-polkit.service` |
@@ -242,6 +243,29 @@ when the coordinator goes away. The packaged Rune policy
 power-off-monitors` and suspends with `$CANOPA_IDLE suspend`, which waits for a
 confirmed lock before calling logind `Suspend(true)`. Other commands are forwarded to
 Stasis.
+
+## Night light
+
+`canopa-night-light run` ([`night_light.rs`](../../crates/canopa-session/src/night_light.rs))
+holds a wlr-gamma-control object on each display that accepts one and sends it a
+black-body ramp. It follows the `night-light` block of `config.kdl` and serves
+`org.canopa.NightLight1` at `/org/canopa/NightLight` on `org.canopa.NightLight`:
+
+```text
+SetActive(b)          on or off until the schedule's next change
+Preview(u kelvin)     show a temperature for three seconds
+Supported b           a display accepts color changes
+Active b
+Until x               Unix seconds of the next change, 0 when there is none
+Start x, End x        the current or next period, 0 without a schedule
+```
+
+Quick settings and Settings are clients through `canopa_services::night_light`.
+Settings writes the block of `config.kdl`; the service writes only
+`night-light.json`: the switch and the rounded place. A wall-clock timer fires at
+the schedule's changes, after the clock is set and after sleep; between changes and
+fades the service sleeps. Displays that refuse are asked again at each schedule
+change and configuration change. See [ADR 0181](../adr/0181-own-night-light-service.md).
 
 ## Login screen
 

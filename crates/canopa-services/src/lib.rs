@@ -23,6 +23,7 @@
 //! | [`permission_store`] | the portal permission store (session bus) | [`permission_store::Permissions`] per entry | [`permission_store::changes`] | set, revoke, delete |
 //! | [`cups_pk_helper`] | cups-pk-helper (CUPS administration through polkit) | – | – | add, remove, default printer, cancel any job |
 //! | [`geoclue`] | GeoClue | [`geoclue::Place`] | – | [`geoclue::locate`] (once, city accuracy) |
+//! | [`night_light`] | `canopa-night-light` (session bus) | [`night_light::NightLight`] | [`night_light::watch`] | [`night_light::set_active`], [`night_light::preview`] |
 //! | [`mpris`] | MPRIS 2 players | [`mpris::Player`] | [`mpris::Registry`] building blocks | [`mpris::control`] |
 //!
 //! Observers yield [`ServiceState`]: a missing service is `Unavailable`, not an
@@ -49,6 +50,7 @@ pub mod locale;
 pub mod logind;
 pub mod mpris;
 pub mod network;
+pub mod night_light;
 pub mod permission_store;
 pub mod power_profiles;
 pub mod power_switches;
@@ -58,5 +60,6 @@ pub mod testing;
 pub mod timedate;
 pub mod upower;
 pub mod window_preview;
+pub mod zones;
 
 pub use error::{Error, ServiceState};

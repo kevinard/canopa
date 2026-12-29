@@ -13,7 +13,7 @@ desktop_sharing = importlib.util.module_from_spec(SHARING_SPEC)
 SHARING_SPEC.loader.exec_module(desktop_sharing)
 PROGRAMS = ("canopa", "canopa-shell", "canopa-notify", "canopa-files", "canopa-settings",
             "canopa-wifi-provider", "canopa-audio-provider", "canopa-media-provider",
-            "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-greeter",
+            "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter",
             "canopa-polkit", "canopa-pinentry", "xdg-desktop-portal-canopa")
 
 

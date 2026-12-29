@@ -481,6 +481,8 @@ pub enum ModuleRuntimeEvent {
     /// The keyboard layouts, or `None` while Niri cannot be reached.
     KeyboardLayouts(Option<crate::modules::keyboard_layout::Layouts>),
     SwitchKeyboardLayout(niri_ipc::LayoutSwitchTarget),
+    /// `None` while `canopa-night-light` is not running.
+    NightLight(Option<canopa_services::night_light::NightLight>),
 }
 
 impl ModuleRuntimeEvent {
@@ -517,6 +519,7 @@ impl ModuleRuntimeEvent {
             ModuleRuntimeEvent::KeyboardLayouts(_) => "Modules::KeyboardLayouts",
             ModuleRuntimeEvent::SwitchKeyboardLayout(_) => "Modules::SwitchKeyboardLayout",
             ModuleRuntimeEvent::Notifications(_) => "Modules::Notifications",
+            ModuleRuntimeEvent::NightLight(_) => "Modules::NightLight",
             ModuleRuntimeEvent::Volume(event) => match event {
                 crate::modules::volume::VolumeEvent::StateChanged { .. } => {
                     "Modules::Volume::StateChanged"
