@@ -534,6 +534,13 @@ pub(super) fn view(dialog: &Dialog) -> Element<'_, Message> {
                         .unwrap_or_else(|| iced::widget::space().width(Length::Fill).into());
                     options = options.push(canopa_ui::direction::row([first, second]).spacing(12));
                 }
+                if caps.resolution_limited {
+                    options = options.push(
+                        text(fl!("portal-print-resolution-limited"))
+                            .size(13)
+                            .style(canopa_ui::muted),
+                    );
+                }
                 if !draft.custom && dialog.checked.is_none() {
                     options = options.push(button(
                         "print-check",

@@ -148,6 +148,10 @@ pub struct Capabilities {
     pub formats: Vec<String>,
     #[serde(default)]
     pub controls: Box<super::Controls>,
+    /// CUPS wrote this queue's driver from what the printer reports, and keeps only
+    /// one of its resolutions (ADR 0180).
+    #[serde(default)]
+    pub resolution_limited: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferences: Option<Box<super::PreferenceSelection>>,
     #[serde(default)]
@@ -300,6 +304,7 @@ mod tests {
             default_color: None,
             formats: vec!["application/pdf".into()],
             controls: Default::default(),
+            resolution_limited: false,
             preferences: None,
             authentication: Default::default(),
         }

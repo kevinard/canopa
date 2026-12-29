@@ -79,6 +79,7 @@ use both. An inline `accent` replaces a theme file's palette accent.
 ```kdl
 typography {
     family "Inter" "Noto Sans" "sans-serif"
+    monospace "JetBrains Mono"
     body-size 14
     label-size 12
     title-size 20
@@ -88,7 +89,9 @@ typography {
 `family` lists up to eight installed font families, in order of preference, and may
 end with a generic family (`sans-serif`, `serif`, `monospace`, `cursive`,
 `fantasy`). The first available family is used, and the system default otherwise.
-Fonts are not loaded from files. Sizes are logical pixels, greater than 0 and at
+`monospace` names the fixed-width font for code, paths and logs; without it, or when
+it is not installed, fontconfig's is used. Settings offers both under
+[Personalization](settings.md#personalization). Fonts are not loaded from files. Sizes are logical pixels, greater than 0 and at
 most 256. The defaults are `"Inter" "sans-serif"`, 14, 12 and 20.
 
 `text-scale 125` multiplies all three sizes by 125%.
@@ -287,24 +290,29 @@ covers both files.
 The icon theme is not part of `appearance`. Canopa follows `gtk-icon-theme-name` in
 the `[Settings]` group of GTK's `settings.ini` (`gtk-4.0` before `gtk-3.0`, in
 `$XDG_CONFIG_HOME` and then `$XDG_CONFIG_DIRS`), falling back to hicolor. Notify can
-pin a theme with `notifications { icons theme="…"; }`.
+pin a theme with `notifications { icons theme="…"; }`. Settings writes the icon theme
+chosen under [Personalization](settings.md#personalization) to both files in
+`$XDG_CONFIG_HOME`.
 
 ## GTK applications
 
-In the Canopa session, GTK applications follow the color scheme, font, icon theme and
+In the Canopa session, GTK applications follow the color scheme, fonts, icon theme and
 cursor while they run. Canopa writes them to the `org.gnome.desktop.interface`
-settings at login and whenever `config.kdl`, GTK's `settings.ini` or the cursor size
+settings at login and whenever `config.kdl`, GTK's `settings.ini` or the cursor
 changes, and serves the same values to sandboxed applications through the
 [Settings portal](portals.md#settings).
 
-This replaces values you set there with `gsettings`. To choose another GTK or cursor
-theme, name it in `~/.config/gtk-3.0/settings.ini`:
+This replaces values you set there with `gsettings`. The icon and cursor themes are
+chosen in Settings. To choose another GTK theme, name it in
+`~/.config/gtk-3.0/settings.ini`:
 
 ```ini
 [Settings]
 gtk-theme-name=Arc-Dark
-gtk-cursor-theme-name=Bibata-Modern-Ice
 ```
+
+`gtk-cursor-theme-name` there applies to GTK applications while Settings has no cursor
+theme chosen; Niri does not read it.
 
 ## Not supported
 

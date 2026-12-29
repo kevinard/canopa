@@ -349,7 +349,10 @@ pub fn icon_button<'a, Message: Clone + 'a>(
     focused: bool,
 ) -> iced::widget::button::Button<'a, Message> {
     use iced::widget::button;
-    button(iced::widget::container(icon(bytes, 16.0, palette().text)).center(32))
+    let color = palette()
+        .text
+        .scale_alpha(if on_press.is_some() { 1.0 } else { 0.4 });
+    button(iced::widget::container(icon(bytes, 16.0, color)).center(32))
         .padding(0)
         .width(32)
         .height(32)
@@ -379,15 +382,12 @@ pub fn icon_button<'a, Message: Clone + 'a>(
 
 pub const CLOSE_ICON: &[u8] = include_bytes!("../assets/close.svg");
 
-/// A 0-100 level slider for Quick settings: a thick rounded rail with the
-/// accent fill and a round handle. Without `on_change` it is a read-only gauge.
-pub fn level_slider<'a, Message: Clone + 'a>(
-    value: f32,
-    on_change: Option<impl Fn(f32) -> Message + 'a>,
+/// A thick rounded rail with the accent fill and a round handle.
+pub fn level_style(
     dimmed: bool,
-) -> iced::Element<'a, Message> {
+) -> impl Fn(&iced::Theme, iced::widget::slider::Status) -> iced::widget::slider::Style {
     use iced::widget::slider;
-    let style = move |theme: &iced::Theme, status: slider::Status| {
+    move |theme, status| {
         let colors = canopa_ui::colors(theme);
         let fill = if dimmed { colors.muted } else { colors.accent };
         slider::Style {
@@ -409,14 +409,23 @@ pub fn level_slider<'a, Message: Clone + 'a>(
                 border_color: fill,
             },
         }
-    };
+    }
+}
+
+/// A 0-100 level slider for Quick settings. Without `on_change` it is a read-only gauge.
+pub fn level_slider<'a, Message: Clone + 'a>(
+    value: f32,
+    on_change: Option<impl Fn(f32) -> Message + 'a>,
+    dimmed: bool,
+) -> iced::Element<'a, Message> {
+    use iced::widget::slider;
     match on_change {
         Some(on_change) => slider(0.0..=100.0, value, on_change)
             .step(1.0)
             .shift_step(10.0)
             .height(22)
             .width(iced::Length::Fill)
-            .style(style)
+            .style(level_style(dimmed))
             .into(),
         None => {
             let fill = (value / 100.0).clamp(0.0, 1.0);

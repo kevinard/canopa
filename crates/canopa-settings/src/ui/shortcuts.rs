@@ -1,9 +1,364 @@
 use super::{Element, Message, State, column, kit, settings_group, text};
+use crate::shortcuts::{Editor, Runs};
 use canopa_ui::accessibility::{Node, semantic};
 use canopa_ui::direction;
-use iced::{Alignment, Length};
+use iced::{Alignment, Length, Task};
+use std::collections::HashMap;
+
+/// The shortcut whose keys are being changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Slot {
+    Shipped(usize),
+    /// One the person added.
+    Own(usize),
+    /// The one being added.
+    New,
+}
+
+impl Slot {
+    /// Its focus and accessibility identity.
+    pub(super) fn id(self) -> String {
+        match self {
+            Slot::Shipped(index) => format!("settings-shortcut-{index}"),
+            Slot::Own(index) => format!("settings-shortcut-own-{index}"),
+            Slot::New => "settings-shortcut-new".into(),
+        }
+    }
+}
+
+/// What a new shortcut will do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Kind {
+    #[default]
+    Application,
+    Command,
+}
+
+/// A shortcut being added. Both choices are kept while switching between them.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Draft {
+    kind: Kind,
+    application: Option<String>,
+    command: String,
+    key: String,
+}
+
+impl Draft {
+    fn runs(&self) -> Option<Runs> {
+        match self.kind {
+            Kind::Application => self.application.clone().map(Runs::Application),
+            Kind::Command => Some(self.command.trim())
+                .filter(|command| !command.is_empty())
+                .map(|command| Runs::Command(command.to_owned())),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Edit {
+    /// The applications a shortcut can open.
+    Installed(Vec<(String, String)>),
+    /// Start or give up adding a shortcut.
+    Draft(bool),
+    Kind(Kind),
+    Application(String),
+    Command(String),
+    /// Put the draft in the list.
+    Add,
+    Remove(usize),
+}
+
+/// Applications by desktop file ID, sorted by name.
+pub(super) fn installed() -> anyhow::Result<Vec<(String, String)>> {
+    let mut apps: Vec<_> = canopa_apps::discover_installed_applications()?
+        .into_iter()
+        .map(|app| (app.id, app.name))
+        .collect();
+    apps.sort_by_key(|(_, name)| name.to_lowercase());
+    Ok(apps)
+}
+
+/// The shortcuts of the page, for finding two on the same keys.
+struct Uses(HashMap<String, Vec<(Slot, String)>>);
+
+impl Uses {
+    /// The name of another shortcut on `key`.
+    fn other(&self, slot: Slot, key: &str) -> Option<&str> {
+        self.0
+            .get(&crate::shortcuts::normalize(key.trim())?)?
+            .iter()
+            .find(|(other, _)| *other != slot)
+            .map(|(_, label)| label.as_str())
+    }
+
+    fn warning(&self, slot: Slot, key: &str) -> Option<String> {
+        self.other(slot, key)
+            .map(|action| fl!("settings-shortcut-clash", action = action))
+    }
+}
 
 impl State {
+    pub(super) fn set_shortcut_key(&mut self, slot: Slot, value: &str) {
+        let editor = self
+            .shortcuts
+            .as_mut()
+            .and_then(|editor| editor.as_mut().ok());
+        let key = match slot {
+            Slot::Shipped(index) => editor
+                .and_then(|editor| editor.rows.get_mut(index))
+                .map(|row| &mut row.key),
+            Slot::Own(index) => editor
+                .and_then(|editor| editor.own.get_mut(index))
+                .map(|own| &mut own.key),
+            Slot::New => self.shortcut_draft.as_mut().map(|draft| &mut draft.key),
+        };
+        if let Some(key) = key {
+            *key = value.chars().take(100).collect();
+        }
+    }
+
+    pub(super) fn edit_own_shortcut(&mut self, edit: Edit) -> Task<Message> {
+        match edit {
+            Edit::Installed(apps) => self.shortcut_apps = Some(apps),
+            Edit::Draft(open) => {
+                self.shortcut_draft = open.then(Draft::default);
+                let _ = self.update(Message::EditShortcut(None));
+                if open {
+                    return iced::widget::operation::focus("settings-shortcut-new-kind");
+                }
+            }
+            Edit::Remove(index) => {
+                // Slots after it change their number.
+                let _ = self.update(Message::EditShortcut(None));
+                if let Some(Ok(editor)) = &mut self.shortcuts
+                    && index < editor.own.len()
+                {
+                    editor.own.remove(index);
+                }
+            }
+            Edit::Add => {
+                if let Some(draft) = &self.shortcut_draft
+                    && let Some(runs) = draft.runs()
+                    && let Some(Ok(editor)) = &mut self.shortcuts
+                {
+                    editor.add(runs, draft.key.trim());
+                    self.shortcut_draft = None;
+                    let _ = self.update(Message::EditShortcut(None));
+                }
+            }
+            Edit::Kind(_) | Edit::Application(_) | Edit::Command(_) => {
+                let Some(draft) = &mut self.shortcut_draft else {
+                    return Task::none();
+                };
+                match edit {
+                    Edit::Kind(kind) => draft.kind = kind,
+                    Edit::Application(id) => draft.application = Some(id),
+                    Edit::Command(command) => draft.command = command,
+                    _ => {}
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// An added shortcut's name and, when the name does not say it, its kind.
+    fn describe(&self, runs: &Runs) -> (String, Option<String>) {
+        match runs {
+            Runs::Application(id) => (
+                self.shortcut_apps
+                    .iter()
+                    .flatten()
+                    .find(|(known, _)| known == id)
+                    .map_or_else(|| id.clone(), |(_, name)| name.clone()),
+                None,
+            ),
+            Runs::Command(command) => {
+                (command.clone(), Some(fl!("settings-shortcut-command-kind")))
+            }
+            Runs::Other(action) => (action.clone(), None),
+        }
+    }
+
+    /// Every shortcut that has keys, by its normalized combination.
+    fn shortcut_uses(&self, editor: &Editor) -> Uses {
+        let shipped = editor
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| (Slot::Shipped(index), &row.key, row.label.clone()));
+        let own = editor
+            .own
+            .iter()
+            .enumerate()
+            .map(|(index, own)| (Slot::Own(index), &own.key, self.describe(&own.runs).0));
+        let mut uses: HashMap<String, Vec<(Slot, String)>> = HashMap::new();
+        for (slot, key, label) in shipped.chain(own) {
+            if let Some(key) = crate::shortcuts::normalize(key.trim()) {
+                uses.entry(key).or_default().push((slot, label));
+            }
+        }
+        Uses(uses)
+    }
+
+    /// The row of one shortcut: its keys, or the control that changes them,
+    /// then `after` while the keys are only shown.
+    fn shortcut_row<'a>(
+        &self,
+        slot: Slot,
+        label: String,
+        description: Option<String>,
+        key: &str,
+        warning: Option<String>,
+        after: Vec<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let id = slot.id();
+        let editing = self.shortcut_editing == Some(slot);
+        let (description, warning, controls) = if editing && self.shortcut_typing {
+            (
+                Some(fl!("settings-shortcuts-edit-hint")),
+                warning,
+                vec![
+                    super::key_field(
+                        id.clone(),
+                        label.clone(),
+                        &if matches!(slot, Slot::Shipped(_)) {
+                            fl!("settings-shortcut-off-placeholder")
+                        } else {
+                            String::new()
+                        },
+                        key,
+                        move |value| Message::ShortcutKey(slot, value),
+                    ),
+                    self.action(
+                        format!("{id}-done"),
+                        fl!("settings-shortcut-done"),
+                        Some(Message::EditShortcut(None)),
+                        false,
+                    ),
+                ],
+            )
+        } else if editing {
+            (
+                Some(if self.shortcut_unsupported {
+                    fl!("settings-shortcut-unsupported")
+                } else if matches!(slot, Slot::Shipped(_)) {
+                    fl!("settings-shortcut-record-hint")
+                } else {
+                    fl!("settings-shortcut-record-own-hint")
+                }),
+                None,
+                vec![
+                    recording(),
+                    self.treated_action(
+                        format!("{id}-type"),
+                        fl!("settings-shortcut-type"),
+                        Some(Message::TypeShortcut),
+                        kit::Treatment::Flat,
+                    ),
+                    self.action(
+                        format!("{id}-cancel"),
+                        fl!("settings-shortcut-cancel"),
+                        Some(Message::EditShortcut(None)),
+                        false,
+                    ),
+                ],
+            )
+        } else {
+            let caps = keycaps(
+                format!("{id}-change"),
+                fl!("settings-shortcut-change", action = label.as_str()),
+                key,
+                if slot == Slot::New {
+                    fl!("settings-shortcut-set")
+                } else {
+                    fl!("settings-shortcut-off-placeholder")
+                },
+                Message::EditShortcut(Some(slot)),
+            );
+            (
+                description,
+                warning,
+                std::iter::once(caps).chain(after).collect(),
+            )
+        };
+        warned_row(
+            label,
+            description,
+            warning,
+            direction::row(controls)
+                .spacing(8)
+                .align_y(Alignment::Center),
+        )
+    }
+
+    /// The two rows that add a shortcut.
+    fn draft_rows<'a>(&self, draft: &Draft, uses: &Uses) -> [Element<'a, Message>; 2] {
+        let edit = Message::OwnShortcut;
+        let kinds = vec![
+            (Kind::Application, fl!("settings-shortcut-new-application")),
+            (Kind::Command, fl!("settings-shortcut-new-command")),
+        ];
+        let target = match draft.kind {
+            Kind::Application => super::hinted_pick(
+                "settings-shortcut-new-app",
+                self.shortcut_apps.clone().unwrap_or_default(),
+                draft.application.clone(),
+                fl!("settings-shortcut-new-app"),
+                move |id| edit(Edit::Application(id)),
+            ),
+            Kind::Command => super::bare_field(
+                "settings-shortcut-new-command",
+                fl!("settings-shortcut-command-kind"),
+                "",
+                &draft.command,
+                move |command| edit(Edit::Command(command)),
+                Length::Fixed(kit::PICK_WIDTH),
+            ),
+        };
+        let key = draft.key.trim();
+        let ready = draft.runs().is_some()
+            && crate::shortcuts::normalize(key).is_some()
+            && uses.other(Slot::New, key).is_none();
+        [
+            kit::row(
+                fl!("settings-shortcut-new"),
+                None,
+                direction::row([
+                    super::pick(
+                        "settings-shortcut-new-kind",
+                        kinds,
+                        Some(draft.kind),
+                        move |kind| edit(Edit::Kind(kind)),
+                    ),
+                    target,
+                ])
+                .spacing(8)
+                .align_y(Alignment::Center),
+            ),
+            self.shortcut_row(
+                Slot::New,
+                fl!("settings-shortcut-new-keys"),
+                None,
+                key,
+                uses.warning(Slot::New, key),
+                vec![
+                    self.action(
+                        "settings-shortcut-new-close",
+                        fl!("settings-shortcut-cancel"),
+                        Some(edit(Edit::Draft(false))),
+                        false,
+                    ),
+                    self.treated_action(
+                        "settings-shortcut-new-add",
+                        fl!("settings-shortcut-new-add"),
+                        ready.then(|| edit(Edit::Add)),
+                        kit::Treatment::Primary,
+                    ),
+                ],
+            ),
+        ]
+    }
+
     pub(super) fn shortcuts_view(&self) -> Element<'_, Message> {
         let editor = match &self.shortcuts {
             None => return kit::caption(fl!("settings-shortcuts-loading")),
@@ -16,13 +371,33 @@ impl State {
             Some(Ok(editor)) => editor,
         };
         let editable = self.paths.active() && !self.busy;
-        let mut head = column![super::hinted_field(
+        // Rows keep their controls while a save is running.
+        let changeable = self.paths.active() || self.busy;
+        let search = super::hinted_field(
             "settings-shortcut-search",
             fl!("settings-shortcuts-search"),
             &fl!("settings-shortcuts-search-placeholder"),
             &self.shortcut_query,
             Message::ShortcutSearch,
-        )]
+        );
+        let mut head = column![if changeable {
+            direction::row([
+                search,
+                self.action(
+                    "settings-shortcut-add",
+                    fl!("settings-shortcut-add"),
+                    self.shortcut_draft
+                        .is_none()
+                        .then_some(Message::OwnShortcut(Edit::Draft(true))),
+                    false,
+                ),
+            ])
+            .spacing(12)
+            .align_y(Alignment::End)
+            .into()
+        } else {
+            search
+        }]
         .spacing(12);
         if editable {
             head = head.push(kit::caption(fl!("settings-shortcuts-select-hint")));
@@ -34,123 +409,94 @@ impl State {
             head = head.push(kit::caption(fl!("settings-shortcuts-needs-session")));
         }
         let query = self.shortcut_query.trim().to_lowercase();
+        let uses = self.shortcut_uses(editor);
+        let shown = |label: &str, saved_key: &str, key: &str| {
+            label.to_lowercase().contains(&query)
+                || saved_key.to_lowercase().contains(&query)
+                || readable(key).to_lowercase().contains(&query)
+        };
+        let row = |slot, label: String, description, key: &str, after| {
+            if changeable {
+                self.shortcut_row(
+                    slot,
+                    label,
+                    description,
+                    key,
+                    uses.warning(slot, key),
+                    after,
+                )
+            } else {
+                kit::row(
+                    label,
+                    description,
+                    text(if key.trim().is_empty() {
+                        fl!("settings-shortcut-off-placeholder")
+                    } else {
+                        readable(key)
+                    })
+                    .style(canopa_ui::muted),
+                )
+            }
+        };
+        let mut added: Vec<Element<'_, Message>> = Vec::new();
+        if let Some(draft) = &self.shortcut_draft {
+            added.extend(self.draft_rows(draft, &uses));
+        }
+        for (index, own) in editor.own.iter().enumerate() {
+            let (label, description) = self.describe(&own.runs);
+            if !shown(&label, &own.key, &own.key) {
+                continue;
+            }
+            let remove = self.treated_action(
+                format!("settings-shortcut-own-{index}-remove"),
+                fl!("settings-shortcut-remove"),
+                Some(Message::OwnShortcut(Edit::Remove(index))),
+                kit::Treatment::Destructive,
+            );
+            added.push(row(
+                Slot::Own(index),
+                label,
+                description,
+                &own.key,
+                vec![remove],
+            ));
+        }
         // Rows by what they are for, in the shipped order within each group.
         let mut groups: Vec<(crate::shortcuts::Category, Vec<Element<'_, Message>>)> =
             crate::shortcuts::Category::ALL
                 .into_iter()
                 .map(|category| (category, Vec::new()))
                 .collect();
-        // Rows whose keys another row also uses, by normalized combination.
-        let mut uses: std::collections::HashMap<String, Vec<usize>> = Default::default();
         for (index, shortcut) in editor.rows.iter().enumerate() {
-            if let Some(key) = crate::shortcuts::normalize(shortcut.key.trim()) {
-                uses.entry(key).or_default().push(index);
-            }
-        }
-        let clash = |index: usize, key: &str| {
-            crate::shortcuts::normalize(key.trim())
-                .and_then(|key| uses.get(&key))
-                .and_then(|rows| rows.iter().find(|other| **other != index))
-                .map(|other| editor.rows[*other].label.clone())
-        };
-        for (index, shortcut) in editor.rows.iter().enumerate() {
-            if !shortcut.label.to_lowercase().contains(&query)
-                && !shortcut.saved_key.to_lowercase().contains(&query)
-                && !readable(&shortcut.key).to_lowercase().contains(&query)
-            {
+            if !shown(&shortcut.label, &shortcut.saved_key, &shortcut.key) {
                 continue;
             }
-            let rows = &mut groups
+            groups
                 .iter_mut()
                 .find(|(category, _)| *category == shortcut.category())
                 .expect("every category is listed")
-                .1;
-            let warning = clash(index, &shortcut.key)
-                .map(|other| fl!("settings-shortcut-clash", action = other.as_str()));
-            let editing = (editable || self.busy) && self.shortcut_editing == Some(index);
-            rows.push(if editing && self.shortcut_typing {
-                warned_row(
-                    shortcut.label.clone(),
-                    Some(fl!("settings-shortcuts-edit-hint")),
-                    warning,
-                    direction::row([
-                        super::key_field(
-                            format!("settings-shortcut-{index}"),
-                            shortcut.label.clone(),
-                            &fl!("settings-shortcut-off-placeholder"),
-                            &shortcut.key,
-                            move |value| Message::ShortcutKey(index, value),
-                        ),
-                        self.action(
-                            format!("settings-shortcut-{index}-done"),
-                            fl!("settings-shortcut-done"),
-                            Some(Message::EditShortcut(None)),
-                            false,
-                        ),
-                    ])
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                )
-            } else if editing {
-                warned_row(
-                    shortcut.label.clone(),
-                    Some(if self.shortcut_unsupported {
-                        fl!("settings-shortcut-unsupported")
-                    } else {
-                        fl!("settings-shortcut-record-hint")
-                    }),
-                    None,
-                    direction::row([
-                        recording(),
-                        self.treated_action(
-                            format!("settings-shortcut-{index}-type"),
-                            fl!("settings-shortcut-type"),
-                            Some(Message::TypeShortcut),
-                            kit::Treatment::Flat,
-                        ),
-                        self.action(
-                            format!("settings-shortcut-{index}-cancel"),
-                            fl!("settings-shortcut-cancel"),
-                            Some(Message::EditShortcut(None)),
-                            false,
-                        ),
-                    ])
-                    .spacing(8)
-                    .align_y(Alignment::Center),
-                )
-            } else if editable || self.busy {
-                warned_row(
+                .1
+                .push(row(
+                    Slot::Shipped(index),
                     shortcut.label.clone(),
                     None,
-                    warning,
-                    keycaps(
-                        format!("settings-shortcut-{index}-change"),
-                        fl!("settings-shortcut-change", action = shortcut.label.as_str()),
-                        &shortcut.key,
-                        Message::EditShortcut(Some(index)),
-                    ),
-                )
-            } else {
-                kit::row(
-                    shortcut.label.clone(),
-                    None,
-                    text(if shortcut.key.trim().is_empty() {
-                        fl!("settings-shortcut-off-placeholder")
-                    } else {
-                        readable(&shortcut.key)
-                    })
-                    .style(canopa_ui::muted),
-                )
-            });
+                    &shortcut.key,
+                    Vec::new(),
+                ));
         }
+        let groups = std::iter::once((fl!("settings-shortcuts-group-own"), added)).chain(
+            groups
+                .into_iter()
+                .map(|(category, rows)| (category_title(category), rows)),
+        );
         let mut sections = column![head].spacing(24);
         let mut any = false;
-        for (category, rows) in groups {
+        for (title, rows) in groups {
             if rows.is_empty() {
                 continue;
             }
             any = true;
-            sections = sections.push(settings_group(category_title(category), kit::rows(rows)));
+            sections = sections.push(settings_group(title, kit::rows(rows)));
         }
         if !any {
             sections = sections.push(settings_group(
@@ -247,10 +593,16 @@ fn keycaps<'a>(
     key: String,
     label: String,
     combination: &str,
+    placeholder: String,
     edit: Message,
 ) -> Element<'a, Message> {
     let caps: Vec<Element<'a, Message>> = if combination.trim().is_empty() {
-        vec![kit::caption(fl!("settings-shortcut-off-placeholder"))]
+        vec![
+            text(placeholder)
+                .size(kit::size::CAPTION)
+                .style(canopa_ui::muted)
+                .into(),
+        ]
     } else {
         combination
             .split('+')
@@ -374,6 +726,14 @@ pub(super) fn press(key: &iced::keyboard::Key, modifiers: iced::keyboard::Modifi
         }
         Key::Unidentified => return Press::Unsupported,
     };
+    // Alone, a key that types or moves the cursor would stop doing so everywhere.
+    let alone = !(modifiers.logo() || modifiers.control() || modifiers.alt());
+    let function = name.starts_with("XF86")
+        || (name.len() > 1 && name.starts_with('F'))
+        || matches!(name.as_str(), "Print" | "Pause" | "Scroll_Lock" | "Menu");
+    if alone && !function {
+        return Press::Unsupported;
+    }
     let mut parts: Vec<&str> = Vec::new();
     if modifiers.logo() {
         parts.push("Mod");
@@ -563,6 +923,13 @@ mod tests {
             press(&Key::Named(Named::AudioVolumeUp), Modifiers::empty()),
             Press::Combination("XF86AudioRaiseVolume".into())
         );
+        assert_eq!(
+            press(&Key::Named(Named::F5), Modifiers::empty()),
+            Press::Combination("F5".into())
+        );
+        for typing in [Key::Character("r".into()), Key::Named(Named::Enter)] {
+            assert_eq!(press(&typing, Modifiers::SHIFT), Press::Unsupported);
+        }
         assert_eq!(
             press(&Key::Named(Named::Shift), Modifiers::SHIFT),
             Press::Modifier

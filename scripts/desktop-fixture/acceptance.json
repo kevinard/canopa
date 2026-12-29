@@ -2185,6 +2185,11 @@
       "id": "pinentry-dialog",
       "script": "verify-pinentry.py",
       "args": ["--binary", "{pinentry}", "--output", "{artifacts}"]
+    },
+    {
+      "id": "screenshot-tool",
+      "script": "verify-screenshot.py",
+      "args": ["--binary", "{session}/canopa-screenshot", "--output", "{artifacts}"]
     }
   ]
 }

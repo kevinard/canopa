@@ -158,6 +158,10 @@ pub static PAGES: &[Entry] = &[
             "arrangement",
             "profile",
             "dock",
+            "night light",
+            "blue light",
+            "color temperature",
+            "warm",
         ],
         kind: Kind::File {
             documents: &[Document::Displays],
@@ -183,6 +187,9 @@ pub static PAGES: &[Entry] = &[
             "tap to click",
             "natural scrolling",
             "left-handed",
+            "compose",
+            "caps lock",
+            "language",
         ],
         kind: Kind::File {
             documents: &[Document::Input],
@@ -322,6 +329,8 @@ pub static PAGES: &[Entry] = &[
             "clock",
             "text size",
             "font",
+            "icons",
+            "cursor",
             "motion",
             "animation",
         ],
@@ -484,6 +493,9 @@ pub static PAGES: &[Entry] = &[
             "portal",
             "flatpak",
             "revoke",
+            "printing",
+            "lockdown",
+            "disable",
         ],
         kind: Kind::Live,
         hidden: false,
@@ -593,6 +605,8 @@ pub static PAGES: &[Entry] = &[
             "hotkeys",
             "bindings",
             "keys",
+            "add shortcut",
+            "custom",
         ],
         kind: Kind::File {
             documents: &[Document::Shortcuts, Document::Niri],
@@ -639,6 +653,13 @@ pub static PAGES: &[Entry] = &[
             "disk",
             "storage",
             "firmware",
+            "firmware update",
+            "fwupd",
+            "bios",
+            "format",
+            "encrypt",
+            "usb",
+            "disks",
         ],
         kind: Kind::Live,
         hidden: false,
@@ -805,6 +826,71 @@ impl std::str::FromStr for Page {
                 ids().collect::<Vec<_>>().join(", ")
             )
         })
+    }
+}
+
+/// The id of the Night light section.
+pub const NIGHT_LIGHT: &str = "night-light";
+
+/// Part of a page that launchers list and deep links open by its own id. The
+/// page shows it first.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Section {
+    /// Shares the page ids' namespace, and their promise to stay.
+    pub id: &'static str,
+    pub page: Page,
+    /// Lowercase English search terms beside the title.
+    pub keywords: &'static [&'static str],
+}
+
+pub static SECTIONS: &[Section] = &[Section {
+    id: NIGHT_LIGHT,
+    page: Page::Displays,
+    keywords: &[
+        "night light",
+        "blue light",
+        "color temperature",
+        "warm",
+        "sunset",
+    ],
+}];
+
+impl Section {
+    pub fn title(&self) -> String {
+        match self.id {
+            NIGHT_LIGHT => fl!("settings-night-light"),
+            id => unreachable!("section {id} has no title"),
+        }
+    }
+    pub fn description(&self) -> String {
+        match self.id {
+            NIGHT_LIGHT => fl!("settings-night-light-description"),
+            id => unreachable!("section {id} has no description"),
+        }
+    }
+}
+
+/// What a page id or a section id opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub page: Page,
+    pub section: Option<&'static Section>,
+}
+
+impl std::str::FromStr for Target {
+    type Err = String;
+
+    fn from_str(id: &str) -> Result<Self, String> {
+        match SECTIONS.iter().find(|section| section.id == id) {
+            Some(section) => Ok(Self {
+                page: section.page,
+                section: Some(section),
+            }),
+            None => id.parse().map(|page| Self {
+                page,
+                section: None,
+            }),
+        }
     }
 }
 

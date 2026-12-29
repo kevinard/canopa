@@ -20,6 +20,9 @@ bus, gives itself its own descriptor table with `close_range` and
 - Descriptors that the helper inherits travel over a socket that only the child
   reads, just before exec. Each arrives under the number it has in the backend,
   because requests name descriptors by number.
+- The launcher blocks every signal, and its children unblock them before exec. A
+  handler on that thread writes to a descriptor its table does not have, so a stop
+  or reload that landed there was lost.
 - The backend closes an application's document on a thread of its own.
 
 ## Consequences

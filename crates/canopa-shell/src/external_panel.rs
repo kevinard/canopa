@@ -493,7 +493,7 @@ impl<'a> PanelProviderCatalog<'a> {
 pub(crate) fn is_builtin_provider_name(name: &str) -> bool {
     matches!(
         name,
-        "wifi" | "notifications" | "audio" | "media" | "bluetooth" | "power"
+        "wifi" | "notifications" | "audio" | "media" | "bluetooth" | "power" | "privacy"
     )
 }
 
@@ -502,7 +502,7 @@ pub(crate) fn builtin_provider_command(name: &str) -> Option<crate::config::Conf
         "wifi" => "canopa-wifi-provider",
         "audio" => "canopa-audio-provider",
         "media" => "canopa-media-provider",
-        "bluetooth" | "power" => "canopa-shell",
+        "bluetooth" | "power" | "privacy" => "canopa-shell",
         "notifications" => "canopa-notify",
         _ => return None,
     };
@@ -513,7 +513,7 @@ pub(crate) fn builtin_provider_command(name: &str) -> Option<crate::config::Conf
             "--protocol".into(),
             "canopa-v5".into(),
         ]
-    } else if matches!(name, "bluetooth" | "power") {
+    } else if matches!(name, "bluetooth" | "power" | "privacy") {
         vec!["--hardware-panel".into(), name.into()]
     } else {
         vec!["--protocol".into(), "canopa-v5".into()]

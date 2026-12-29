@@ -148,13 +148,14 @@ fn application_window_rules_validate() {
     assert_eq!(text.matches("window-rule {").count(), Opening::ALL.len());
 }
 #[test]
-fn input_cursor_size_round_trips_and_custom_cursor_settings_stay_read_only() {
+fn input_cursor_round_trips_and_custom_cursor_settings_stay_read_only() {
     let input = Input {
         cursor_size: Some(64),
+        cursor_theme: Some("Bibata-Ice".into()),
         ..Default::default()
     };
     let text = input.text().unwrap();
-    assert!(text.contains("cursor {\n    xcursor-size 64\n}"));
+    assert!(text.contains("cursor {\n    xcursor-theme \"Bibata-Ice\"\n    xcursor-size 64\n}"));
     assert_eq!(Input::parse(&text).unwrap(), input);
     assert_eq!(
         Input::parse(&Input::default().text().unwrap())
@@ -163,7 +164,7 @@ fn input_cursor_size_round_trips_and_custom_cursor_settings_stay_read_only() {
         None
     );
     let custom = format!(
-        "{}cursor {{ xcursor-theme \"Adwaita\"; }}\n",
+        "{}cursor {{ hide-when-typing; }}\n",
         Input::default().text().unwrap()
     );
     assert!(Input::parse(&custom).is_err());
@@ -186,6 +187,7 @@ fn input_round_trips_and_actual_niri_validates_the_generated_include() {
         options: "grp:alt_shift_toggle".into(),
         mouse_speed: -0.4,
         cursor_size: Some(48),
+        cursor_theme: Some("Adwaita".into()),
         ..Default::default()
     };
     let source = Snapshot::load(paths.input()).unwrap();
@@ -336,6 +338,52 @@ fn repeated_personalization_edits_remain_valid_for_the_owning_schema() {
         reloaded.appearance.color_scheme,
         canopa_theme::ColorScheme::Light
     );
+}
+#[test]
+fn personalization_writes_only_the_fonts_chosen_and_unpins_the_interface_font() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("config.kdl");
+    std::fs::write(
+        root.path().join("theme.kdl"),
+        "typography { family \"Hack\" \"Noto Sans\" \"sans-serif\"; }\n",
+    )
+    .unwrap();
+    // Earlier versions always wrote the lock screen's font.
+    std::fs::write(
+        &path,
+        "schema-version 1\nappearance { theme \"theme.kdl\"; }\nlockscreen { font \"Hack\"; }\n",
+    )
+    .unwrap();
+    let source = Snapshot::load(&path).unwrap();
+    let mut value = Personal::load(&source).unwrap();
+    assert_eq!(value.interface_font(), "Hack");
+    assert_eq!(value.lock_font, None);
+    let text = value.text(&source).unwrap();
+    assert!(
+        !text.contains("typography") && !text.contains("Hack"),
+        "{text}"
+    );
+
+    value.set_monospace_font(Some("Cousine".into()));
+    let text = value.text(&source).unwrap();
+    assert!(
+        !text.contains("family") && text.contains("monospace Cousine"),
+        "{text}"
+    );
+
+    value.set_interface_font("Inter".into());
+    value.lock_font = Some("C059".into());
+    std::fs::write(&path, value.text(&source).unwrap()).unwrap();
+    let source = Snapshot::load(&path).unwrap();
+    let mut value = Personal::load(&source).unwrap();
+    // The theme's other families stay as fallbacks.
+    assert_eq!(
+        value.appearance.typography().family,
+        ["Inter", "Noto Sans", "sans-serif"]
+    );
+    assert_eq!(value.lock.font, "C059");
+    value.set_monospace_font(None);
+    assert!(!value.text(&source).unwrap().contains("monospace"));
 }
 #[test]
 fn idle_edits_only_numeric_tokens_and_preserves_commands_and_profiles() {

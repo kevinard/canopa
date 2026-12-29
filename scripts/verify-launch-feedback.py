@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -114,6 +115,12 @@ modules { module "taskbar" { type "taskbar"; pinned "crash.desktop"; } }
     if marker():
         raise RuntimeError("The marker still moves after the window opened")
     session.screenshot("started.png")
+
+    # As a keyboard shortcut starts it.
+    session.run([str(shell), "--launch", "slow.desktop"])
+    session.wait_for(lambda: windows().count("slow") == 2, "window of a launch by ID")
+    if subprocess.run([str(shell), "--launch", "gone.desktop"], env=session.env, capture_output=True).returncode != 1:
+        raise RuntimeError("A missing application was accepted")
 
     launch("Quietone")
     time.sleep(2)

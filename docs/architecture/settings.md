@@ -148,8 +148,8 @@ Live pages and their clients:
 | Date & time | `timedate`, `geoclue` | systemd-timedated, GeoClue |
 | Region & language | `accounts`, `locale`; writes `~/.config/locale.conf` | AccountsService, systemd-localed |
 | Users | `accounts`; `passwd` | AccountsService, PAM |
-| Privacy | `permission_store`; autostart `.desktop` overrides | xdg-desktop-portal permission store |
-| About | `hostname`; `/etc/os-release`, `/proc`, `/sys` | systemd-hostnamed |
+| Privacy | `permission_store`; `lockdown`; autostart `.desktop` overrides | xdg-desktop-portal permission store, Canopa portal backend |
+| About | `hostname`; `fwupdmgr --json`; `/etc/os-release`, `/proc`, `/sys` | systemd-hostnamed, fwupd |
 | Notifications | `canopa_notify_client::preferences` over Notify's control socket | Canopa Notify ([API](../notify/settings-control-api.md)) |
 | Default applications | `canopa_apps::mime_apps` | `mimeapps.list`, `xdg-terminals.list` |
 
@@ -166,7 +166,8 @@ and serves, at `/org/canopa/Settings`:
 ```text
 interface org.canopa.Settings
   Activate()                        raise the window
-  OpenPage(s page, a{sv} options)   open a page id, then raise
+  OpenPage(s page, a{sv} options)   open a page id, or a section id
+                                    (`registry::SECTIONS`), then raise
     "display-profile" s             Displays only: select a saved profile
     "network" s                     Network only: a Wi-Fi network by name
     "security" s                    with "network": "open", "personal" or
@@ -256,6 +257,9 @@ inherited key but not remove it, so Settings stores only added, changed and remo
 bindings in `shortcuts.kdl` and generates `niri-shortcuts.kdl` from the current
 shipped defaults at each login. Unchanged shortcuts follow updates, a user binding
 wins its key, and a removed action stays removed even if its default key changes.
+Bindings in the delta that carry no shipped action are the person's own shortcuts
+(`Editor::own`); an application is stored by its desktop file ID and started with
+`canopa-shell --launch`, so it keeps working when its command line changes.
 Retired shipped actions are mapped to their replacements. A full copied binding block
 in `niri.kdl` is migrated only when the result reproduces it exactly; the previous
 file is kept as `niri.kdl.before-shortcut-changes`.

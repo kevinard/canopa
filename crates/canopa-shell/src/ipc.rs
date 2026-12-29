@@ -316,6 +316,9 @@ fn ipc_message_for_request(
         protocol::IpcRequest::OpenTemplate { name } => {
             Message::Ipc(crate::app::messages::IpcEvent::OpenTemplate { name, responder })
         }
+        protocol::IpcRequest::Launch { id } => {
+            Message::Ipc(crate::app::messages::IpcEvent::Launch { id, responder })
+        }
         protocol::IpcRequest::DmenuSelection(request) => {
             Message::Ipc(crate::app::messages::IpcEvent::DmenuSelection { request, responder })
         }

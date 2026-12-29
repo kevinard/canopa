@@ -24,6 +24,9 @@ notify-reply-cancel = Cancel
 notify-hidden-summary = New notification
 # Lock-screen feed: name shown for a sender that gave no application name.
 notify-lock-unnamed-app = Application
+# Name of a sender that uses the name of an installed sandboxed application without
+# being that application. $app is the name it uses.
+notify-unverified-app = { $app } (unverified)
 
 ## Buttons Notify labels when an application sends a portal button with a
 ## known purpose but no label.

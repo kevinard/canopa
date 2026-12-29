@@ -45,7 +45,7 @@ An interactive view of notification state owned by the **Notification Daemon**, 
 _Avoid_: Canopa Shell panel when referring to the notification domain, popup
 
 **App Identity**:
-The canonical identity of the application that sent a notification, used for per-application policy and history grouping.
+The canonical identity of the application that sent a notification, used for per-application policy and history grouping. It is a claim of the sender, except that the ID of an installed Flatpak application belongs to its sandbox alone; other senders of that ID get `unverified:ID` (ADR 0060).
 _Avoid_: App name when referring to the canonical rule key, process identity
 
 **Notification Rule**:

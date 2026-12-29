@@ -12,18 +12,15 @@ fn spec() -> PanelSlider {
         unit: "%".into(),
     }
 }
-fn id(generation: u64) -> String {
-    serde_json::to_string(&(
-        generation,
-        canopa_panel_protocol::InteractionEvent::Invoke {
-            target: InteractionTarget::Item {
-                id: "device".into(),
-            },
-            action_key: "level".into(),
-            value: None,
-        },
-    ))
-    .unwrap()
+/// A panel slider: commits arrive as `VolumeSet`, a grab as `VolumeToggleMute`.
+fn slider<'a>(playback: Option<Playback>) -> NumericSlider<'a> {
+    NumericSlider {
+        spec: spec(),
+        focused: true,
+        commit: Box::new(|value| Some(Message::VolumeSet(value as u8))),
+        grabbed: Some(Message::VolumeToggleMute),
+        playback,
+    }
 }
 fn event(
     tree: &mut Tree,
@@ -32,7 +29,7 @@ fn event(
     input: Event,
     point: iced::Point,
 ) -> Vec<Message> {
-    let mut view = render(id(generation), "levels", &spec(), true);
+    let mut view = slider(None).identified(generation.to_string());
     tree.diff(view.as_widget());
     let viewport = Rectangle::with_size(Size::new(320.0, 90.0));
     let layout = view.as_widget_mut().layout(
@@ -57,16 +54,10 @@ fn values(messages: &[Message]) -> Vec<u16> {
     messages
         .iter()
         .filter_map(|message| {
-            let Message::ExternalPanel(ExternalPanelEvent::ButtonActivated { element_id, .. }) =
-                message
-            else {
+            let Message::VolumeSet(value) = message else {
                 return None;
             };
-            let (_, canopa_panel_protocol::InteractionEvent::Invoke { value, .. }): (
-                u64,
-                canopa_panel_protocol::InteractionEvent,
-            ) = serde_json::from_str(element_id).unwrap();
-            Some(value.unwrap().parse().unwrap())
+            Some(u16::from(*value))
         })
         .collect()
 }
@@ -86,10 +77,7 @@ async fn slider_drag_commits_the_final_value_once_and_replacement_cancels_it() {
         start,
     );
     assert!(values(&down).is_empty());
-    assert!(matches!(
-        down.as_slice(),
-        [Message::CanopaAccessibilityFocus { .. }]
-    ));
+    assert!(matches!(down.as_slice(), [Message::VolumeToggleMute]));
     assert!(
         values(&event(
             &mut tree,
@@ -266,4 +254,38 @@ async fn slider_keyboard_repeats_preview_then_commit_and_home_end_reach_bounds()
         [39],
         "a fresh key press still works after replacement"
     );
+}
+
+#[test]
+fn a_playing_track_moves_and_a_seek_leads_until_it_settles() {
+    let start = monotonic_ms();
+    let playback = |ms, rate| {
+        Some(Playback {
+            position: Position {
+                ms,
+                at_ms: start.saturating_sub(5000),
+                rate,
+            },
+            length_ms: 100_000,
+        })
+    };
+    let playing = slider(playback(10_000, 1000));
+    assert!((15..=16).contains(&playing.resting(None)));
+    assert_eq!(slider(playback(10_000, 0)).resting(None), 10);
+    assert_eq!(slider(playback(98_000, 1000)).resting(None), 100);
+
+    let mut state = State {
+        value: 60,
+        pointer: false,
+        keyboard: false,
+        submitted: None,
+        sought: None,
+    };
+    let mut messages = Vec::new();
+    playing.commit(&mut state, &mut Shell::new(&mut messages));
+    assert_eq!(values(&messages), [60]);
+    assert!((60..=61).contains(&playing.resting(state.sought)));
+    // A player that never confirms leaves the slider where the track is.
+    state.sought.as_mut().unwrap().1 = Instant::now() - SEEK_SETTLES;
+    assert!((15..=16).contains(&playing.resting(state.sought)));
 }
