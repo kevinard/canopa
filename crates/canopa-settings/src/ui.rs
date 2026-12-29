@@ -13,6 +13,7 @@ mod live_example;
 mod live_page;
 mod navigation;
 mod network;
+mod night_light;
 mod notifications;
 mod power;
 mod printers;
@@ -204,6 +205,10 @@ enum Message {
     Level(Option<f32>),
     AlertSounds(crate::sound::AlertSounds),
     AlertSoundsStored(Result<(Snapshot, Snapshot), String>),
+    NightLight(crate::live::Event<crate::night_light::NightLightService>),
+    /// A Night light choice made on the Displays page.
+    NightLightPolicy(canopa_config::night_light::NightLight),
+    NightLightStored(Result<(Snapshot, Snapshot), String>),
     LidClose(canopa_services::power_switches::LidAction),
     /// Leave the power button to logind (`true`) or to Niri's suspend.
     PowerKey(bool),
@@ -274,6 +279,13 @@ struct State {
     display_generation: u64,
     display_dirty: bool,
     display_profiles: profiles::Editor,
+    night_light: night_light::NightLightPage,
+    /// As chosen here, which can be ahead of the file while
+    /// `night_light_saving`. `None` when the file can't be read.
+    night_light_policy: Option<canopa_config::night_light::NightLight>,
+    night_light_saving: bool,
+    /// The section a deep link asked for, shown first on its page.
+    section: Option<&'static crate::registry::Section>,
     widget_layouts: widget_layouts::View,
     input: FileDraft<Input>,
     personal: FileDraft<Personalization>,
@@ -565,6 +577,10 @@ impl State {
             display_generation: 0,
             display_dirty: false,
             display_profiles: profiles::Editor::default(),
+            night_light: live_page::LivePage::new(Default::default()),
+            night_light_policy: None,
+            night_light_saving: false,
+            section: None,
             widget_layouts: widget_layouts::View::default(),
             input,
             personal,
@@ -1543,6 +1559,15 @@ impl State {
                     }
                 }
             }
+            Message::NightLight(event) => {
+                return self.night_light.update(event, night_light::message);
+            }
+            Message::NightLightPolicy(policy)
+                if (!self.busy || self.night_light_saving) && self.trial.is_none() =>
+            {
+                return self.set_night_light(policy);
+            }
+            Message::NightLightStored(result) => return self.night_light_stored(result),
             Message::LidClose(action) => self.power_choices.value.lid_close = action,
             Message::PowerKey(to_logind)
                 if !self.busy
@@ -1633,7 +1658,9 @@ impl State {
             None => Task::none(),
         };
         self.search.clear();
-        Task::batch([self.update(Message::Page(page)), route, raise()])
+        let opened = self.update(Message::Page(page));
+        self.section = request.section;
+        Task::batch([opened, route, raise()])
     }
     /// A file-backed page saved: adopt the save, then apply the shared-document rule.
     fn file_saved(&mut self, page: Page, saved: Snapshot) {
@@ -1800,6 +1827,7 @@ impl State {
             subscriptions.push(Subscription::run(niri_events));
         }
         if self.page == Page::Displays {
+            subscriptions.push(self.night_light.subscription(Message::NightLight));
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Window(iced::window::Event::Focused) => {
                     Some(Message::WindowFocus(true))
@@ -1963,6 +1991,12 @@ impl State {
         self.input_level = None;
         if page == Page::Sound && !self.alerts_saving {
             self.read_alert_sounds();
+        }
+        if page == Page::Displays {
+            self.read_night_light();
+        }
+        if changed {
+            self.section = None;
         }
         if page == Page::Launcher && reread {
             return self.reload_page();
@@ -2602,6 +2636,12 @@ impl State {
             )]
         }
         .spacing(28);
+        let night_light_first = self
+            .section
+            .is_some_and(|section| section.id == crate::registry::NIGHT_LIGHT);
+        if night_light_first {
+            body = column![self.night_light_view(), body].spacing(28);
+        }
         if self.display_profiles.prominent {
             body = body.push(self.profiles_view());
         }
@@ -2743,6 +2783,9 @@ impl State {
         }
         if !self.display_profiles.prominent {
             body = body.push(self.profiles_view());
+        }
+        if !night_light_first {
+            body = body.push(self.night_light_view());
         }
         if crate::display::login_screen_available() {
             // Copies what is applied, so an unsaved draft must be saved first.
@@ -4386,6 +4429,7 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
                 None => Task::none(),
             };
             let page_task = state.update(Message::Page(page));
+            state.section = request.section;
             (state, Task::batch([task, page_task, route]))
         },
         State::update,

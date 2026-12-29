@@ -496,6 +496,8 @@ pub struct IdleInhibitorConfig {
 pub enum ModuleParams {
     /// `airplane-mode` takes no settings.
     AirplaneMode,
+    /// `night-light` takes no settings; its schedule is the `night-light` block.
+    NightLight,
     /// `privacy` takes no settings.
     Privacy,
     IdleInhibitor(IdleInhibitorConfig),

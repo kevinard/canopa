@@ -1,10 +1,6 @@
 //! When a snoozed notification comes back (ADR 0059).
 use crate::preferences::next_morning;
 use chrono::{DateTime, TimeZone};
-use rustix::time::{
-    Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create,
-    timerfd_settime,
-};
 use serde::{Deserialize, Serialize};
 use tokio::io::{Interest, unix::AsyncFd};
 
@@ -49,26 +45,7 @@ impl SnoozeRequest {
 /// Wait until the wall clock reads `millis`. Unlike a Tokio sleep, this also
 /// ends on time after a suspend or when the clock is set.
 pub(crate) async fn wait_until(millis: i64) -> std::io::Result<()> {
-    let timer = timerfd_create(
-        TimerfdClockId::Realtime,
-        TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
-    )?;
-    // An all-zero expiry would disarm the timer.
-    let millis = millis.max(1);
-    timerfd_settime(
-        &timer,
-        TimerfdTimerFlags::ABSTIME,
-        &Itimerspec {
-            it_interval: Timespec {
-                tv_sec: 0,
-                tv_nsec: 0,
-            },
-            it_value: Timespec {
-                tv_sec: millis / 1000,
-                tv_nsec: (millis % 1000) * 1_000_000,
-            },
-        },
-    )?;
+    let timer = canopa_file::wall_clock::timer(millis)?;
     // SAFETY: the OwnedFd keeps the timer open until the AsyncFd is dropped.
     let timer = unsafe { AsyncFd::register_with_interest(timer, Interest::READABLE) }?;
     timer.readable().await?.retain_ready();

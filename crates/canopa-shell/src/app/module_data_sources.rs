@@ -71,6 +71,16 @@ const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
         },
     },
     ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::NightLight,
+        subscription: |enabled, shared| {
+            dbus_subscription(
+                enabled,
+                shared.dbus.session.clone(),
+                crate::modules::night_light::subscription,
+            )
+        },
+    },
+    ModuleDataSourceCatalogEntry {
         identity: ModuleDataSourceIdentity::Privacy,
         subscription: |enabled, _| {
             if enabled {
@@ -256,6 +266,26 @@ impl ModuleDataSourceRuntime {
                 self.apply_source_state(ModuleDataSourceState::KeyboardLayout(layouts))
             }
             None => self.mark_unavailable(ModuleDataSourceIdentity::KeyboardLayout),
+        }
+    }
+
+    pub(super) fn handle_night_light(
+        &mut self,
+        state: Option<canopa_services::night_light::NightLight>,
+    ) -> ModuleDataSourceTransition {
+        match state {
+            Some(state) => self.apply_source_state(ModuleDataSourceState::NightLight(state)),
+            None => self.mark_unavailable(ModuleDataSourceIdentity::NightLight),
+        }
+    }
+
+    /// Whether Night light is on, while its service runs.
+    pub(super) fn night_light(&self) -> Option<bool> {
+        match self.sources.get(&ModuleDataSourceIdentity::NightLight) {
+            Some(ModuleDataSourceStatus::Available(ModuleDataSourceState::NightLight(state))) => {
+                Some(state.active)
+            }
+            _ => None,
         }
     }
 

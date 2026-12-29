@@ -160,7 +160,7 @@ Wayland, not Niri, decides which outputs exist
 A bar has `start`, `center` and `end` zones of module names. Module kinds
 (`src/modules.rs`): `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
 `idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
-`notifications`, `privacy`, `script`, `taskbar`, `tray`, `volume` and `workspaces`. A module
+`night-light`, `notifications`, `privacy`, `script`, `taskbar`, `tray`, `volume` and `workspaces`. A module
 named after a kind infers that kind.
 
 - **Module Data Sources** own one subscription per source (Niri's keyboard
@@ -255,7 +255,7 @@ holds background republishes until the field closes.
 Quick settings also has in-process controls (`src/app/quick_toggles.rs`): the
 Wi-Fi radio switch (NetworkManager or iwd, through
 `canopa_services::network::set_wifi_enabled`), the Bluetooth switch (BlueZ),
-airplane mode (rfkill), the Sound card and the brightness slider. A refused
+airplane mode (rfkill), Night light (`org.canopa.NightLight`), the Sound card and the brightness slider. A refused
 switch is shown in its row until the next status reading. The network source
 (`src/dbus/networkmanager.rs`) merges the network status with rfkill, so the
 `network` and `airplane-mode` modules read one state. A provider opened from
@@ -488,6 +488,7 @@ reported through the notice service.
 | Media | `src/media.rs` exports `org.canopa.Shell.Media` at `/org/canopa/Shell/Media` | MPRIS 2 players |
 | Recording indicators | `src/privacy.rs` exports `org.canopa.Shell.Privacy` at `/org/canopa/Shell/Privacy`; `src/niri_events.rs` | PipeWire and `/dev/video*` through `canopa_services::recording`; Niri's screen recordings ([Shell ADR 0034](../shell/adr/0034-show-who-records.md)) |
 | Idle inhibitor | `idle-inhibitor` module | `org.freedesktop.ScreenSaver.Inhibit` and `zwp_idle_inhibit_manager_v1` per bar surface, or `canopa-idle toggle` with `backend "stasis"` ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
+| Night light | `night-light` module | `canopa-night-light` ([session.md](session.md#night-light)) |
 | Lock | Quick settings `session-lock` and `canopa-shell lock` run `canopa-lock`; `canopa-shell lock --swaylock` execs Swaylock | See [session.md](session.md) |
 
 Runtime diagnostics go through `tracing` to stderr (journal); `RUST_LOG` raises

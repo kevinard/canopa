@@ -18,7 +18,12 @@ path = "src/bin/lock.rs"
 name = "canopa-idle"
 path = "src/bin/idle.rs"
 
+[[bin]]
+name = "canopa-night-light"
+path = "src/bin/night_light.rs"
+
 [dependencies]
+canopa-services.workspace = true
 canopa-i18n.workspace = true
 canopa-session-ui.workspace = true
 canopa-widgets.workspace = true
@@ -32,11 +37,14 @@ canopa-theme.workspace = true
 chrono.workspace = true
 clap.workspace = true
 image.workspace = true
+kdl.workspace = true
 libc.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 wayland-client.workspace = true
+wayland-protocols-wlr.workspace = true
 smithay-client-toolkit = "=0.20.0"
 calloop = "0.14.4"
 calloop-wayland-source = "0.4.1"
@@ -44,8 +52,11 @@ zeroize = "1"
 xkbcommon = "0.8"
 
 [dev-dependencies]
+canopa-services = { workspace = true, features = ["test-support"] }
 assert_cmd.workspace = true
 predicates.workspace = true
+wayland-protocols-wlr = { workspace = true, features = ["server"] }
+wayland-server = "0.31"
 
 [[test]]
 name = "integration"

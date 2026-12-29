@@ -10,6 +10,7 @@ pub enum ModuleDataSourceIdentity {
     Notifications,
     Volume,
     KeyboardLayout,
+    NightLight,
     Privacy,
 }
 
@@ -20,7 +21,7 @@ pub trait ModuleDataSourceMapper: Send + Sync {
 }
 
 impl ModuleDataSourceIdentity {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Media,
         Self::IdleInhibitor,
         Self::Stasis,
@@ -29,6 +30,7 @@ impl ModuleDataSourceIdentity {
         Self::Volume,
         Self::Notifications,
         Self::KeyboardLayout,
+        Self::NightLight,
         Self::Privacy,
     ];
 }
@@ -58,6 +60,7 @@ pub enum ModuleDataSourceState {
     Notifications(canopa_notify_client::Summary),
     Volume(VolumeReading),
     KeyboardLayout(super::keyboard_layout::Layouts),
+    NightLight(canopa_services::night_light::NightLight),
     Privacy(Vec<canopa_shell::privacy::Use>),
 }
 
@@ -72,6 +75,7 @@ impl ModuleDataSourceState {
             Self::Network(_) => ModuleDataSourceIdentity::Network,
             Self::Volume(_) => ModuleDataSourceIdentity::Volume,
             Self::KeyboardLayout(_) => ModuleDataSourceIdentity::KeyboardLayout,
+            Self::NightLight(_) => ModuleDataSourceIdentity::NightLight,
             Self::Privacy(_) => ModuleDataSourceIdentity::Privacy,
         }
     }

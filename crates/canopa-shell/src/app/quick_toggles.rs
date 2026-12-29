@@ -1,7 +1,8 @@
 //! Quick settings radios: Wi-Fi and Bluetooth switches beside the rows that
 //! open their providers, and airplane mode. NetworkManager or iwd, BlueZ and
 //! rfkill own the state and policy; the Shell asks them to change it and shows
-//! what they report, or why they refused.
+//! what they report, or why they refused. The Night light switch asks
+//! `canopa-night-light` the same way.
 use canopa_services::{ServiceState, backlight, bluetooth, power_profiles};
 use iced::Task;
 
@@ -31,6 +32,8 @@ pub enum Event {
     RefusalSeen(Control, String),
     /// Switch airplane mode: soft-block, or unblock, every radio.
     ToggleAirplane,
+    /// Turn Night light on or off until its schedule changes it.
+    ToggleNightLight,
 }
 
 /// A Quick settings control that can be refused and say why.
@@ -343,6 +346,23 @@ impl App {
                     }
                 });
                 Task::batch([cleared, switch])
+            }
+            Event::ToggleNightLight => {
+                let (Some(active), Some(session)) = (
+                    self.data_sources.night_light(),
+                    self.shared.dbus.session.clone(),
+                ) else {
+                    return Task::none();
+                };
+                // The service reports the new state.
+                tokio::spawn(async move {
+                    if let Err(error) =
+                        canopa_services::night_light::set_active(&session, !active).await
+                    {
+                        tracing::warn!(target: "canopa_shell::modules", %error, "Night light switch refused");
+                    }
+                });
+                Task::none()
             }
             Event::Toggle(toggle) => {
                 let Some(connection) = self.shared.dbus.system.clone() else {

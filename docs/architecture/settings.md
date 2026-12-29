@@ -164,7 +164,8 @@ and serves, at `/org/canopa/Settings`:
 ```text
 interface org.canopa.Settings
   Activate()                        raise the window
-  OpenPage(s page, a{sv} options)   open a page id, then raise
+  OpenPage(s page, a{sv} options)   open a page id, or a section id
+                                    (`registry::SECTIONS`), then raise
     "display-profile" s             Displays only: select a saved profile
     "network" s                     Network only: a Wi-Fi network by name
     "security" s                    with "network": "open", "personal" or

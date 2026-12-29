@@ -13,6 +13,7 @@ pub mod keyboard_layout;
 pub mod media;
 pub mod minimap;
 pub mod network;
+pub mod night_light;
 pub mod notifications;
 pub mod privacy;
 pub mod render;
@@ -200,6 +201,7 @@ impl ModuleId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModuleKind {
     AirplaneMode,
+    NightLight,
     Media,
     IdleInhibitor,
     Battery,
@@ -236,6 +238,7 @@ impl ModuleKind {
     pub(crate) fn runtime_name(self) -> &'static str {
         match self {
             ModuleKind::AirplaneMode => "airplane-mode",
+            ModuleKind::NightLight => "night-light",
             ModuleKind::IdleInhibitor => "idle-inhibitor",
             ModuleKind::Battery => "battery",
             ModuleKind::KeyboardLayout => "keyboard-layout",
@@ -291,6 +294,7 @@ pub enum ModuleState {
     Battery(battery::BatteryState),
     Network(network::NetworkState),
     Airplane(airplane::AirplaneState),
+    NightLight(canopa_services::night_light::NightLight),
     Notifications(canopa_notify_client::Summary),
     Privacy(Vec<canopa_shell::privacy::Use>),
     Volume(volume::VolumeState),
@@ -434,6 +438,7 @@ macro_rules! config_module_descriptors {
     ($macro:ident) => {
         $macro! {
             (ModuleKind::AirplaneMode, "airplane-mode", airplane_ctor, Some(airplane_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
+            (ModuleKind::NightLight, "night-light", night_light_ctor, Some(night_light_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_session_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::IdleInhibitor, "idle-inhibitor", idle_inhibitor_ctor, Some(idle_inhibitor_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Battery, "battery", battery_ctor, Some(battery_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_system_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
             (ModuleKind::Button, "button", button_ctor, None, ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
@@ -550,6 +555,16 @@ fn airplane_synthesized_params() -> ModuleParams {
 
 fn airplane_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
     Ok(Box::new(airplane::AirplaneModule {
+        id: ModuleId::new(&mc.name),
+    }))
+}
+
+fn night_light_synthesized_params() -> ModuleParams {
+    ModuleParams::NightLight
+}
+
+fn night_light_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
+    Ok(Box::new(night_light::NightLightModule {
         id: ModuleId::new(&mc.name),
     }))
 }
@@ -897,6 +912,7 @@ mod tests {
     fn every_config_facing_kind_has_exactly_one_descriptor() {
         let expected = HashSet::from([
             ModuleKind::AirplaneMode,
+            ModuleKind::NightLight,
             ModuleKind::IdleInhibitor,
             ModuleKind::Battery,
             ModuleKind::Button,

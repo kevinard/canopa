@@ -19,6 +19,7 @@ pub mod keyboard_layouts;
 pub mod launcher;
 pub mod live;
 pub mod network;
+pub mod night_light;
 pub mod niri;
 pub mod notifications;
 pub mod power;

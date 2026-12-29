@@ -10,7 +10,7 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
-use canopa_config::{Component, Request};
+use canopa_config::{Component, Document, Request};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     output::{OutputHandler, OutputState},
@@ -46,9 +46,17 @@ use wayland_client::{
 };
 
 pub fn check_config(request: Request, component: Component, show_source: bool) -> Result<()> {
-    let result = Settings::load(&request, component);
-    match result {
-        Ok((_, document)) => {
+    let loaded = Settings::load(&request, component).map(|(_, document)| document);
+    report_config(component, loaded, show_source)
+}
+/// Print the check's result as the JSON that `canopa config check` reads.
+pub fn report_config(
+    component: Component,
+    loaded: Result<Document>,
+    show_source: bool,
+) -> Result<()> {
+    match loaded {
+        Ok(document) => {
             println!(
                 "{}",
                 serde_json::json!({"component":component,"source":document.info()})

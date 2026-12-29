@@ -10,6 +10,7 @@ pub mod ipc;
 pub mod layout;
 pub mod lock_ui;
 pub mod logind;
+pub mod night_light;
 pub mod picker;
 pub mod picker_wayland;
 pub mod portal_lock_image;

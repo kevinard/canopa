@@ -1,18 +1,20 @@
-# Wallpaper, lock screen and idle
+# Wallpaper, lock screen, idle and Night light
 
-Three programs from the `canopa-session` crate run alongside the Shell:
+Four programs from the `canopa-session` crate run alongside the Shell:
 
 | Program | Role | Forwarding command |
 | --- | --- | --- |
 | `canopa-wallpaper` | Wallpaper daemon, picker and slideshow | `canopa wallpaper ...` |
 | `canopa-lock` | Lock screen and the logind lock listener | `canopa lock ...` |
 | `canopa-idle` | Supervisor for the external Stasis idle daemon | `canopa idle ...` |
+| `canopa-night-light` | Warmer display colors by schedule or by hand | `canopa night-light ...` |
 
 `canopa SUBCOMMAND ...` runs the sibling binary installed next to `canopa`, passing
 every argument through (including `--help`). The lock screen and picker use Iced’s
 standard wgpu compositor with tiny-skia software fallback. The wallpaper daemon
 submits static images without a GPU device. The wallpaper needs a compositor
-with wlr-layer-shell, the locker one with ext-session-lock-v1. Niri has both.
+with wlr-layer-shell, the locker one with ext-session-lock-v1, and Night light one with
+wlr-gamma-control. Niri has all three.
 
 The login screen, polkit agent and pinentry share the lock screen's presentation;
 see [the login screen](greeter.md), [polkit](polkit.md) and [pinentry](pinentry.md).
@@ -21,8 +23,8 @@ see [the login screen](greeter.md), [polkit](polkit.md) and [pinentry](pinentry.
 
 **Arch package.** The binaries are in `/usr/bin` and the user units in
 `/usr/lib/systemd/user`. The units have no `[Install]` section: the Canopa session
-(`canopa-session.target`) starts `canopa-wallpaper`, `canopa-lock` and `canopa-idle`
-with the Shell, Notify and the polkit agent. There is nothing to enable. The package
+(`canopa-session.target`) starts `canopa-wallpaper`, `canopa-lock`, `canopa-idle` and
+`canopa-night-light` with the Shell, Notify and the polkit agent. There is nothing to enable. The package
 installs the PAM service `/etc/pam.d/canopa-lock`.
 
 **Local layout** (`~/.local/bin`, installed by `scripts/update.sh`). Copy
@@ -36,7 +38,7 @@ systemctl --user enable canopa-session.target
 ```
 
 The target is wanted by `graphical-session.target` and wants the Shell, Notify,
-wallpaper, lock, polkit and idle units. The lock and idle units stay inactive until
+wallpaper, lock, polkit, idle and Night light units. The lock and idle units stay inactive until
 `/etc/pam.d/canopa-lock` exists.
 
 ## Wallpaper
@@ -519,3 +521,48 @@ reuse built-in widget names.
 ## Known limitations
 
 - The weather widget only reads a local file; Canopa ships no weather provider.
+
+## Night light
+
+Night light makes the displays warmer in the evening. Turn it on in Quick settings;
+its schedule and color temperature are in Settings, on the
+[Displays page](settings.md#night-light), or in `config.kdl`:
+
+```kdl
+night-light {
+    schedule "times"    // "off" (default), "sunset" or "times"
+    from "21:00"
+    to "07:00"
+    temperature 3500
+}
+```
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `schedule` | `"off"`: only by hand; `"sunset"`: from sunset to sunrise; `"times"`: from `from` to `to` | `"off"` |
+| `from`, `to` | Local times as `HH:MM`, not the same | `"21:00"`, `"07:00"` |
+| `temperature` | 1000 to 6500 kelvin; lower is warmer, and 6500 changes nothing | `3500` |
+
+Turning it on or off by hand lasts until the schedule's next change; without a
+schedule it lasts until you switch it again, also after a restart. The colors change
+over a minute when the schedule decides and at once when you do.
+
+Sunset needs to know roughly where the computer is. With that schedule,
+`canopa-night-light` asks GeoClue once per time zone and keeps the answer rounded to a
+tenth of a degree in `$XDG_STATE_HOME/canopa/night-light.json`. Without GeoClue, or
+when it refuses, it uses the main city of the time zone. The other schedules never
+ask. Where the sun does not set or rise that day, Night light follows the polar day
+or night.
+
+| Command | Effect |
+| --- | --- |
+| `run [--canopa-config FILE]` | Follow the configuration (what the unit runs). |
+| `on`, `off`, `toggle` | Switch it by hand. |
+| `status` | Print `supported`, `active`, `until` and the current or next `period` as JSON, in Unix seconds. |
+| `check-config` | Validate the `night-light` block. |
+
+A display takes part only if its driver lets a program change its colors. Virtual
+machines and nested compositors usually don't; the Quick settings tile then hides and
+Settings says so. Only one program can hold a display's colors, so stop `wlsunset`,
+`gammastep` or `hyprsunset` first. Screenshots and shared screens keep the normal
+colors.

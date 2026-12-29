@@ -333,6 +333,7 @@ headless profiles can use it.
 | `gtk_bookmarks` | Read, add and remove lines of `~/.config/gtk-3.0/bookmarks`, keeping other lines byte for byte |
 | `recent` | The shared `recently-used.xbel` list: reading it, and recording a file opened with an application |
 | `private_state` | Descriptor-checked private state files with atomic durable replacement |
+| `wall_clock` | A timer for a wall-clock time that also fires when the clock is set |
 | `watch` | inotify watching of paths, including atomic replacement and missing parents |
 | `executable` | `current()` and `installed()`: paths that still start the right release after a package upgrade replaced the running executable |
 
@@ -457,7 +458,7 @@ audio (PulseAudio protocol, feature `audio`), recordings (PipeWire and camera
 devices, feature `recording`), UPower, power-profiles-daemon,
 logind (capabilities, inhibitors, session actions, brightness), backlights,
 timedated, hostnamed, localed, AccountsService, the portal permission store,
-cups-pk-helper, GeoClue, MPRIS and the kernel's rfkill device (airplane mode).
+cups-pk-helper, GeoClue, `canopa-night-light`, MPRIS and the kernel's rfkill device (airplane mode).
 The Shell, its headless providers and Settings share them. Every client has the
 same shape:
 

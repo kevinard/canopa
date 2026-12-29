@@ -187,12 +187,15 @@ impl App {
             .width
             .unwrap_or_else(|| bar.panel.max_width.unwrap_or(360).min(360));
         let content_width = panel_width as f32 - ui.padding.horizontal();
-        // Switches become two-up tiles: Do Not Disturb, Keep awake, Airplane
-        // mode, and radios linked to a provider that reports a switch. The
+        // Switches become two-up tiles: Do Not Disturb, Keep awake, Night light,
+        // Airplane mode, and radios linked to a provider that reports a switch. The
         // network keeps its row, which names the Wi-Fi network.
         let tileable = |id: &crate::modules::ModuleId| match self.modules.kind_for(id) {
             Some(
-                ModuleKind::Notifications | ModuleKind::IdleInhibitor | ModuleKind::AirplaneMode,
+                ModuleKind::Notifications
+                | ModuleKind::IdleInhibitor
+                | ModuleKind::AirplaneMode
+                | ModuleKind::NightLight,
             ) => true,
             Some(ModuleKind::Button) => self.modules.has_provider_switch(id),
             _ => false,

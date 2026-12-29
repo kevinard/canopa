@@ -171,12 +171,13 @@ bar "main" {
         // the margin away from the bar holds the panel's shadow.
         ui { margin 12 24 16 8; radius 24; border width=1 color="border"; }
         // Adjacent switches pair into tiles: Bluetooth and Airplane mode (shown
-        // when the machine has radios), then Do Not Disturb and Keep awake.
+        // when the machine has radios), then Night light (shown when the displays
+        // can change their colors), Do Not Disturb and Keep awake.
         // A button that opens the built-in "bluetooth" provider hides without an
         // adapter; one that opens "power" hides without a battery, a backlight
         // or power profiles.
         start "network" "bluetooth" "airplane-mode"
-        center "notifications" "idle-inhibitor" "volume" "power-and-brightness"
+        center "night-light" "notifications" "idle-inhibitor" "volume" "power-and-brightness"
         // Trailing buttons form a compact footer with two columns.
         // Hibernate appears only when logind answers CanHibernate with "yes".
         // Power & display shows the battery charge when there is a battery.
@@ -343,6 +344,8 @@ modules {
     // Airplane mode switches every radio off through rfkill; it hides on
     // machines without radios.
     module "airplane-mode"
+    // Night light makes the displays warmer; Settings › Displays has its schedule.
+    module "night-light"
     // Click opens the Center; right-click toggles DND.
     module "notifications" {
         ui { padding 9 0; }
