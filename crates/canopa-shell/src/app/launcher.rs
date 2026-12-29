@@ -277,6 +277,8 @@ pub(super) const PROVIDER_RECENT: usize = usize::MAX - 6;
 const PROVIDER_SESSION: usize = usize::MAX - 7;
 const PROVIDER_SETTINGS_PAGES: usize = usize::MAX - 8;
 const PROVIDER_DESKTOP_ACTIONS: usize = usize::MAX - 9;
+const PROVIDER_RECENT_FILES: usize = usize::MAX - 10;
+const PROVIDER_COMMAND: usize = usize::MAX - 11;
 /// Recently launched apps shown above "All apps" in the empty-query list.
 const RECENT_LIMIT: usize = 5;
 /// The shortest query that lists matching `[Desktop Action]` rows.
@@ -413,6 +415,17 @@ impl Session {
             if query.len() <= launcher::MAX_QUERY_BYTES {
                 let batch = characters::search(kind, text);
                 self.batches.insert(characters::PROVIDER, batch);
+            }
+            self.app_results.clear();
+            return;
+        }
+        if scope == Scope::Command {
+            if query.len() <= launcher::MAX_QUERY_BYTES {
+                let search_path = canopa_apps::process_search_path();
+                let batch = launcher::commands::run(text, &self.apps, |argv| {
+                    canopa_apps::terminal_command(argv, &search_path)
+                });
+                self.batches.insert(PROVIDER_COMMAND, batch);
             }
             self.app_results.clear();
             return;
@@ -680,13 +693,20 @@ impl Session {
         if matches!(scope, Scope::Clipboard | Scope::Snippets) {
             return self.clipboard_entries(scope, text);
         }
-        if matches!(scope, Scope::Characters(_)) {
+        // These scopes have one source, whose order stands.
+        let only = match scope {
+            Scope::Characters(_) => Some(characters::PROVIDER),
+            Scope::Recent => Some(PROVIDER_RECENT_FILES),
+            Scope::Command => Some(PROVIDER_COMMAND),
+            _ => None,
+        };
+        if let Some(provider) = only {
             return self
                 .batches
-                .get(&characters::PROVIDER)
+                .get(&provider)
                 .into_iter()
                 .flat_map(|batch| batch.results.iter().cloned())
-                .map(|result| self.entry(characters::PROVIDER, result))
+                .map(|result| self.entry(provider, result))
                 .collect();
         }
         let mut entries = Vec::new();
@@ -1007,7 +1027,36 @@ impl Session {
                 }
             }
         }
+        if entries.is_empty() && scope == Scope::All && self.settled() {
+            entries.extend(self.web_fallback(text));
+        }
         entries
+    }
+
+    /// Every source of the current query has answered.
+    fn settled(&self) -> bool {
+        self.index.is_some()
+            && self
+                .providers()
+                .iter()
+                .all(|provider| self.batches.contains_key(provider))
+    }
+
+    /// A web search for a query nothing else matches, unless Web is disabled.
+    fn web_fallback(&self, text: &str) -> Vec<PanelMenuEntry> {
+        let Some(web) = self
+            .config
+            .extensions
+            .iter()
+            .position(|extension| extension.id == "builtin:web")
+        else {
+            return vec![];
+        };
+        launcher::bundled::answer("web-search", &self.preferences.web_template, text)
+            .into_iter()
+            .flat_map(|batch| batch.results)
+            .map(|result| self.entry(web + 2, result))
+            .collect()
     }
 
     /// The installed app a native row launches, switches to or acts on.
@@ -1288,6 +1337,7 @@ impl Session {
             match scope {
                 Scope::Calculator => return fl!("shell-launcher-enter-expression"),
                 Scope::Files => return fl!("shell-launcher-enter-file-name"),
+                Scope::Command => return fl!("shell-launcher-enter-command"),
                 _ => {}
             }
         }
@@ -1322,6 +1372,9 @@ impl Session {
             && self.index.is_some()
             && !self.batches.contains_key(&1)
         {
+            status.push(fl!("shell-launcher-searching-files"));
+        }
+        if scope == Scope::Recent && !self.batches.contains_key(&PROVIDER_RECENT_FILES) {
             status.push(fl!("shell-launcher-searching-files"));
         }
         for (position, extension) in self.config.extensions.iter().enumerate() {
@@ -1388,24 +1441,7 @@ impl Session {
             ));
         }
         let (scope, text) = self.query_scope();
-        if self.query.len() > launcher::MAX_QUERY_BYTES
-            || (text.is_empty() && !matches!(scope, Scope::Extension(_)))
-        {
-            return iced::Subscription::batch(subscriptions);
-        }
-        let mut providers = Vec::new();
-        if matches!(scope, Scope::All | Scope::Calculator) {
-            providers.push(0);
-        }
-        if matches!(scope, Scope::All | Scope::Files) && self.index.is_some() {
-            providers.push(1);
-        }
-        for (position, extension) in self.config.extensions.iter().enumerate() {
-            if scope == Scope::Extension(position) || scope == Scope::All && extension.global {
-                providers.push(position + 2);
-            }
-        }
-        for provider in providers {
+        for provider in self.providers() {
             subscriptions.push(iced::Subscription::run_with(
                 QueryKey {
                     session: self.id,
@@ -1427,6 +1463,32 @@ impl Session {
             ));
         }
         iced::Subscription::batch(subscriptions)
+    }
+
+    /// The sources that answer the current query in the background.
+    fn providers(&self) -> Vec<usize> {
+        let (scope, text) = self.query_scope();
+        let mut providers = Vec::new();
+        if self.query.len() > launcher::MAX_QUERY_BYTES
+            || (text.is_empty() && !matches!(scope, Scope::Extension(_) | Scope::Recent))
+        {
+            return providers;
+        }
+        if matches!(scope, Scope::All | Scope::Calculator) {
+            providers.push(0);
+        }
+        if matches!(scope, Scope::All | Scope::Files) && self.index.is_some() {
+            providers.push(1);
+        }
+        if scope == Scope::Recent {
+            providers.push(PROVIDER_RECENT_FILES);
+        }
+        for (position, extension) in self.config.extensions.iter().enumerate() {
+            if scope == Scope::Extension(position) || scope == Scope::All && extension.global {
+                providers.push(position + 2);
+            }
+        }
+        providers
     }
 }
 
@@ -1579,7 +1641,7 @@ fn query_stream(
             // extensions) wait for a longer pause in typing.
             let spawns = match key.provider {
                 0 => true,
-                1 => false,
+                1 | PROVIDER_RECENT_FILES => false,
                 provider => !key.config.extensions[provider - 2]
                     .id
                     .starts_with("builtin:"),
@@ -1601,6 +1663,19 @@ fn query_stream(
                         launcher::search_files(&index, &query, &cancel)
                     })
                     .await
+                    .unwrap_or_default()
+                }
+                PROVIDER_RECENT_FILES => {
+                    let query = key.query.clone();
+                    let cancel = launcher::Cancellation::default();
+                    let _guard = launcher::CancelOnDrop(cancel.clone());
+                    tokio::task::spawn_blocking(move || {
+                        canopa_file::recent::default_path()
+                            .map(|list| launcher::search_recent(&list, &query, &cancel))
+                    })
+                    .await
+                    .ok()
+                    .flatten()
                     .unwrap_or_default()
                 }
                 provider => {
@@ -2448,6 +2523,19 @@ mod tests {
             (Scope::Files, "budget")
         );
         assert_eq!(
+            launcher::scope("recent budget", &config),
+            (Scope::Recent, "budget")
+        );
+        assert_eq!(
+            launcher::scope(">ls -l", &config),
+            (Scope::Command, "ls -l")
+        );
+        config.extensions[0].keyword = ">".into();
+        assert_eq!(
+            launcher::scope("> ls", &config),
+            (Scope::Extension(0), "ls")
+        );
+        assert_eq!(
             launcher::scope("= 2+2", &config),
             (Scope::Calculator, "2+2")
         );
@@ -2455,6 +2543,75 @@ mod tests {
             launcher::scope("plain query", &config),
             (Scope::All, "plain query")
         );
+    }
+
+    #[test]
+    fn an_unmatched_query_offers_a_web_search_once_every_source_has_answered() {
+        let mut menu = menu();
+        let indexed = |menu: &mut PanelMenuSession| {
+            let session = menu.launcher().unwrap().id;
+            menu.apply_launcher(Event::Indexed {
+                session,
+                index: Arc::default(),
+                refreshed: Instant::now(),
+            });
+        };
+        let labels = |menu: &PanelMenuSession| -> Vec<String> {
+            let entries = menu.snapshot().entries;
+            entries.iter().map(|entry| entry.label.clone()).collect()
+        };
+        indexed(&mut menu);
+        menu.set_search_query("zorblax quux".into());
+        let providers = menu.launcher().unwrap().providers();
+        let (last, first) = providers.split_last().unwrap();
+        for provider in first {
+            menu.apply_launcher(results(&menu, *provider, &[]));
+        }
+        assert!(labels(&menu).is_empty());
+        menu.apply_launcher(results(&menu, *last, &[]));
+        assert_eq!(labels(&menu).len(), 1);
+        let entries = menu.snapshot().entries;
+        assert!(matches!(
+            primary(&entries[0]),
+            Action::OpenUrl { url } if url.ends_with("zorblax%20quux")
+        ));
+        // A match of any kind, or disabling Web, takes the row away.
+        menu.apply_launcher(results(&menu, 1, &["zorblax quux.txt"]));
+        assert_eq!(labels(&menu), ["zorblax quux.txt"]);
+        let mut preferences = canopa_launcher::Preferences::default();
+        preferences.extensions.insert(
+            "builtin:web".into(),
+            canopa_launcher::ExtensionPreference {
+                enabled: false,
+                keyword: "web".into(),
+            },
+        );
+        let session = menu.launcher().unwrap().id;
+        menu.apply_launcher(Event::Preferences {
+            session,
+            value: Arc::new(preferences),
+            error: None,
+        });
+        for provider in menu.launcher().unwrap().providers() {
+            menu.apply_launcher(results(&menu, provider, &[]));
+        }
+        assert!(menu.launcher().unwrap().settled());
+        assert!(labels(&menu).is_empty());
+    }
+
+    #[test]
+    fn a_typed_command_is_one_row_and_asks_no_source() {
+        let mut menu = menu();
+        menu.set_search_query(">".into());
+        assert!(menu.snapshot().entries.is_empty());
+        menu.set_search_query("> rm -r target".into());
+        let session = menu.launcher().unwrap();
+        assert!(session.providers().is_empty());
+        let entries = menu.snapshot().entries;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].label, "rm -r target");
+        assert!(matches!(primary(&entries[0]), Action::Launch { argv }
+            if argv.last().unwrap() == "rm -r target"));
     }
 
     fn application(id: &str, name: &str) -> crate::desktop_apps::DesktopApplication {

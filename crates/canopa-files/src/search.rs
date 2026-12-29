@@ -249,10 +249,14 @@ impl SearchRequest {
         cancellation: &Cancellation,
         results: &mut SearchResults,
     ) {
-        let Some(list) = self.recent.clone().or_else(crate::recent::default_path) else {
+        let Some(list) = self
+            .recent
+            .clone()
+            .or_else(canopa_file::recent::default_path)
+        else {
             return;
         };
-        for (path, _) in crate::recent::read(&list) {
+        for (path, _) in canopa_file::recent::read(&list) {
             if cancellation.is_cancelled() {
                 results.cancelled = true;
                 return;

@@ -986,9 +986,12 @@ dependencies = [
 name = "canopa-file"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "roxmltree",
  "rustix 1.1.4",
  "serde",
  "tempfile",
+ "url",
 ]
 
 [[package]]
@@ -1020,7 +1023,6 @@ dependencies = [
  "kdl 6.7.1",
  "lzma-rust2",
  "resvg",
- "roxmltree",
  "rusqlite",
  "rustix 1.1.4",
  "serde",

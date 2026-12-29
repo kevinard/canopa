@@ -330,6 +330,7 @@ headless profiles can use it.
 | `mime` | shared-mime-info detection (above) |
 | `icon_theme` | The desktop's selected icon theme |
 | `gtk_bookmarks` | Read, add and remove lines of `~/.config/gtk-3.0/bookmarks`, keeping other lines byte for byte |
+| `recent` | The shared `recently-used.xbel` list: reading it, and recording a file opened with an application |
 | `private_state` | Descriptor-checked private state files with atomic durable replacement |
 | `watch` | inotify watching of paths, including atomic replacement and missing parents |
 | `executable` | `current()` and `installed()`: paths that still start the right release after a package upgrade replaced the running executable |
