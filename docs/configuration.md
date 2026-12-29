@@ -712,9 +712,9 @@ moving the pointer into the gap opens it into an arrow naming the next window, s
 it never takes clicks meant for the windows.
 When a panel appears or hides, the leftmost window in view keeps its place beside
 it.
-**Settings → Personalization → Window layout** writes this choice.
-Adjust gaps in **Settings → Personalization → Window layout** and animations in
-**Settings → Personalization → Motion**. Niri also reads custom `layout`, `window-rule`, `overview`, and `animations`
+**Settings → Windows** writes this choice, the gaps and how single applications
+open. Reduce animations in
+**Settings → Accessibility**. Niri also reads custom `layout`, `window-rule`, `overview`, and `animations`
 options from `niri-custom.kdl`.
 
 ## Known limitations

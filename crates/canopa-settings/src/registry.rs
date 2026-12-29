@@ -21,6 +21,7 @@ pub enum Page {
     DateTime,
     Notifications,
     DefaultApps,
+    Windows,
     Launcher,
     Shortcuts,
     Widgets,
@@ -111,7 +112,8 @@ pub enum Kind {
         documents: &'static [Document],
         apply: Apply,
     },
-    /// State comes from a system service and each change applies at once.
+    /// State comes from its owner (mostly a system service) and each change
+    /// applies at once.
     /// There is no footer; each control reports its own progress and errors.
     Live,
 }
@@ -324,7 +326,7 @@ pub static PAGES: &[Entry] = &[
             "animation",
         ],
         kind: Kind::File {
-            documents: &[Document::Common, Document::Niri],
+            documents: &[Document::Common],
             apply: Apply::Save,
         },
         hidden: false,
@@ -540,6 +542,26 @@ pub static PAGES: &[Entry] = &[
         hidden: false,
     },
     Entry {
+        page: Page::Windows,
+        id: "windows",
+        english: "Windows",
+        icon: "preferences-system-windows",
+        group: Group::Desktop,
+        keywords: &[
+            "window layout",
+            "gaps",
+            "columns",
+            "window width",
+            "maximized",
+            "floating",
+            "window rules",
+            "window bar",
+        ],
+        // Each choice is checked and applied by Niri at once.
+        kind: Kind::Live,
+        hidden: false,
+    },
+    Entry {
         page: Page::Launcher,
         id: "launcher",
         english: "Launcher",
@@ -653,6 +675,7 @@ impl Entry {
             Page::Privacy => fl!("settings-page-privacy-title"),
             Page::Notifications => fl!("settings-page-notifications-title"),
             Page::DefaultApps => fl!("settings-page-default-apps-title"),
+            Page::Windows => fl!("settings-page-windows-title"),
             Page::Launcher => fl!("settings-page-launcher-title"),
             Page::Shortcuts => fl!("settings-page-shortcuts-title"),
             Page::Widgets => fl!("settings-page-widgets-title"),
@@ -680,6 +703,7 @@ impl Entry {
             Page::Privacy => fl!("settings-page-privacy-description"),
             Page::Notifications => fl!("settings-page-notifications-description"),
             Page::DefaultApps => fl!("settings-page-default-apps-description"),
+            Page::Windows => fl!("settings-page-windows-description"),
             Page::Launcher => fl!("settings-page-launcher-description"),
             Page::Shortcuts => fl!("settings-page-shortcuts-description"),
             Page::Widgets => fl!("settings-page-widgets-description"),
@@ -708,6 +732,7 @@ impl Entry {
             Page::Privacy => fl!("settings-page-privacy-keywords"),
             Page::Notifications => fl!("settings-page-notifications-keywords"),
             Page::DefaultApps => fl!("settings-page-default-apps-keywords"),
+            Page::Windows => fl!("settings-page-windows-keywords"),
             Page::Launcher => fl!("settings-page-launcher-keywords"),
             Page::Shortcuts => fl!("settings-page-shortcuts-keywords"),
             Page::Widgets => fl!("settings-page-widgets-keywords"),
@@ -955,6 +980,7 @@ mod tests {
             "bluetooth",
             "notifications",
             "default-apps",
+            "windows",
             "date-time",
             "about",
             "region",
@@ -990,6 +1016,7 @@ mod tests {
                 Page::About,
                 Page::Notifications,
                 Page::DefaultApps,
+                Page::Windows,
                 Page::Launcher,
                 Page::Shortcuts,
                 Page::Widgets,

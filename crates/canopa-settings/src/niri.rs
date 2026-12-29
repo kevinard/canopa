@@ -325,6 +325,177 @@ fn with_window_layout(text: &str, layout: Option<WindowLayout>) -> Result<String
     Ok(format!("{base}{block}{motion}"))
 }
 
+/// How an application's windows open instead of at the width of new windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opening {
+    Third,
+    Half,
+    TwoThirds,
+    Maximized,
+    Floating,
+}
+
+impl Opening {
+    pub const ALL: [Self; 5] = [
+        Self::Third,
+        Self::Half,
+        Self::TwoThirds,
+        Self::Maximized,
+        Self::Floating,
+    ];
+    fn kdl(self) -> &'static str {
+        match self {
+            Self::Third => "default-column-width { proportion 0.33333; }",
+            Self::Half => "default-column-width { proportion 0.5; }",
+            Self::TwoThirds => "default-column-width { proportion 0.66667; }",
+            Self::Maximized => "open-maximized true",
+            Self::Floating => "open-floating true",
+        }
+    }
+}
+
+/// One managed `window-rule`: how the windows of one application open.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApplicationRule {
+    /// The app ids its windows can have, matched whole and ignoring case.
+    pub ids: Vec<String>,
+    pub opening: Opening,
+}
+
+#[cfg(feature = "desktop")]
+const APPLICATIONS_MARKER: &str = "\n// Canopa Settings: how applications open.\n";
+
+#[cfg(feature = "desktop")]
+impl ApplicationRule {
+    const PATTERN: (&str, &str) = ("(?i)^(?:", ")$");
+    const LINES: usize = 4;
+
+    fn kdl(&self) -> String {
+        let mut pattern = Self::PATTERN.0.to_owned();
+        for (index, id) in self.ids.iter().enumerate() {
+            if index > 0 {
+                pattern.push('|');
+            }
+            for c in id.chars() {
+                if c.is_ascii_punctuation() && !matches!(c, '-' | '_' | '<' | '>') {
+                    pattern.push('\\');
+                }
+                pattern.push(c);
+            }
+        }
+        pattern.push_str(Self::PATTERN.1);
+        format!(
+            "window-rule {{\n    match app-id={}\n    {}\n}}\n",
+            crate::storage::quote(&pattern),
+            self.opening.kdl()
+        )
+    }
+
+    /// The rule `text` is, when Settings wrote it.
+    fn parse(text: &str) -> Option<Self> {
+        let document = kdl::KdlDocument::parse_v1(text).ok()?;
+        let children = document.get("window-rule")?.children()?;
+        let pattern = children
+            .get("match")?
+            .get("app-id")?
+            .as_string()?
+            .strip_prefix(Self::PATTERN.0)?
+            .strip_suffix(Self::PATTERN.1)?;
+        let mut ids = vec![String::new()];
+        let mut characters = pattern.chars();
+        while let Some(c) = characters.next() {
+            match c {
+                '|' => ids.push(String::new()),
+                '\\' => ids.last_mut()?.push(characters.next()?),
+                c => ids.last_mut()?.push(c),
+            }
+        }
+        Opening::ALL
+            .into_iter()
+            .map(|opening| Self {
+                ids: ids.clone(),
+                opening,
+            })
+            .find(|rule| rule.kdl() == text)
+    }
+}
+
+/// `niri.kdl` before Settings' application rules, the rules, and what follows.
+/// A rule edited by hand no longer reads as one of Settings': it and those
+/// after it stay in the file as the person's own.
+#[cfg(feature = "desktop")]
+fn split_applications(text: &str) -> (&str, Vec<ApplicationRule>, &str) {
+    let Some((before, mut after)) = text.split_once(APPLICATIONS_MARKER) else {
+        // New rules go before the blocks that must stay last.
+        let end = [LAYOUT_MARKER, MOTION_OVERRIDE]
+            .into_iter()
+            .filter_map(|marker| text.find(marker))
+            .min()
+            .unwrap_or(text.len());
+        return (&text[..end], Vec::new(), &text[end..]);
+    };
+    let mut rules = Vec::new();
+    while let Some(end) = after
+        .match_indices('\n')
+        .nth(ApplicationRule::LINES - 1)
+        .map(|(index, _)| index + 1)
+        && let Some(rule) = ApplicationRule::parse(&after[..end])
+    {
+        rules.push(rule);
+        after = &after[end..];
+    }
+    (before, rules, after)
+}
+
+/// The applications whose windows open in their own way, as Settings wrote them.
+#[cfg(feature = "desktop")]
+pub(crate) fn application_rules(source: &crate::storage::Snapshot) -> Vec<ApplicationRule> {
+    split_applications(&source.text).1
+}
+
+/// Choose how the windows with these app ids open, or for `None` leave them to
+/// the window layout again. Returns the rules now in place.
+#[cfg(feature = "desktop")]
+pub(crate) fn set_application_rule(
+    paths: &crate::session::Paths,
+    ids: Vec<String>,
+    opening: Option<Opening>,
+) -> Result<Vec<ApplicationRule>> {
+    ensure!(paths.active(), "{}", fl!("settings-error-motion-session"));
+    let source = crate::storage::Snapshot::load(paths.niri())?;
+    let (text, rules) = with_application_rule(&source.text, ids, opening);
+    if text != source.text {
+        save_main(&source, &text, || Ok(()))?;
+    }
+    Ok(rules)
+}
+
+/// `text` with the rule for these app ids replaced, added or removed.
+#[cfg(feature = "desktop")]
+pub fn with_application_rule(
+    text: &str,
+    ids: Vec<String>,
+    opening: Option<Opening>,
+) -> (String, Vec<ApplicationRule>) {
+    let (before, mut rules, after) = split_applications(text);
+    let known = rules.iter().position(|rule| rule.ids == ids);
+    match (known, opening) {
+        (Some(index), Some(opening)) => rules[index].opening = opening,
+        (Some(index), None) => {
+            rules.remove(index);
+        }
+        (None, Some(opening)) => rules.push(ApplicationRule { ids, opening }),
+        (None, None) => {}
+    }
+    let mut text = before.to_owned();
+    if !rules.is_empty() {
+        text.push_str(APPLICATIONS_MARKER);
+        text.extend(rules.iter().map(ApplicationRule::kdl));
+    }
+    text.push_str(after);
+    (text, rules)
+}
+
 pub(crate) fn save_main(
     source: &crate::storage::Snapshot,
     text: &str,
@@ -381,6 +552,50 @@ pub fn validate_fragment(
     wrapper.write_all(document.to_string().as_bytes())?;
     validate(wrapper.path())?;
     snapshot.unchanged()
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod application_rule_tests {
+    use super::*;
+
+    const BASE: &str = "include \"/usr/share/canopa/niri-defaults.kdl\"\n";
+
+    fn ids(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn rules_are_added_changed_and_removed_beside_the_other_blocks() {
+        let original =
+            with_window_layout(BASE, Some(WindowLayout::SHIPPED)).unwrap() + MOTION_OVERRIDE;
+        let editor = ids(&["org.gnu.C++|(x)", "emacs"]);
+        let (text, _) =
+            with_application_rule(&original, ids(&["firefox"]), Some(Opening::TwoThirds));
+        let (text, rules) = with_application_rule(&text, editor.clone(), Some(Opening::Floating));
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[1].ids, editor);
+        assert_eq!(split_applications(&text).1, rules);
+        assert!(kdl::KdlDocument::parse_v1(&text).is_ok(), "{text}");
+        // The other controls still find their blocks.
+        assert_eq!(split_layout(&text).unwrap().1, Some(WindowLayout::SHIPPED));
+        assert!(split_motion(&text).unwrap().1);
+
+        let (text, rules) = with_application_rule(&text, editor.clone(), Some(Opening::Maximized));
+        assert_eq!(rules[1].opening, Opening::Maximized);
+        let (text, _) = with_application_rule(&text, editor, None);
+        let (text, rules) = with_application_rule(&text, ids(&["firefox"]), None);
+        assert_eq!((text, rules), (original, Vec::new()));
+    }
+
+    #[test]
+    fn a_rule_edited_by_hand_becomes_the_persons_own() {
+        let (text, _) = with_application_rule(BASE, ids(&["firefox"]), Some(Opening::Half));
+        let edited = text.replace("0.5", "0.4");
+        assert!(split_applications(&edited).1.is_empty());
+        let (added, rules) = with_application_rule(&edited, ids(&["mpv"]), Some(Opening::Half));
+        assert_eq!(rules.len(), 1);
+        assert!(added.contains("proportion 0.4;"));
+    }
 }
 
 #[cfg(all(test, feature = "desktop"))]

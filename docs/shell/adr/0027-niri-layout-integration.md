@@ -38,6 +38,7 @@ topics `viewport-ipc`, `window-parent-ipc`, `spawn-placement`, `overview-typing`
   touch input.
 - **"Window layout" is a Personalization section in Settings, not a page.** A
   new page would renumber the Ctrl+N shortcuts and the public page ids.
+  (Superseded by [ADR 0184](../../adr/0184-window-choices-on-their-own-page.md).)
 - **Wheel bindings follow Niri's own defaults**, and blur is not offered because
   it needs a translucent surface theme.
 

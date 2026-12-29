@@ -46,7 +46,7 @@ command-line ids, `pages` JSON and the D-Bus `Pages` property all come from it.
 The visible order is: Displays, Keyboard & pointer, Network, Bluetooth, Printers,
 Sound (Devices); Personalization, Accessibility (Appearance); Power, Date & time,
 Region & language, Users, Privacy, About (System); Notifications, Default
-applications, Launcher, Shortcuts, Widgets (Desktop).
+applications, Windows, Launcher, Shortcuts, Widgets (Desktop).
 
 ## Visual building blocks
 
@@ -117,7 +117,7 @@ reading the snapshot, and only while the page is shown.
 | --- | --- | --- | --- |
 | `Common` | `config.kdl` (`appearance`, `lockscreen`, `shell`, `notifications` sections) | `canopa config check --file CANDIDATE` (every owner) | Shell live reload; `canopa-notify ctl reload`; `systemctl --user reload xdg-desktop-portal-canopa.service`; lock screen at next lock |
 | `Input` | `niri-input.kdl` | `niri validate` | Niri `LoadConfigFile` over IPC |
-| `Niri` | `niri.kdl` (motion override, window layout, shortcut include) | `niri validate` | Niri `LoadConfigFile` |
+| `Niri` | `niri.kdl` (motion override, window layout, application window rules, shortcut include) | `niri validate` | Niri `LoadConfigFile` |
 | `Common` → generated `niri-appearance.kdl` | titlebars, window outlines, workspace tint and overview backdrop from `appearance` | `niri validate` | Niri `LoadConfigFile` |
 | `Displays` | `niri-displays.kdl`, `display-profiles.kdl` | `niri validate`, profile schema | display trial helper; profile watcher |
 | `Idle` | `stasis.rune` | Settings' Rune token editor | `canopa-idle reload` (previous file restored on refusal) |
@@ -133,6 +133,8 @@ loading, so applications it spawns (launcher entries, key bindings) lack it; whe
 is unset, `CANOPA_SESSION=1` stands in, since `canopa-session` always starts Niri on
 that file. Otherwise compositor-writing controls refuse with "needs the Canopa
 session". An unrelated Niri configuration is never written.
+
+Windows is live without a service: it writes the marked blocks of `niri.kdl` itself.
 
 Live pages and their clients:
 
@@ -237,7 +239,10 @@ persistence it cannot provide.
 **Display changes are trials in a helper process.** A short-lived `display-guard`
 process snapshots the outputs, applies the change over IPC and restores it on timeout
 (20 s), window disconnect or partial failure. A crashing Settings window cannot leave
-an unusable layout. Only Keep writes the display include.
+an unusable layout. Only Keep writes the display include. Niri does not report
+whether a scale is its own choice or which display the session starts on, so Settings
+reads both from that include; the main display has nothing to try before the next
+login.
 
 **Display profiles in their own file, with a session watcher.** Named layouts live in
 `display-profiles.kdl` and match the whole connected set with unique selectors

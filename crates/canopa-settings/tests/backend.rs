@@ -1,5 +1,5 @@
 use canopa_settings::{
-    display::{Monitor, TrialRequest},
+    display::{Monitor, Saved, TrialRequest, Vrr, automatic_scale},
     input::Input,
     niri::Client,
     preferences::{IdleTimes, Personal},
@@ -111,6 +111,8 @@ fn separate_session_defaults_validate_and_existing_files_are_preserved() {
     monitor.scale = 1.5;
     monitor.mode = Some(1);
     monitor.x = 120;
+    monitor.vrr = Some(Vrr::OnDemand);
+    monitor.main = Some(true);
     let outputs = HashMap::from([(connected.name.clone(), connected)]);
     let source = Snapshot::load(paths.displays()).unwrap();
     let text = canopa_settings::display::text(&source, &[monitor], &outputs).unwrap();
@@ -127,6 +129,23 @@ fn separate_session_defaults_validate_and_existing_files_are_preserved() {
         "// user note\n"
     );
     assert!(!root.path().join("config/niri/config.kdl").exists());
+}
+#[test]
+#[ignore = "requires a native Niri parser; the desktop workflow runs this check"]
+fn application_window_rules_validate() {
+    use canopa_settings::niri::{Opening, validate, with_application_rule};
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    let mut text = std::fs::read_to_string(paths.niri()).unwrap();
+    for (id, opening) in ["firefox", "C++ (dev)", "a|b", "é", "org.x.Y-z"]
+        .into_iter()
+        .zip(Opening::ALL)
+    {
+        text = with_application_rule(&text, vec![id.into(), "Other.Class".into()], Some(opening)).0;
+    }
+    std::fs::write(paths.niri(), &text).unwrap();
+    validate(&paths.niri()).unwrap();
+    assert_eq!(text.matches("window-rule {").count(), Opening::ALL.len());
 }
 #[test]
 fn input_cursor_size_round_trips_and_custom_cursor_settings_stay_read_only() {
@@ -453,6 +472,82 @@ fn display_saves_preserve_unmanaged_output_options_and_disconnected_outputs() {
         Some(1)
     );
 }
+#[test]
+fn niris_own_scale_is_expected_from_the_display_size() {
+    // Figures from Niri's own tests of its choice.
+    for (size, (width, height), scale) in [
+        (Some((286, 179)), (2560, 1600), 1.75),
+        (Some((290, 180)), (3840, 2400), 2.5),
+        (Some((509, 286)), (1920, 1080), 1.),
+        (Some((598, 336)), (3840, 2160), 1.5),
+        // Not enough room left at the ideal scale.
+        (Some((65, 129)), (720, 1440), 1.5),
+        (Some((0, 0)), (3840, 2160), 1.),
+        (None, (3840, 2160), 1.),
+    ] {
+        let display = Output {
+            physical_size: size,
+            ..output()
+        };
+        let mode = Mode {
+            width,
+            height,
+            refresh_rate: 60000,
+            is_preferred: true,
+        };
+        assert_eq!(automatic_scale(&display, &mode), scale, "{size:?}");
+    }
+}
+
+#[test]
+fn automatic_scale_variable_refresh_and_the_main_display_are_kept_after_a_trial() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
+    std::fs::write(
+        paths.displays(),
+        "output \"TEST-1\" { scale 1; }\noutput \"away\" { focus-at-startup; }\n",
+    )
+    .unwrap();
+    let peer = Peer::start(root.path());
+    peer.output.lock().unwrap().vrr_supported = true;
+    let trial = |answer: &[u8]| {
+        let mut monitor = Monitor::read(&peer.output.lock().unwrap(), &Saved::load(&paths));
+        monitor.automatic_scale = true;
+        monitor.vrr = Some(Vrr::On);
+        monitor.main = Some(true);
+        let mut child = peer.start_guard(&paths);
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        serde_json::to_writer(
+            &mut input,
+            &TrialRequest {
+                directory: paths.directory.clone(),
+                monitors: vec![monitor],
+            },
+        )
+        .unwrap();
+        input.write_all(b"\n").unwrap();
+        assert_eq!(reply(&mut output)["state"], "ready");
+        assert!(peer.output.lock().unwrap().vrr_enabled);
+        input.write_all(answer).unwrap();
+        let answer = reply(&mut output)["state"].clone();
+        wait(&mut child);
+        answer
+    };
+    let source = std::fs::read_to_string(paths.displays()).unwrap();
+    assert_eq!(trial(b"revert\n"), "reverted");
+    assert!(!peer.output.lock().unwrap().vrr_enabled);
+    assert_eq!(std::fs::read_to_string(paths.displays()).unwrap(), source);
+
+    assert_eq!(trial(b"keep\n"), "kept");
+    let monitor = Monitor::read(&peer.output.lock().unwrap(), &Saved::load(&paths));
+    assert!(monitor.automatic_scale);
+    assert_eq!((monitor.vrr, monitor.main), (Some(Vrr::On), Some(true)));
+    // A display that is not connected keeps its place as a main display.
+    let text = std::fs::read_to_string(paths.displays()).unwrap();
+    assert_eq!(text.matches("focus-at-startup").count(), 2, "{text}");
+}
+
 struct Peer {
     path: std::path::PathBuf,
     output: Arc<Mutex<Output>>,
@@ -524,6 +619,14 @@ impl Peer {
                                 OutputAction::Scale {
                                     scale: niri_ipc::ScaleToSet::Specific(value),
                                 } => output.logical.as_mut().unwrap().scale = value,
+                                OutputAction::Scale {
+                                    scale: niri_ipc::ScaleToSet::Automatic,
+                                } => {
+                                    let mode = output.modes[output.current_mode.unwrap()];
+                                    let scale = automatic_scale(&output, &mode);
+                                    output.logical.as_mut().unwrap().scale = scale;
+                                }
+                                OutputAction::Vrr { vrr } => output.vrr_enabled = vrr.vrr,
                                 OutputAction::Transform { transform } => {
                                     output.logical.as_mut().unwrap().transform = transform
                                 }

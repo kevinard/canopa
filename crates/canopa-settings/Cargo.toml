@@ -13,7 +13,7 @@ desktop = ["dep:iced", "dep:iced_exwlshell", "dep:canopa-ui"]
 [dependencies]
 canopa-i18n.workspace = true
 canopa-apps.workspace = true
-canopa-assets.workspace = true
+canopa-assets = { workspace = true, features = ["svg"] }
 canopa-launcher.workspace = true
 canopa-notify-client.workspace = true
 canopa-services = { workspace = true, features = ["audio"] }
@@ -22,7 +22,7 @@ canopa-config.workspace = true
 canopa-file.workspace = true
 canopa-theme.workspace = true
 canopa-session-ui.workspace = true
-canopa-ui = { workspace = true, optional = true, features = ["accessibility"] }
+canopa-ui = { workspace = true, optional = true, features = ["accessibility", "icons"] }
 clap.workspace = true
 futures-util.workspace = true
 iced = { workspace = true, optional = true, features = ["tokio", "tiny-skia", "svg"] }
