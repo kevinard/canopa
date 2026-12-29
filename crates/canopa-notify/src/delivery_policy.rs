@@ -417,6 +417,7 @@ impl DeliveryDecision {
             rule_reference: rule_reference.clone(),
             log: DeliveryDecisionLog {
                 app_identity: notification.app_identity.clone(),
+                verified: notification.verified,
                 category: notification.category.clone(),
                 urgency: notification.urgency,
                 delivery_outcome: outcome,
@@ -430,6 +431,9 @@ impl DeliveryDecision {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct DeliveryDecisionLog {
     pub app_identity: String,
+    /// The application's own sandbox sent it; otherwise the identity is a claim.
+    #[serde(default)]
+    pub verified: bool,
     pub category: Option<String>,
     pub urgency: Urgency,
     pub delivery_outcome: DeliveryOutcome,

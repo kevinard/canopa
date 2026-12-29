@@ -153,6 +153,8 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
         "Exec=/usr/bin/env canopa-settings", "Exec=/usr/bin/canopa-settings"))
     install(ROOT / "packaging/canopa-notify.1", "usr/share/man/man1/canopa-notify.1")
     install(ROOT / "LICENSES.md", "usr/share/licenses/canopa/LICENSES.md")
+    install(ROOT / "LICENSE-MIT", "usr/share/licenses/canopa/LICENSE-MIT")
+    install(ROOT / "LICENSE-APACHE", "usr/share/licenses/canopa/LICENSE-APACHE")
     subprocess.run(["python3", str(ROOT / "scripts/package-documentation.py"), str(destination / "usr")], check=True)
 
 

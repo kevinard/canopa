@@ -23,7 +23,7 @@ The combined repository preserves the original source licenses:
 - Locale data compiled into the formatting crates (ICU4X with CLDR data) is
   Unicode-3.0, as recorded in `docs/dependency-attributions.md`.
 - Shared workspace tooling and integration documentation: MIT OR Apache-2.0,
-  using the texts in `crates/canopa-notify/`.
+  using `LICENSE-MIT` and `LICENSE-APACHE` at the repository root.
 - Canopa Shell and Canopa Settings link the GPL-3.0-or-later `niri-ipc` crate.
   Their source stays under its MIT or MIT OR Apache-2.0 terms, but distributed
   executables of those two applications are covered by GPL-3.0-or-later as a

@@ -131,6 +131,7 @@ class SystemInstallTests(unittest.TestCase):
             'org.freedesktop.impl.portal.' + name for name in (
                 'Settings', 'FileChooser', 'AppChooser', 'Access', 'Account', 'Background', 'DynamicLauncher',
                 'Lockdown', 'Wallpaper', 'Screenshot', 'ScreenCast', 'RemoteDesktop', 'Clipboard',
+                'InputCapture', 'GlobalShortcuts', 'Usb',
             )
         })
         self.assertTrue(os.access(destination / 'usr/lib/canopa/xdg-desktop-portal', os.X_OK))

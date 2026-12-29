@@ -378,14 +378,16 @@ D-Bus activation file.
   compositor's keymap.
 - **Accessibility** (`accessibility.rs`): an AT-SPI tree through accesskit. Hidden
   responses publish only bullets; incoming actions carry a presentation revision and
-  are re-validated by the consumer before they act.
+  are re-validated by the consumer before they act. The lock screen also drops actions
+  while no screen reader runs (`while_screen_reader_runs`, ADR 0178).
 - **Widgets** (`widgets.rs`): scoped observation of `canopa-widgets` data and Notify's
   lock-screen feed.
 - **Helpers** (`helper.rs`): cancellable isolated child processes that own their
   process group until it is killed and reaped; used by the greeter's NSS and avatar
   helpers and the polkit identity helper.
-- **Requesters** (`process.rs`): display names of the processes that ask for
-  authentication, labeled as context only.
+- **Requesters** (`process.rs`): which program asks for authentication: its name,
+  executable and owning package (`cps` or `pacman`), and whether the file was replaced
+  since the program started.
 
 Each consumer owns its surface role, authentication state machine, configuration
 selection and privacy choices.

@@ -1,6 +1,7 @@
 # Installing Canopa
 
-Canopa has two installation layouts:
+The Canopa distribution comes with this desktop already installed. On other systems
+there are two installation layouts:
 
 - **Arch packages** (x86-64): the supported system installation. Binaries live in
   `/usr/bin`, units in `/usr/lib/systemd/user`, and a dedicated **Canopa** login
@@ -29,7 +30,8 @@ socket and never needs the distribution's `niri` package. Optional dependencies 
 features: `niri` (a separate stock Niri session for recovery), `stasis` (automatic idle policy),
 `networkmanager` or `iwd` (Wi-Fi), `bluez`, `power-profiles-daemon`,
 `xwayland-satellite`, `gnome-keyring`,
-`geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, and the `gvfs-smb`,
+`geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, `fwupd` (firmware updates),
+`gnome-disk-utility` (formatting drives), and the `gvfs-smb`,
 `gvfs-mtp`, `gvfs-gphoto2` and `gvfs-nfs` backends for Files.
 
 ### Build the packages

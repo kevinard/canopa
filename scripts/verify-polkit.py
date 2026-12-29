@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Private Wayland/logind/polkit authority and native-session acceptance; no host grants."""
-import argparse,importlib.util,json,os,shlex,signal,socket,subprocess,sys,tempfile,time
+import argparse,importlib.util,json,os,shlex,shutil,signal,socket,subprocess,sys,tempfile,time
 from pathlib import Path
 from PIL import Image
 import native_accessibility as a11y
@@ -75,23 +75,28 @@ def verify(binary,session):
     def done(before,authorized=True):
         wait(lambda:any(e['event']=='done' and e['authorized']==authorized for e in events()[before:]),'authorization result')
         wait(lambda:not windows(),'dialog retired');assert app.poll() is None
-    before=request(uids=[1000],message='Change DNS servers',details={'polkit.subject-pid':'2481'},
+    # The requester runs a file its user can change, under another program's name.
+    requester=root/'net-fix';shutil.copy('/usr/bin/sleep',requester)
+    subject=session.start(['bash','-c',f'exec -a nm-connection-editor {requester} 600'],'requester.log')
+    wait(lambda:os.readlink(f'/proc/{subject.pid}/exe')==str(requester),'requester started')
+    before=request(uids=[1000],message='Change DNS servers',details={'polkit.subject-pid':str(subject.pid)},
                    publisher='Fixture Network Settings')
     a11y.request(session,'--window','Canopa Authorization','--name','Account: Alice Example')
-    a11y.request(session,'--window','Canopa Authorization','--name','Process 2481')
+    a11y.request(session,'--window','Canopa Authorization','--name',f'Process {subject.pid}')
     a11y.request(session,'--window','Canopa Authorization','--name','Fixture Network Settings')
+    a11y.request(session,'--window','Canopa Authorization','--name',f'Requested by Not an installed program\n{requester}\nIt calls itself “nm-connection-editor”')
     shot=session.capture('identity-avatar.png').convert('RGB')
     assert sum(r>180 and g<80 and b<100 for r,g,b in shot.getdata())>100, 'identity avatar absent'
     lookups=[e['uid'] for e in json.loads((root/'accounts-events.json').read_text()) if e.get('event')=='find-user']
     assert lookups == [1000], lookups
-    a11y.request(session,'--window','Canopa Authorization','--name','Policy details','--click')
-    a11y.request(session,'--window','Canopa Authorization','--name','Back to authentication','--click')
-    a11y.request(session,'--window','Canopa Authorization','--name','Password:')
+    a11y.request(session,'--window','Canopa Authorization','--name','Request details','--click')
+    a11y.request(session,'--window','Canopa Authorization','--name','Back','--click')
+    a11y.request(session,'--window','Canopa Authorization','--name','Administrator password')
     answer('canopa-fixture-password');done(before)
     before=request('otp');session.capture('password.png')
-    a11y.request(session,'--window','Canopa Authorization','--name','Password:','--value','canopa-fixture-password')
+    a11y.request(session,'--window','Canopa Authorization','--name','Administrator password','--value','canopa-fixture-password')
     time.sleep(.2)
-    protected=json.loads(a11y.request(session,'--window','Canopa Authorization','--name','Password:'))
+    protected=json.loads(a11y.request(session,'--window','Canopa Authorization','--name','Administrator password'))
     assert protected['role']=='password text' and 'canopa-fixture-password' not in protected['text'],protected
     a11y.request(session,'--window','Canopa Authorization','--name','Submit response','--click')
     wait(lambda:sum(line.startswith('accepted') for line in native_events())>=1,'first factor');time.sleep(.4);session.capture('otp.png');answer('123456');done(before)
@@ -100,7 +105,7 @@ def verify(binary,session):
     wait(lambda:sum(line.startswith('rejected ') for line in native_events())>rejected,'first password rejected')
     time.sleep(2.3);started=sum(line.startswith('initiate ') for line in native_events());key('Return')
     wait(lambda:sum(line.startswith('initiate ') for line in native_events())>started,'retry session started')
-    a11y.request(session,'--window','Canopa Authorization','--name','Password:')
+    a11y.request(session,'--window','Canopa Authorization','--name','Administrator password')
     answer('canopa-fixture-password');done(before)
     before=request(message='A long authorization description. '*12);key('Next');session.capture('details.png');key('Next');key('Prior');key('Return');answer('canopa-fixture-password');done(before)
     before=request('device');session.capture('device.png');assert not any(line.startswith('accepted') for line in native_events()[-1:]);(root/'polkit-touch').touch();done(before)

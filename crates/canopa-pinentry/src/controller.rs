@@ -153,6 +153,7 @@ impl Controller {
             list_actions: false,
             checked_control: None,
             choice_details: Default::default(),
+            requester: None,
             account: None,
             confirm_identity: false,
             facts: Vec::new(),

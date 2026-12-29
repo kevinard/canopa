@@ -14,7 +14,7 @@ makedepends=(rust git pkgconf python clang cmake wayland-protocols meson ninja
 options=(!lto !debug !strip)
 # Separately built programs come from Canopa's GitHub forks, pinned by commit
 # with the archive checksums recorded in packaging/forks.json.
-_niri_commit=42aca0dfe8becf7fc69024efe566c1600b0a4591
+_niri_commit=f1a11e6fa47915500f985f52f614e9dd255abf44
 _portal_commit=5272cf5b3e0ad62a0f71213f4c87c728bd142720
 _portal_release=1.22.1
 _cups_commit=f72f6fe2734f737e2da0ac78e062d14501a767eb
@@ -28,7 +28,7 @@ noextract=("niri-$_niri_commit.tar.gz"
     "xdg-desktop-portal-$_portal_release.tar.xz"
     "cups-$_cups_commit.tar.gz")
 sha256sums=('@SOURCE_SHA256@'
-    'c23b25f6fb5f4e388ef8c375d07ffc373396870d7f122911b35106a181848b89'
+    'd0b04a0a829633abe615458e3295e51dcd7afeeeaddfdfdbf9221e1856c401be'
     '4c12e31e8201706365fb0b84df9e4799ce99b228d06832a7db76030d8ac4f0ce'
     'd4879ddb3d65ff1a8f19187497e6f13dc5d267bcac404a5d501218be355753d3'
     'e477160cce7df31487cbe1fef2726bbdd41d2f869cce652cd99cb8b60dee757a')
@@ -101,6 +101,8 @@ package_canopa() {
         'accountsservice: Settings Users page and per-user language'
         'cups-pk-helper: adding and removing printers in Settings'
         'avahi: network printer and server discovery'
+        'fwupd: firmware updates in Settings'
+        'gnome-disk-utility: formatting and encrypting drives from Settings'
         'gvfs-smb: Windows and Samba shares in Files' 'gvfs-mtp: phones in Files'
         'gvfs-gphoto2: cameras in Files' 'gvfs-nfs: NFS shares in Files')
     backup=('etc/pam.d/canopa-lock')
@@ -116,7 +118,9 @@ package_canopa() {
 package_canopa-compositor() {
     pkgdesc='Niri compositor from the pinned kevinard/niri fork with Canopa desktop sharing and input changes'
     license=('GPL-3.0-or-later' 'MIT')
-    depends=(glibc cairo glib2 libdisplay-info libinput libpipewire libxkbcommon
+    # The .so name makes makepkg record the library's version: pacman then refuses
+    # an upgrade that would leave the compositor unable to start.
+    depends=(glibc cairo glib2 libdisplay-info.so libinput libpipewire libxkbcommon
         mesa pango pixman seatd systemd-libs libgcc)
     _enter
     export CARGO_NET_OFFLINE=true
