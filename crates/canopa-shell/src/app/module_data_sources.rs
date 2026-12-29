@@ -70,6 +70,16 @@ const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
             }
         },
     },
+    ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::Privacy,
+        subscription: |enabled, _| {
+            if enabled {
+                crate::modules::privacy::subscription()
+            } else {
+                iced::Subscription::none()
+            }
+        },
+    },
 ];
 
 fn dbus_subscription<F>(
@@ -246,6 +256,13 @@ impl ModuleDataSourceRuntime {
             }
             None => self.mark_unavailable(ModuleDataSourceIdentity::KeyboardLayout),
         }
+    }
+
+    pub(super) fn handle_privacy_uses(
+        &mut self,
+        uses: Vec<canopa_shell::privacy::Use>,
+    ) -> ModuleDataSourceTransition {
+        self.apply_source_state(ModuleDataSourceState::Privacy(uses))
     }
 
     pub(super) fn handle_stasis_event(

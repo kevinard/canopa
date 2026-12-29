@@ -105,6 +105,7 @@ qrcode = { version = "0.14", default-features = false }
 roxmltree = "0.20"
 resvg = "0.45.1"
 rodio = "0.22.2"
+pipewire = { version = "0.9.2", features = ["v0_3_64"] }
 rustix = { version = "1.1", features = ["event", "fs", "process", "rand"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }

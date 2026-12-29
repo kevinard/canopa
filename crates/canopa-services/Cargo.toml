@@ -9,6 +9,8 @@ description = "Toolkit-free clients for the system services Canopa presents"
 [features]
 # libpulse links the Pulse client library; only audio consumers opt in.
 audio = ["dep:libpulse-binding"]
+# libpipewire links the PipeWire client library; the bar's indicators use it.
+recording = ["dep:pipewire", "dep:rustix"]
 # Private buses, fake services and private audio servers for consumers' tests.
 test-support = ["dep:tempfile", "tokio/process"]
 
@@ -17,6 +19,8 @@ canopa-i18n.workspace = true
 futures-util.workspace = true
 libc.workspace = true
 libpulse-binding = { workspace = true, optional = true }
+pipewire = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tempfile = { workspace = true, optional = true }

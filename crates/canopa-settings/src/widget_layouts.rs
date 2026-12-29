@@ -24,6 +24,7 @@ const SYNTHESIZED: &[&str] = &[
     "minimap",
     "network",
     "notifications",
+    "privacy",
     "tray",
     "volume",
     "workspaces",

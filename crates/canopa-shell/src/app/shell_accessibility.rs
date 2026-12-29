@@ -288,6 +288,10 @@ pub(super) fn module_summary(
             summary.toggled = Some(get("state") == Some("on"));
             (fl!("shell-network-airplane"), Vec::new())
         }
+        ModuleKind::Privacy => (
+            fl!("shell-privacy-title"),
+            get("label").map(str::to_owned).into_iter().collect(),
+        ),
         ModuleKind::IdleInhibitor => {
             summary.description = get("label").map(str::to_owned);
             let parts = match get("state") {

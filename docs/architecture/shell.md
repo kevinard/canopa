@@ -38,7 +38,7 @@ on failure). The same executable is also:
 - `canopa-shell lock`, which execs `canopa-lock` (or `loginctl lock-session`), or
   with `--swaylock` Swaylock with the Shell's lock image;
 - `--check-config [--show-source]`, a validator that prints one JSON line;
-- internal helpers that other processes spawn: `--hardware-panel bluetooth|power`
+- internal helpers that other processes spawn: `--hardware-panel bluetooth|power|privacy`
   (built-in providers), `--launcher-extension web|date-time ...` (bundled launcher
   extensions), `--clipboard-frame` and `--clipboard-image-frame` (`wl-paste`
   callbacks) and `--app-scope ID -- PROGRAM...` (launch helper, see
@@ -76,6 +76,7 @@ first, then on `PATH` (`external_panel.rs` `companion_binary`).
 | `src/wallpaper/` | Wallpaper store, D-Bus owner and lock handoff |
 | `src/dbus/` | StatusNotifierWatcher and host, DBusMenu, UPower and NetworkManager status |
 | `src/media.rs`, `src/media_provider.rs` | MPRIS selection and the `org.canopa.Shell.Media` interface |
+| `src/privacy.rs` | Who records, and the `org.canopa.Shell.Privacy` interface |
 | `src/wifi_provider.rs`, `src/audio_provider.rs`, `src/hardware_panel/` | Provider implementations |
 | `src/command/` | Bounded commands, application launches and the scope helper |
 
@@ -158,7 +159,7 @@ Wayland, not Niri, decides which outputs exist
 A bar has `start`, `center` and `end` zones of module names. Module kinds
 (`src/modules.rs`): `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
 `idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
-`notifications`, `script`, `taskbar`, `tray`, `volume` and `workspaces`. A module
+`notifications`, `privacy`, `script`, `taskbar`, `tray`, `volume` and `workspaces`. A module
 named after a kind infers that kind.
 
 - **Module Data Sources** own one subscription per source (Niri's keyboard
@@ -218,6 +219,7 @@ A provider is started when its panel opens and closed when it closes.
 | `media` | `canopa-media-provider --protocol canopa-v5` | `org.canopa.Shell.Media` |
 | `bluetooth` | `canopa-shell --hardware-panel bluetooth` | BlueZ |
 | `power` | `canopa-shell --hardware-panel power` | logind backlight, UPower, power-profiles-daemon |
+| `privacy` | `canopa-shell --hardware-panel privacy` | `org.canopa.Shell.Privacy` |
 | `notifications` | `canopa-notify panel-provider --protocol canopa-v5` | Notify control socket |
 
 Built-in names use `canopa-v5`. A `panel-providers { provider "NAME" { ... } }`
@@ -482,6 +484,7 @@ reported through the notice service.
 | Battery | `battery` module, `canopa-widgets` | UPower |
 | Volume | `volume` module | Pulse protocol, event-driven ([Shell ADR 0022](../shell/adr/0022-event-driven-volume-observation.md)) |
 | Media | `src/media.rs` exports `org.canopa.Shell.Media` at `/org/canopa/Shell/Media` | MPRIS 2 players |
+| Recording indicators | `src/privacy.rs` exports `org.canopa.Shell.Privacy` at `/org/canopa/Shell/Privacy`; `src/niri_events.rs` | PipeWire and `/dev/video*` through `canopa_services::recording`; Niri's screen recordings ([Shell ADR 0034](../shell/adr/0034-show-who-records.md)) |
 | Idle inhibitor | `idle-inhibitor` module | `org.freedesktop.ScreenSaver.Inhibit` and `zwp_idle_inhibit_manager_v1` per bar surface, or `canopa-idle toggle` with `backend "stasis"` ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
 | Lock | Quick settings `session-lock` and `canopa-shell lock` run `canopa-lock`; `canopa-shell lock --swaylock` execs Swaylock | See [session.md](session.md) |
 

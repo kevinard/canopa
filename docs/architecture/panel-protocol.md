@@ -64,7 +64,7 @@ A provider is named. The Shell resolves a name in this order:
    | `wifi` | `canopa-wifi-provider --protocol canopa-v5` |
    | `audio` | `canopa-audio-provider --protocol canopa-v5` |
    | `media` | `canopa-media-provider --protocol canopa-v5` |
-   | `bluetooth`, `power` | `canopa-shell --hardware-panel bluetooth` or `power` |
+   | `bluetooth`, `power`, `privacy` | `canopa-shell --hardware-panel` and the name |
    | `notifications` | `canopa-notify panel-provider --protocol canopa-v5` |
 
    Built-in binaries are looked up beside the running `canopa-shell` first, then

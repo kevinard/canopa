@@ -496,6 +496,8 @@ pub struct IdleInhibitorConfig {
 pub enum ModuleParams {
     /// `airplane-mode` takes no settings.
     AirplaneMode,
+    /// `privacy` takes no settings.
+    Privacy,
     IdleInhibitor(IdleInhibitorConfig),
     Notifications(NotificationsConfig),
     KeyboardLayout(KeyboardLayoutConfig),
