@@ -278,7 +278,7 @@ pub enum Zone {
 /// Per-module runtime state. Variants added per concrete module (Stories 2.3+).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum ModuleState {
-    Media(canopa_shell::media::Player),
+    Media(Box<media::MediaState>),
     IdleInhibitor(idle_inhibitor::IdleInhibitorState),
     Stasis(canopa_widgets::idle::Snapshot),
     /// Module has no visible content. Used for available-but-empty Module outcomes

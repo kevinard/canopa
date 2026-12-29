@@ -371,7 +371,7 @@ shell-audio-too-many-changes = Trop de modifications du son sont en attente. Veu
 
 ## Media provider
 
-shell-media-now-playing = En cours de lecture
+shell-media-position = Position
 shell-media-automatic = Automatique
 shell-media-player = Lecteur
 shell-media-player-option = { $player } · { $status }

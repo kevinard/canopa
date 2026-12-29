@@ -401,7 +401,7 @@ shell-audio-too-many-changes = Too many audio changes are pending. Please try ag
 
 ## Media provider
 
-shell-media-now-playing = Now playing
+shell-media-position = Position
 # The media player choice that follows the active player.
 shell-media-automatic = Automatic
 shell-media-player = Player

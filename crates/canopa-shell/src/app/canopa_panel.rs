@@ -2,10 +2,11 @@ use super::canopa_semantics::{
     Body, Key as SemanticKey, Node as SemanticNode, body as selected_body, metadata_label,
 };
 // Host-owned layout for Canopa's declarative model. No notification-domain keys here.
+use crate::surface::slider::{NumericSlider, Playback};
 use canopa_panel_protocol::{
     InteractionTarget, PanelAction, PanelIcon, PanelMetadata, RichBodySegment, StyledTextRun,
 };
-use canopa_shell::external_panel::canopa::CanopaSnapshot;
+use canopa_shell::external_panel::canopa::{CanopaSnapshot, slider_value_action};
 use canopa_ui::metrics;
 use iced::widget::{column, container, rich_text, row, span};
 use iced::{Element, Length, Theme};
@@ -16,7 +17,6 @@ mod action_widget;
 mod list_row;
 pub(super) use list_row::input_widget_id;
 mod reading;
-mod slider_widget;
 mod steady;
 
 #[cfg(test)]
@@ -297,6 +297,10 @@ pub(super) fn render_with_back<'a>(
         for item in &section.items {
             if item.symbol.is_some() {
                 group = group.push(list_row::render(snapshot, provider, item, columns));
+                continue;
+            }
+            if let Some(playback) = &item.playback {
+                group = group.push(media_card(snapshot, provider, item, playback));
                 continue;
             }
             let title_size = (crate::theme::body_size() + crate::theme::title_size()) / 2.0;
@@ -685,11 +689,12 @@ pub(super) fn render_with_back<'a>(
                     snapshot,
                     provider,
                     &SemanticNode::Action(id.clone()),
-                    slider_widget::render(
+                    item_slider(
                         id.clone(),
                         provider,
                         slider,
                         snapshot.focused_action_id() == Some(id.as_str()),
+                        None,
                     ),
                 ));
             }
@@ -1190,6 +1195,129 @@ pub(super) fn semantic_key(
         generation: snapshot.generation(),
         node: node.clone(),
     }
+}
+
+/// The provider's slider; the panel's keyboard focus gives it the arrow keys.
+fn item_slider<'a>(
+    id: String,
+    provider: &str,
+    spec: &canopa_panel_protocol::PanelSlider,
+    focused: bool,
+    playback: Option<Playback>,
+) -> Element<'a, Message> {
+    let provider_name = provider.to_owned();
+    let action = id.clone();
+    NumericSlider {
+        spec: spec.clone(),
+        focused,
+        commit: Box::new(move |value| {
+            slider_value_action(&action, value).map(|element_id| {
+                Message::ExternalPanel(ExternalPanelEvent::ButtonActivated {
+                    provider_name: provider_name.clone(),
+                    element_id,
+                })
+            })
+        }),
+        grabbed: Some(Message::CanopaAccessibilityFocus {
+            provider: provider.to_owned(),
+            action_id: id.clone(),
+        }),
+        playback,
+    }
+    .identified(id)
+}
+
+/// The track playing: artwork beside its title and controls, progress below.
+fn media_card<'a>(
+    snapshot: &'a CanopaSnapshot,
+    provider: &'a str,
+    item: &'a canopa_panel_protocol::PanelItem,
+    playback: &canopa_panel_protocol::PanelPlayback,
+) -> Element<'a, Message> {
+    let target = InteractionTarget::Item {
+        id: item.id.clone(),
+    };
+    let buttons = item.actions.iter().filter_map(|action| {
+        let glyph = action
+            .symbol
+            .as_deref()
+            .and_then(action_widget::symbol_glyph)?;
+        let id = snapshot.action_id(target.clone(), action);
+        let focused = snapshot.focused_action_id() == Some(id.as_str());
+        let press = Some(Message::ExternalPanel(
+            ExternalPanelEvent::ButtonActivated {
+                provider_name: provider.to_owned(),
+                element_id: id.clone(),
+            },
+        ));
+        let button = if action.primary {
+            crate::surface::media::main_button(glyph, press, focused)
+        } else {
+            crate::theme::icon_button(glyph, press, focused).into()
+        };
+        Some(
+            container(button)
+                .id(super::canopa_accessibility_bounds::widget_id(
+                    &semantic_key(snapshot, provider, &SemanticNode::Action(id)),
+                ))
+                .into(),
+        )
+    });
+    let picture = playback
+        .artwork
+        .as_deref()
+        .and_then(|path| snapshot.image(path));
+    let mut card = column![
+        canopa_ui::direction::row([
+            crate::surface::media::artwork(picture, 96.0),
+            column![
+                crate::theme::strong_text(item.title.clone())
+                    .size(crate::theme::title_size())
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            ]
+            .push(item.body.clone().map(|body| {
+                semantic(
+                    snapshot,
+                    provider,
+                    &SemanticNode::Body(item.id.clone(), None),
+                    crate::theme::text(body)
+                        .size(crate::theme::body_size())
+                        .style(canopa_ui::muted),
+                )
+            }))
+            .push(iced::widget::Space::new().height(8))
+            // Transport controls keep their order in every language.
+            .push(row(buttons).spacing(8).align_y(iced::Alignment::Center))
+            .spacing(2)
+            .width(Length::Fill)
+            .into(),
+        ])
+        .spacing(14)
+    ]
+    .spacing(10);
+    if let Some(slider) = &item.slider {
+        let id = snapshot.slider_id(&item.id, slider);
+        card = card.push(semantic(
+            snapshot,
+            provider,
+            &SemanticNode::Action(id.clone()),
+            item_slider(
+                id.clone(),
+                provider,
+                slider,
+                snapshot.focused_action_id() == Some(id.as_str()),
+                Some(playback.into()),
+            ),
+        ));
+    }
+    container(card)
+        .id(super::canopa_accessibility_bounds::widget_id(
+            &semantic_key(snapshot, provider, &SemanticNode::Item(item.id.clone())),
+        ))
+        .padding(14)
+        .width(Length::Fill)
+        .style(crate::theme::card)
+        .into()
 }
 
 fn semantic<'a>(

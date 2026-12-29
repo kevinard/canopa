@@ -203,9 +203,10 @@ selection and dispatches supported playback controls. Existing players own playb
 _Avoid_: Media player when referring to the shell, audio device
 
 **Media Panel Provider**:
-The built-in `media` **External Panel Provider** showing track information, player
-selection and supported transport controls. It shares the shell's selected player
-through the source-owned session-bus interface. See [ADR 0018](adr/0018-mpris-media-controls.md).
+The built-in `media` **External Panel Provider** showing track information,
+artwork, position, player selection and supported transport controls. It shares the shell's selected player
+through the source-owned session-bus interface. See [ADR 0018](adr/0018-mpris-media-controls.md)
+and [ADR 0035](adr/0035-media-artwork-and-position.md).
 _Avoid_: Playback engine, media daemon
 
 ### Device keys

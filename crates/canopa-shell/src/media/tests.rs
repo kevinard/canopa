@@ -1,5 +1,5 @@
 use super::*;
-use canopa_services::testing::mpris::{changed, export, player};
+use canopa_services::testing::mpris::{changed, export, player, seeked};
 use std::sync::atomic::Ordering;
 
 #[test]
@@ -197,6 +197,34 @@ async fn live_discovery_metadata_controls_capabilities_and_replaced_owner() {
             .is_err(),
         "old track click rejected"
     );
+
+    {
+        let mut p = fake.0.lock().unwrap();
+        p.length_ms = 240_000;
+        p.can_seek = true;
+    }
+    changed(&first).await;
+    until(&mut rx, |s| s.current().is_some_and(Player::seekable)).await;
+    let seek = Request::Seek {
+        player: captured.id.clone(),
+        track: "/track/two".into(),
+        position_ms: 90_000,
+    };
+    client
+        .call::<_, _, ()>("Apply", &(serde_json::to_string(&seek).unwrap(),))
+        .await
+        .unwrap();
+    assert_eq!(
+        fake.1.lock().unwrap().last().unwrap(),
+        "SetPosition /track/two 90000000"
+    );
+    seeked(&first, 90_000_000).await;
+    until(&mut rx, |s| {
+        s.current()
+            .and_then(|p| p.position)
+            .is_some_and(|position| position.ms == 90_000)
+    })
+    .await;
 
     first.release_name(captured.id.bus.as_str()).await.unwrap();
     until(&mut rx, |s| s.players.is_empty()).await;

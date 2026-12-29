@@ -75,7 +75,8 @@ first, then on `PATH` (`external_panel.rs` `companion_binary`).
 | `src/notice.rs` | The Shell's own notifications (configuration errors, failed session actions) |
 | `src/wallpaper/` | Wallpaper store, D-Bus owner and lock handoff |
 | `src/dbus/` | StatusNotifierWatcher and host, DBusMenu, UPower and NetworkManager status |
-| `src/media.rs`, `src/media_provider.rs` | MPRIS selection and the `org.canopa.Shell.Media` interface |
+| `src/media.rs`, `src/media_provider.rs` | MPRIS selection, artwork and the `org.canopa.Shell.Media` interface |
+| `src/surface/media.rs`, `src/surface/slider.rs` | The media card's pieces and the slider that follows a track, for Quick settings and rich panels |
 | `src/privacy.rs` | Who records, and the `org.canopa.Shell.Privacy` interface |
 | `src/wifi_provider.rs`, `src/audio_provider.rs`, `src/hardware_panel/` | Provider implementations |
 | `src/command/` | Bounded commands, application launches and the scope helper |
@@ -238,7 +239,8 @@ backend bundle rule (never NetworkManager status with iwd control) is
 [Shell ADR 0009](../shell/adr/0009-bundle-wifi-control-with-network-status-integration.md);
 the audio and media providers are
 [Shell ADR 0016](../shell/adr/0016-audio-device-panel-provider.md) and
-[ADR 0018](../shell/adr/0018-mpris-media-controls.md).
+[ADR 0018](../shell/adr/0018-mpris-media-controls.md), with artwork and position in
+[ADR 0035](../shell/adr/0035-media-artwork-and-position.md).
 
 The Wi-Fi provider publishes Canopa's rich panel directly from its state
 (`src/wifi_provider/rich.rs`: expanded rows, background scan, notes) and keeps

@@ -59,7 +59,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-theme`](../../crates/canopa-theme/) | library | Toolkit-free appearance: palettes, typography, UI style resolution, contrast |
 | [`canopa-ui`](../../crates/canopa-ui/) | library | Shared Iced styling, right-to-left helpers, icon handles, the AccessKit layer |
 | [`canopa-i18n`](../../crates/canopa-i18n/) | library | Fluent translations, language negotiation, ICU4X formatting |
-| [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, the freedesktop thumbnail cache |
+| [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, bounded image downloads, the freedesktop thumbnail cache |
 | [`canopa-clipboard`](../../crates/canopa-clipboard/) | library | The Wayland data-control clipboard worker shared by Shell history, Files and the portal |
 | [`canopa-capture`](../../crates/canopa-capture/) | library | Still images of every output through `ext-image-copy-capture` or `wlr-screencopy` |
 | [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, private state files, path watching, upgrade-safe executable paths |

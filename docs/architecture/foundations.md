@@ -262,6 +262,7 @@ titlebar menu ([ADR 0153](../adr/0153-compositor-owned-ssd-titlebars.md),
 | Piece | Crate | Notes |
 | --- | --- | --- |
 | Bounded raster/SVG preparation | `canopa-assets` (`RasterBatch`, `Formats`, `svg`) | Caller supplies per-image policy, aggregate budget and cancellation |
+| Image downloads | `canopa-assets::remote` (feature `remote`) | Size, time, redirect and DNS limits; wallpapers and media artwork |
 | Icon lookup | `canopa-assets::icons` (`IconLookup`, `IconResolver`, `IconSource`) | freedesktop Icon Theme lookup with bounded index parsing and a cache |
 | Selected icon theme | `canopa-file::icon_theme` | `gtk-icon-theme-name` from GTK 4, then GTK 3 `settings.ini` |
 | MIME detection | `canopa-file::mime` (`MimeDatabase`) | shared-mime-info `globs2`, `magic`, aliases, subclasses, icons |

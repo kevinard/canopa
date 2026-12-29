@@ -61,7 +61,7 @@ canopa-launcher = { workspace = true, optional = true }
 gio = { workspace = true, optional = true }
 canopa-widgets.workspace = true
 futures-util.workspace = true
-canopa-assets = { workspace = true, optional = true }
+canopa-assets = { workspace = true, optional = true, features = ["remote"] }
 base64 = { workspace = true, optional = true }
 canopa-clipboard = { workspace = true, optional = true }
 canopa-file = { workspace = true, optional = true }

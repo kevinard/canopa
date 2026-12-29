@@ -467,6 +467,10 @@ pub(super) fn symbol_glyph(name: &str) -> Option<&'static [u8]> {
         }
         "view-group" => Some(include_bytes!("../../../assets/group.svg")),
         "alarm" => Some(include_bytes!("../../../assets/clock.svg")),
+        "media-skip-backward" => Some(crate::surface::media::PREVIOUS),
+        "media-playback-start" => Some(crate::surface::media::PLAY),
+        "media-playback-pause" => Some(crate::surface::media::PAUSE),
+        "media-skip-forward" => Some(crate::surface::media::NEXT),
         "view-refresh" => Some(include_bytes!("../../../assets/refresh.svg")),
         _ => None,
     }

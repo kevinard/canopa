@@ -4,11 +4,13 @@ pub mod hover_card;
 pub mod identity;
 pub mod input;
 pub mod layout;
+pub mod media;
 pub mod menu_popup;
 pub mod panel;
 pub mod panel_motion;
 pub mod placement;
 pub mod pointer_focus;
+pub mod slider;
 pub mod tooltip_popup;
 
 use crate::modules::ModuleId;

@@ -234,7 +234,10 @@ and contains:
 - **Power & display**: battery charge, the time left and, with a built-in
   backlight, a **Brightness** slider. Hidden when the machine has no battery,
   backlight or power profiles.
-- A footer with media, **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
+- Media, while a player is open: its artwork, title and artist, **Previous**,
+  **Play**/**Pause** and **Next**, and a slider to move along the track. The rest
+  of the card opens **Media**.
+- A footer with **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
   Reboot… and Power off…).
 
 Tab and Shift+Tab move between cards and Enter activates them. **Back** in a panel
@@ -368,12 +371,17 @@ Shows players that implement [MPRIS 2](https://specifications.freedesktop.org/mp
 The player stays in charge of playback; the Shell only displays and controls it.
 
 Add `"media"` to a bar zone or panel to show it (it is in the default Quick
-settings footer). On horizontal bars it shows a playback icon and a compact artist
-and title label of up to 48 characters; the tooltip has the full label and player. Clicking opens **Media** with the title, artist, player, state, and the
-Previous, Play/Pause and Next controls the player supports.
+settings). On horizontal bars it shows a playback icon and a compact artist
+and title label of up to 48 characters; the tooltip has the full label and player. Clicking opens **Media** with the artwork, title, artist, the Previous,
+Play/Pause and Next controls the player supports and, when it can seek, the
+position. Drag the slider or use the arrow keys (5 seconds) to move along the track.
+
+Artwork comes from the player: a file, an embedded picture or a web address
+(Spotify), which the Shell downloads. Pictures over 8 MiB, or that do not arrive,
+show a note instead.
 
 **Automatic** selection prefers a playing player, then a paused one, then a stopped
-one, and keeps the current choice among equals. Choosing a player in the panel pins
+one, and keeps the current choice among equals. With several players, choosing a player in the panel pins
 it until you choose Automatic again, the player exits, or the Shell restarts. With
 no player open the module hides. Media keys control the same selected player.
 
@@ -632,4 +640,4 @@ either protocol shows the workspaces and focused window as unavailable.
 - Hover cards work with the pointer only. From the keyboard, the taskbar and
   workspace pills and the launcher's window search reach the same windows.
 - The Wi-Fi panel sends new enterprise (802.1X) networks to Settings.
-- The media panel has no artwork, seeking or per-player volume.
+- The media panel has no per-player volume, shuffle or repeat.

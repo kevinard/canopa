@@ -10,6 +10,8 @@ use std::io::Cursor;
 use std::path::Path;
 
 pub mod icons;
+#[cfg(feature = "remote")]
+pub mod remote;
 #[cfg(feature = "svg")]
 pub mod svg;
 pub mod thumbnails;

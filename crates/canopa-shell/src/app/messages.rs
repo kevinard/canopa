@@ -477,7 +477,11 @@ pub enum ModuleRuntimeEvent {
     Network(crate::modules::network::NetworkEvent),
     Volume(crate::modules::volume::VolumeEvent),
     Notifications(Option<canopa_notify_client::Summary>),
-    Media(canopa_shell::media::Snapshot),
+    /// The players, and the current track's picture once decoded.
+    Media(
+        canopa_shell::media::Snapshot,
+        Option<iced::widget::image::Handle>,
+    ),
     Privacy(Vec<canopa_shell::privacy::Use>),
     /// The keyboard layouts, or `None` while Niri cannot be reached.
     KeyboardLayouts(Option<crate::modules::keyboard_layout::Layouts>),
@@ -514,7 +518,7 @@ impl ModuleRuntimeEvent {
                     "Modules::Network::Unavailable"
                 }
             },
-            ModuleRuntimeEvent::Media(_) => "Modules::Media",
+            ModuleRuntimeEvent::Media(..) => "Modules::Media",
             ModuleRuntimeEvent::Privacy(_) => "Modules::Privacy",
             ModuleRuntimeEvent::KeyboardLayouts(_) => "Modules::KeyboardLayouts",
             ModuleRuntimeEvent::SwitchKeyboardLayout(_) => "Modules::SwitchKeyboardLayout",

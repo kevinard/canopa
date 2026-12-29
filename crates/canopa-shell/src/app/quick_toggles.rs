@@ -219,6 +219,35 @@ impl App {
         }
     }
 
+    /// A Quick settings press on the media card, sent like the panel's and the
+    /// media keys' to the Shell's own media source.
+    pub(super) fn handle_media_control(
+        &mut self,
+        event: crate::modules::media::Event,
+    ) -> Task<Message> {
+        use crate::modules::{ModuleKind, ModuleState, media::Event};
+        let request = match event {
+            Event::Request(request) => Some(request),
+            Event::Step(seconds) => {
+                self.modules
+                    .states_of_kind(ModuleKind::Media)
+                    .find_map(|state| match state {
+                        ModuleState::Media(media) => media.step(seconds),
+                        _ => None,
+                    })
+            }
+        };
+        let (Some(request), Some(session)) = (request, self.shared.dbus.session.clone()) else {
+            return Task::none();
+        };
+        Task::future(async move {
+            if let Err(error) = canopa_shell::media::request(&session, &request).await {
+                tracing::debug!(%error, "media control refused");
+            }
+        })
+        .discard()
+    }
+
     pub(super) fn handle_quick_toggle_event(&mut self, event: Event) -> Task<Message> {
         match event {
             Event::Refused(control, message) => {

@@ -924,9 +924,12 @@ version = "0.1.0"
 dependencies = [
  "canopa-file",
  "image",
+ "reqwest",
  "resvg",
  "rustix 1.1.4",
  "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1265,7 +1268,6 @@ dependencies = [
  "libloading",
  "pipewire",
  "reis",
- "reqwest",
  "rusqlite",
  "rustix 1.1.4",
  "serde",
