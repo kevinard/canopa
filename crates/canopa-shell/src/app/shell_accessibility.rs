@@ -245,6 +245,7 @@ pub(super) fn module_summary(
                 // A state the person named in their configuration.
                 Some(state) => parts.push(state.replace('-', " ")),
             }
+            parts.extend(get("time").map(str::to_owned));
             (fl!("shell-a11y-battery"), parts)
         }
         ModuleKind::Network => (
@@ -303,6 +304,10 @@ pub(super) fn module_summary(
             };
             (fl!("shell-idle-keep-awake"), parts)
         }
+        ModuleKind::KeyboardLayout => (
+            fl!("shell-a11y-keyboard-layout"),
+            get("label").map(str::to_owned).into_iter().collect(),
+        ),
         ModuleKind::Media => (
             fl!("shell-media-title"),
             [get("label"), get("state")]
@@ -376,6 +381,9 @@ pub(super) fn module_summary(
                 ));
             }
             parts.extend(get("title").map(str::to_owned));
+            if let (Some(tab), Some(tabs)) = (number("tab"), number("tabs")) {
+                parts.push(fl!("shell-a11y-layout-tab", tab = tab, tabs = tabs));
+            }
             match get("pinned") {
                 Some("left") => parts.push(fl!("shell-a11y-minimap-pinned-left")),
                 Some("right") => parts.push(fl!("shell-a11y-minimap-pinned-right")),

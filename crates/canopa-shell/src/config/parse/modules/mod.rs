@@ -14,6 +14,7 @@ mod focused_window;
 mod formats;
 mod icons;
 mod idle_inhibitor;
+mod keyboard_layout;
 mod media;
 mod minimap;
 mod network;
@@ -53,6 +54,9 @@ pub(super) fn dispatch(
             button::parse_ctx(node, actions, ctx, command_policy).map(ModuleParams::Button)
         }
         ModuleKind::Clock => clock::parse_ctx(node, ctx).map(ModuleParams::Clock),
+        ModuleKind::KeyboardLayout => {
+            keyboard_layout::parse_ctx(node, ctx).map(ModuleParams::KeyboardLayout)
+        }
         ModuleKind::Media => media::parse_ctx(node, ctx).map(ModuleParams::Media),
         ModuleKind::Notifications => {
             notifications::parse_ctx(node, ctx).map(ModuleParams::Notifications)
@@ -90,6 +94,7 @@ mod tests {
                 | ModuleKind::IdleInhibitor
                 | ModuleKind::Clock
                 | ModuleKind::Notifications
+                | ModuleKind::KeyboardLayout
                 | ModuleKind::Media
                 | ModuleKind::Network
                 | ModuleKind::Volume

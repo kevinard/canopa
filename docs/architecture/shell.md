@@ -157,12 +157,13 @@ Wayland, not Niri, decides which outputs exist
 
 A bar has `start`, `center` and `end` zones of module names. Module kinds
 (`src/modules.rs`): `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
-`idle-inhibitor`, `media`, `minimap`, `network`, `notifications`, `script`,
-`taskbar`, `tray`, `volume` and `workspaces`. A module named after a kind infers
-that kind.
+`idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
+`notifications`, `script`, `taskbar`, `tray`, `volume` and `workspaces`. A module
+named after a kind infers that kind.
 
-- **Module Data Sources** own one subscription per source (Niri, UPower, Pulse,
-  MPRIS, Notify summary, Stasis, ...) shared by every instance of that kind.
+- **Module Data Sources** own one subscription per source (Niri's keyboard
+  layouts, UPower, Pulse, MPRIS, Notify summary, Stasis, ...) shared by every
+  instance of that kind.
 - **Dynamic modules** (workspace buttons, tray items) are children with a
   structural identity separate from configured names
   ([Shell ADR 0019](../shell/adr/0019-structural-module-identities.md)).
@@ -387,12 +388,17 @@ introduces no new window or placement: the Panel Menu and Foreground own those.
   (logind `Can*`), Settings pages (`canopa-settings pages`, opened through
   `org.canopa.Settings` `OpenPage`), calculator, emoji and symbols, clipboard
   history and snippets, and extensions. Scoped keywords (`apps`, `files`,
-  `windows`, `settings`, `clip`, `snip`, `emoji`, `symbol`, `=`) restrict a query.
+  `recent`, `windows`, `settings`, `clip`, `snip`, `emoji`, `symbol`, `=`, `>`) restrict a query.
+  A Web search row stands in when every source has answered and none matched.
 - **Files.** A blocking worker scans the configured roots (default `~`) without
   following symlinks, crossing devices or listing hidden entries, bounded by
   `max-paths` (default 100,000) and 10 s. The index is kept across opens and
   refreshed every minute while the launcher is open. It is a name index, not
   content search.
+- **Recent files** (`recent`) come from `canopa_file::recent`, the reader Files uses.
+- **Commands** (`>`). `src/launcher/commands.rs` turns the text into one row whose
+  actions launch `sh -c`, in a terminal or directly. The scope has no background
+  source, so typing never starts anything.
 - **Calculator.** A closed local grammar validates arithmetic and unit conversions,
   then `qalc` evaluates them with personal definitions, currencies and network
   updates disabled and bounded time and output.
@@ -565,5 +571,5 @@ restarts and must be reopened; queued actions are not replayed.
 - Window previews, overview typing and window session restore need the Niri fork.
 - Without the Canopa compositor, the taskbar orders windows as the compositor lists them, not by workspace.
 - Window session restore does not restore stacked columns after their first window or dialogs.
-- The launcher's file search is a name index refreshed every minute, not a content index.
+- The launcher's file search is a name index refreshed every minute; content search needs the example LocalSearch extension.
 - External monitor brightness (DDC/CI) is not controlled by the brightness keys.

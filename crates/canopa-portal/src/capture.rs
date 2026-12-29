@@ -1,5 +1,5 @@
-//! Request-owned screenshot pixels. Capture never selects clipboard contents or
-//! publishes a file; consent and publication belong to the portal workflow.
+//! Request-owned screenshot pixels: admission, cancellation and the deadline
+//! around `canopa-capture`. Consent and publication belong to the portal workflow.
 use std::{
     path::PathBuf,
     sync::{
@@ -9,32 +9,14 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use canopa_capture::{
+    LogicalRect, MAX_BYTES, MAX_OUTPUTS, MAX_PIXELS, MAX_SIDE, OutputFrame,
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 #[cfg(test)]
 mod tests;
-mod wayland;
 pub(crate) mod window;
-
-pub(crate) const MAX_OUTPUTS: usize = 16;
-pub(crate) const MAX_SIDE: u32 = 16_384;
-pub(crate) const MAX_PIXELS: usize = 64 * 1024 * 1024;
-pub(crate) const MAX_BYTES: usize = MAX_PIXELS * 4;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LogicalRect {
-    pub x: i32,
-    pub y: i32,
-    pub width: u32,
-    pub height: u32,
-}
-
-pub struct OutputFrame {
-    pub name: String,
-    pub logical: LogicalRect,
-    /// Upright physical pixels, independent of subsequent output/layout changes.
-    pub pixels: image::RgbaImage,
-}
 
 pub struct Captured {
     outputs: Vec<OutputFrame>,
@@ -105,7 +87,7 @@ impl Captures {
         let stop = Stop(Arc::new(AtomicBool::new(false)));
         let worker_stop = stop.0.clone();
         let worker = tokio::task::spawn_blocking(move || {
-            let outputs = wayland::capture(stream, &worker_stop, end)?;
+            let outputs = canopa_capture::capture_outputs(stream, &worker_stop, end)?;
             Ok::<_, anyhow::Error>(Captured {
                 outputs,
                 _permit: permit,

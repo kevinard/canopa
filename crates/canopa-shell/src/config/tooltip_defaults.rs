@@ -35,14 +35,9 @@ fn translated(text: String, english: &str, allowed: &[&str]) -> FormatTemplate {
 }
 
 pub fn battery_default() -> Option<FormatTemplate> {
-    Some(translated(
-        fl!(
-            "shell-tooltip-battery",
-            value = "{value}",
-            state = "{state}"
-        ),
-        "{value}% {state}",
-        &["icon", "value", "percent", "state"],
+    Some(template(
+        "{label}",
+        &["icon", "value", "percent", "state", "time", "label"],
     ))
 }
 
@@ -68,6 +63,10 @@ pub fn idle_inhibitor_default() -> Option<FormatTemplate> {
 
 pub fn network_default() -> Option<FormatTemplate> {
     Some(template("{label}", &["icon", "value", "label", "state"]))
+}
+
+pub fn keyboard_layout_default() -> Option<FormatTemplate> {
+    Some(template("{label}", &["icon", "value", "label"]))
 }
 
 pub fn focused_window_default() -> Option<FormatTemplate> {

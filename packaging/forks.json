@@ -1,15 +1,15 @@
 {
   "niri": {
-    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent and canopa-niri-v1 Shell protocol changes",
+    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent, canopa-niri-v1 Shell protocol, column display, placement pin and output path changes",
     "repository": "https://github.com/kevinard/niri",
     "upstream": "https://github.com/niri-wm/niri",
     "branch": "canopa/main",
-    "commit": "620f1f1953b86d83f5030b986f7b07f4659a8a94",
+    "commit": "42aca0dfe8becf7fc69024efe566c1600b0a4591",
     "base": "0e0d706c3bb7efec978ae4d16190a1c85755dbea",
-    "archive": "niri-620f1f1953b86d83f5030b986f7b07f4659a8a94.tar.gz",
-    "url": "https://codeload.github.com/kevinard/niri/tar.gz/620f1f1953b86d83f5030b986f7b07f4659a8a94",
-    "archive_sha256": "2d214aff9650b3d186f39e076fe696dbd3dc01e2b5542bb60f5b464bdb02524e",
-    "archive_root": "niri-620f1f1953b86d83f5030b986f7b07f4659a8a94",
+    "archive": "niri-42aca0dfe8becf7fc69024efe566c1600b0a4591.tar.gz",
+    "url": "https://codeload.github.com/kevinard/niri/tar.gz/42aca0dfe8becf7fc69024efe566c1600b0a4591",
+    "archive_sha256": "c23b25f6fb5f4e388ef8c375d07ffc373396870d7f122911b35106a181848b89",
+    "archive_root": "niri-42aca0dfe8becf7fc69024efe566c1600b0a4591",
     "license": "GPL-3.0-or-later",
     "notices": {
       "LICENSE": "e57f1c320b8cf8798a7d2ff83a6f9e06a33a03585f6e065fea97f1d86db84052"

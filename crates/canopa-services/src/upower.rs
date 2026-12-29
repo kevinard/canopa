@@ -59,6 +59,29 @@ impl PowerState {
     }
 }
 
+/// UPower's `WarningLevel`, from the thresholds in `UPower.conf`. Without a
+/// battery in use, and for levels of other supplies, there is no warning.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WarningLevel {
+    #[default]
+    None,
+    Low,
+    Critical,
+    /// UPower is about to run its critical action, such as hibernation.
+    Action,
+}
+
+impl WarningLevel {
+    pub fn from_upower(value: u32) -> Self {
+        match value {
+            3 => Self::Low,
+            4 => Self::Critical,
+            5 => Self::Action,
+            _ => Self::None,
+        }
+    }
+}
+
 /// One reading of the display device.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DisplayDevice {
@@ -67,6 +90,10 @@ pub struct DisplayDevice {
     pub state: PowerState,
     /// False on systems without a battery.
     pub present: bool,
+    pub warning: WarningLevel,
+    /// Seconds until empty or full, when UPower has an estimate.
+    pub time_to_empty: Option<u64>,
+    pub time_to_full: Option<u64>,
 }
 
 /// UPower DisplayDevice proxy.
@@ -84,6 +111,15 @@ trait UPowerDevice {
 
     #[zbus(property)]
     fn is_present(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
+    fn warning_level(&self) -> zbus::Result<u32>;
+
+    #[zbus(property)]
+    fn time_to_empty(&self) -> zbus::Result<i64>;
+
+    #[zbus(property)]
+    fn time_to_full(&self) -> zbus::Result<i64>;
 }
 
 /// One-shot read. A missing UPower is [`ServiceState::Unavailable`].
@@ -125,9 +161,22 @@ pub async fn observe(
         }
     };
 
-    let mut pct_stream = proxy.receive_percentage_changed().await;
-    let mut state_stream = proxy.receive_state_changed().await;
-    let mut presence_stream = proxy.receive_is_present_changed().await;
+    let mut changes = futures_util::stream::select_all([
+        proxy.receive_percentage_changed().await.map(drop).boxed(),
+        proxy.receive_state_changed().await.map(drop).boxed(),
+        proxy.receive_is_present_changed().await.map(drop).boxed(),
+        proxy
+            .receive_warning_level_changed()
+            .await
+            .map(drop)
+            .boxed(),
+        proxy
+            .receive_time_to_empty_changed()
+            .await
+            .map(drop)
+            .boxed(),
+        proxy.receive_time_to_full_changed().await.map(drop).boxed(),
+    ]);
     let mut owners = match proxy.inner().receive_owner_changed().await {
         Ok(stream) => stream,
         Err(error) => {
@@ -151,9 +200,7 @@ pub async fn observe(
 
     loop {
         let live = tokio::select! {
-            next = pct_stream.next() => next.is_some(),
-            next = state_stream.next() => next.is_some(),
-            next = presence_stream.next() => next.is_some(),
+            next = changes.next() => next.is_some(),
             _ = owners.next() => { let _ = tx.send(Err(())); false },
         };
         if !live {
@@ -174,6 +221,14 @@ pub async fn observe(
     zbus::Error::Failure("stream ended".into())
 }
 
+/// UPower says 0 when it has no estimate.
+fn estimate(seconds: zbus::Result<i64>) -> Option<u64> {
+    seconds
+        .ok()
+        .and_then(|seconds| u64::try_from(seconds).ok())
+        .filter(|seconds| *seconds > 0)
+}
+
 async fn read_state(proxy: &UPowerDeviceProxy<'_>) -> zbus::Result<DisplayDevice> {
     let percentage = proxy.percentage().await?;
     let state = proxy.state().await?;
@@ -181,6 +236,14 @@ async fn read_state(proxy: &UPowerDeviceProxy<'_>) -> zbus::Result<DisplayDevice
         percentage,
         state: PowerState::from_upower(state),
         present: proxy.is_present().await?,
+        // Extras: a reading stands without them.
+        warning: proxy
+            .warning_level()
+            .await
+            .map(WarningLevel::from_upower)
+            .unwrap_or_default(),
+        time_to_empty: estimate(proxy.time_to_empty().await),
+        time_to_full: estimate(proxy.time_to_full().await),
     })
 }
 
@@ -365,6 +428,7 @@ mod tests {
                             percentage: 73.0,
                             state,
                             present,
+                            ..Default::default()
                         })
                     {
                         break;
@@ -389,6 +453,27 @@ mod tests {
         }
         worker.abort();
         let _ = worker.await;
+    }
+
+    #[tokio::test]
+    async fn warnings_and_estimates_are_observed_on_their_own() {
+        let bus = TestBus::new();
+        let service = FakeDisplayDevice::serve(&bus, 20.0, true, 2).await;
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let worker = tokio::spawn(observe(bus.connect().await, tx));
+        assert_eq!(rx.recv().await.unwrap().unwrap().time_to_empty, None);
+        service.warn(3, 1800).await;
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            loop {
+                let reading = rx.recv().await.unwrap().unwrap();
+                if reading.warning == WarningLevel::Low && reading.time_to_empty == Some(1800) {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        worker.abort();
     }
 
     #[test]

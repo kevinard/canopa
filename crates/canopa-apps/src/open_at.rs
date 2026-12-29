@@ -35,9 +35,7 @@ pub fn open_at_command(
 
     let mut command = Vec::new();
     if bool_field(&fields, "Terminal") {
-        let terminal = terminal_launcher(search_path)?;
-        command.push(terminal.to_str()?.to_owned());
-        command.extend(terminal_option(terminal.file_name()?.to_str()?).map(str::to_owned));
+        command = terminal_prefix(search_path)?;
     }
     let mut arguments = Some(arguments);
     for argument in exec {
@@ -103,6 +101,21 @@ fn position_arguments(program: &str, path: &str, position: Position) -> Option<V
         "nano" => vec![format!("+{line}{}", column(",")), path.into()],
         _ => return None,
     })
+}
+
+/// The command that runs `argv` in the user's terminal, or `None` when no
+/// terminal is installed.
+pub fn terminal_command(argv: &[String], search_path: &[PathBuf]) -> Option<Vec<String>> {
+    let mut command = terminal_prefix(search_path)?;
+    command.extend_from_slice(argv);
+    Some(command)
+}
+
+fn terminal_prefix(search_path: &[PathBuf]) -> Option<Vec<String>> {
+    let terminal = terminal_launcher(search_path)?;
+    let mut prefix = vec![terminal.to_str()?.to_owned()];
+    prefix.extend(terminal_option(terminal.file_name()?.to_str()?).map(str::to_owned));
+    Some(prefix)
 }
 
 /// What each of [`crate::TERMINAL_LAUNCHERS`] expects before a command, as in GLib.

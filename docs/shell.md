@@ -73,19 +73,20 @@ a module or menu replaces the default with the same name, and the others stay.
 
 | Module | What it shows and does |
 | --- | --- |
-| `workspaces` | One pill per Niri workspace: accent for the focused one, filled when occupied, outlined when empty. Click or scroll to switch; right-click for **Rename…** (a prompt; **Use the numbered name** clears it) and **Move up** / **Move down**. A named workspace stays, even when empty, until Niri restarts; a name another workspace already has is ignored. Name workspaces in Niri's configuration to keep them across restarts. Labels and icons per workspace with `workspace N { label; icon; }`. Hover a pill for its card (see [Workspace cards](#workspace-cards)). |
+| `workspaces` | One pill per Niri workspace: accent for the focused one, filled when occupied, faint when empty, and tinted and outlined in the warning color while one of its windows asks for attention. Click or scroll to switch; right-click for **Rename…** (a prompt; **Use the numbered name** clears it) and **Move up** / **Move down**. A named workspace stays, even when empty, until Niri restarts; a name another workspace already has is ignored. Name workspaces in Niri's configuration to keep them across restarts. Labels and icons per workspace with `workspace N { label; icon; }`. Hover a pill for its card (see [Workspace cards](#workspace-cards)). |
 | `taskbar` | Pinned applications, then, after a short divider, the other running ones in screen order (see [Taskbar](#taskbar)). |
-| `minimap` | Optional map of the active workspace's scrolling strip, drawn like the workspace cards. Each column is divided into its stacked windows. The focused window uses the accent, the viewport is outlined when part of the strip lies offscreen, and pinned columns sit apart in an accent-tinted tray with a rail along the edge they are pinned to. Click a window to focus it, or scroll over the map to move between columns. |
+| `minimap` | Optional map of the active workspace's scrolling strip, drawn like the workspace cards. Each column is divided into its stacked windows; a tabbed column shows its front window under a row of marks, one per tab. The focused window uses the accent, the viewport is outlined when part of the strip lies offscreen, and pinned columns sit apart in an accent-tinted tray with a rail along the edge they are pinned to. Click a window or a tab's mark to focus it, or scroll over the map to move between columns. |
 | `focused-window` | Icon and title of the focused window, shortened in the middle to 50 characters (`max-length`). The tooltip has the full title. |
 | `tray` | StatusNotifierItem icons. Click activates, right-click opens the item's menu. The Shell owns `org.kde.StatusNotifierWatcher` while a tray is placed. |
 | `network` | The primary connection: Ethernet while it carries traffic, else Wi-Fi with its signal (0 to 4 bars), Wi-Fi off or airplane mode. A dot marks a connection without internet or behind a sign-in page, a shield an active VPN, and the icon pulses while Wi-Fi connects (still under reduced motion). The tooltip says it in words, leading with what the icon shows: **Ethernet, connected** or **Wi-Fi, Home, strong signal**. Hidden while network status is unavailable. |
 | `airplane-mode` | **Airplane mode** switch for Quick settings: turns every radio off through rfkill. Hidden on machines without radios. |
 | `volume` | Default output level. Scroll to change it by `step` (5%). |
-| `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. |
+| `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. The tooltip adds the time until empty or full when UPower has an estimate (see [Low battery](#low-battery)). |
 | `notifications` | Bell with the count of notifications that still need attention. Click opens the Notification Center; right-click toggles Do Not Disturb. `?` means Notify is unreachable. |
 | `clock` | Time, and date in expanded views. Click opens a calendar that starts weeks on the region's first weekday, with the coming week's events from local calendars above the month (see [Calendar agenda](#calendar-agenda)). |
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
 | `idle-inhibitor` | **Keep awake**: prevents idle actions while on, even with no display connected. Starts off at every login. |
+| `keyboard-layout` | The active keyboard layout as its code (`FR`), with the full name in the tooltip. Click or scroll down for the next layout, scroll up for the previous one. Hidden with a single layout, and on compositors other than Niri. Not on the default bar: add it to a zone when you type with several layouts. |
 | `script` | The output of a command, rerun every `interval` seconds. |
 | `button` | A label or icon with your own actions. |
 
@@ -96,6 +97,14 @@ Text uses 12 logical pixels and icons 20 by default; bar `style` and segment sty
 override them. Icon names starting with `canopa:` (such as `canopa:lock`,
 `canopa:search`, `canopa:bell`) select monochrome icons built into the Shell.
 Standalone Nerd Font glyphs use `Symbols Nerd Font Mono` when it is installed.
+
+### Low battery
+
+While a bar shows the `battery` module, as the default one does, the Shell sends one
+notification when the battery is low and one when it is almost empty, with the charge
+and the time left. They follow UPower's levels (`PercentageLow` and
+`PercentageCritical` in `/etc/UPower/UPower.conf`). The second one stays on screen.
+Plugging in removes them, and the next discharge warns again.
 
 ### Taskbar
 
@@ -148,7 +157,8 @@ Launched applications each run in their own systemd user scope,
 ### Workspace cards
 
 Hovering a workspace pill shows that workspace's columns drawn to scale, like the
-`minimap` module: stacked windows share their column, the focused window has an
+`minimap` module: stacked windows share their column, a tabbed column shows its
+front window under a mark for each tab, the focused window has an
 accent ring, a frame always outlines the part on screen (every window the screen shows,
 measured when the card opens, so it follows a resized or rescaled output; a window
 scrolled under a side bar counts as off screen), and
@@ -156,7 +166,7 @@ pinned columns sit apart in the same tinted tray with a rail along their pinned
 edge, and a pin badge on their top window when it has room. Each window shows its
 live thumbnail, or its application's icon until the thumbnail arrives, and
 each column is captioned below the strip by its window's application icon and
-window title (the focused window's in bold), with the application's name on a
+window title (the front window's in a tabbed column; the focused window's in bold), with the application's name on a
 second line when the title says more; a title too long for one line takes both. Floating windows are counted below the strip. Click a window to focus it; Niri switches to
 its workspace. An empty workspace says **Empty**. `tooltip #false` on the
 workspaces module turns the cards off.
@@ -195,7 +205,8 @@ and contains:
   the row, beside the switch, until the next click or a few seconds pass. The chevron opens the Wi-Fi panel. A machine with only
   Ethernet shows an **Ethernet** row without a switch.
 - **Bluetooth** and **Airplane mode**: two tiles side by side when the Bluetooth
-  service reports its switch, otherwise full rows. Airplane mode turns every
+  service reports its switch, otherwise full rows. Bluetooth appears only with
+  an adapter. Airplane mode turns every
   radio off; it appears only when the machine has radios of two kinds or more
   (with Wi-Fi alone, its switch is Wi-Fi's) and says nothing but its switch
   unless a switch was refused. Airplane mode means every radio is blocked:
@@ -204,8 +215,9 @@ and contains:
 - **Do Not Disturb** and **Keep awake** tiles. A tile that is on is filled with
   the accent, with dark text.
 - **Sound**: the default output with a **Volume** slider and mute button.
-- **Power & display**: battery charge and, with a built-in backlight, a
-  **Brightness** slider.
+- **Power & display**: battery charge, the time left and, with a built-in
+  backlight, a **Brightness** slider. Hidden when the machine has no battery,
+  backlight or power profiles.
 - A footer with media, **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
   Reboot… and Power off…).
 
@@ -309,10 +321,10 @@ page with NetworkManager, or with a provisioning file in `/var/lib/iwd` with iwd
 
 Uses BlueZ. The **Bluetooth** row switches the adapter and says the name other
 devices see; **My devices** lists the paired ones with their state and battery, to
-connect or disconnect; **Find devices** adds **Other devices** in range, to pair,
+connect, disconnect or **Forget** (which removes the pairing at once); **Find devices** adds **Other devices** in range, to pair,
 while it searches. Passkey and PIN requests appear in the panel.
 Closing the panel stops discovery and cancels an unfinished pairing. Settings'
-**Bluetooth** page manages trust, forgetting and battery levels.
+**Bluetooth** page also manages trust and visibility.
 
 ### Sound
 
@@ -479,10 +491,10 @@ the accent that rings its workspace there.
   `open-in-scratchpad true` in `niri-custom.kdl` sends an application there when
   it opens.
 - **Window restore**: with `windows { restore #true; }`, the Shell records open
-  applications with their workspace, column and width in
+  applications with their workspace, column, width and pin in
   `$XDG_STATE_HOME/canopa/shell/windows.json`, and reopens them in place at the next
   login if no windows are open yet. Only applications with a desktop file are
-  recorded; stacked windows after the first in a column, dialogs and column pins are
+  recorded; stacked or tabbed windows after the first in a column and dialogs are
   not restored. Applications that declare a single main window start once.
 - **Workspace templates** open several applications together, one column each, on
   the empty workspace at the end of the focused output:
@@ -597,8 +609,7 @@ either protocol shows the workspaces and focused window as unavailable.
 
 ## Known limitations
 
-- Window restore does not restore pinned columns, and D-Bus-activated applications
-  may open in Niri's usual place.
+- Window restore may open D-Bus-activated applications in Niri's usual place.
 - Window thumbnails, pinned columns, overview typing and window restore need the
   Canopa Niri fork.
 - Hover cards work with the pointer only. From the keyboard, the taskbar and

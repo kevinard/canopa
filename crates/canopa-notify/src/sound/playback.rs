@@ -105,6 +105,7 @@ impl SoundPresenter for RodioSoundPresenter {
             let job = Arc::new(SoundJob {
                 jobs: state.jobs.clone(),
                 cancelled: state.cancelled.clone(),
+                gain: gain(state.settings.volume),
             });
             (state.settings.clone(), state.resolver.clone(), job)
         };
@@ -210,6 +211,14 @@ impl RodioSoundState {
 struct SoundJob {
     jobs: Arc<AtomicUsize>,
     cancelled: Arc<AtomicBool>,
+    /// The factor for each sample.
+    gain: f32,
+}
+
+/// Perceived loudness is about cubic, and the desktop's volume sliders use the
+/// same curve, so half here sounds like half there.
+fn gain(volume: u8) -> f32 {
+    (f32::from(volume) / 100.).powi(3)
 }
 
 impl Drop for SoundJob {
@@ -409,7 +418,7 @@ fn try_add_bytes_to_mixer(
             decoder.channels() == channels && decoder.sample_rate() == sample_rate,
             "changing sound format is unsupported"
         );
-        samples.push(sample);
+        samples.push(sample * job.gain);
     }
     // Only bounded PCM reaches the audio callback, never file I/O or decoding.
     let source = rodio::buffer::SamplesBuffer::new(channels, sample_rate, samples);

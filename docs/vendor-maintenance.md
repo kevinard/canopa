@@ -204,7 +204,10 @@ The topics that make up the pin, each a tracking PR in the fork:
 | `canopa/window-parent-ipc` (#15) | `canopa/base` | IPC `Window.parent_id`; no longer read since the Shell takes parents from the wlr protocol |
 | `canopa/foreign-toplevel-parent` (#28) | `canopa/base` | Taskbar dialog grouping: the wlr-foreign-toplevel `parent` event |
 | `canopa/shell-protocol` (#29) | `canopa/overview-workspace-label-actions` (#27) | `canopa-niri-v1`: the Shell's compositor state ([ADR 0165](adr/0165-read-niri-through-a-wayland-extension.md)); the `canopa-niri-protocol` crate comes from the fork pin |
+| `canopa/column-display-ipc` ([#34](https://github.com/kevinard/niri/pull/34)) | `canopa/shell-protocol` | Whether a column shows tabs and which tab is in front, in IPC and `canopa-niri-v1`: tab marks in the minimap and workspace cards, "tab 1 of 3" for screen readers |
 | `canopa/spawn-placement` (#16) | `canopa/base` | Window session restore and workspace templates |
+| `canopa/spawn-placement-pin` ([#35](https://github.com/kevinard/niri/pull/35)) | `canopa/window-navigation-base` | A pin side in `SpawnPlaced`, so session restore pins columns again |
+| `canopa/output-path-ipc` ([#36](https://github.com/kevinard/niri/pull/36)) | `canopa/base` | IPC `Output.path`, the port of a monitor behind a DisplayPort MST dock |
 | `canopa/touch-gestures` (#18) | `canopa/remote-input-touch` | Touchscreen strip and overview gestures |
 | `canopa/window-preview` (#19) | `canopa/base` | Taskbar tooltip thumbnails (`org.canopa.Niri.WindowPreview1`) |
 | `canopa/pinned-columns` (#20) | `canopa/base` | Pinned columns in the minimap, workspace hover cards and `Mod+P` defaults |

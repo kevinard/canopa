@@ -68,7 +68,7 @@ Paths are relative to `crates/canopa-files/src/`.
 | `browse.rs` | `Browser` (location, selection, focus, history) and immutable `Directory` snapshots. |
 | `browser_ui.rs`, `browser_ui/` | Breadcrumbs, file rows, text layout, browser chrome and glyphs shared with the portal picker. |
 | `folder_watch.rs` | One inotify worker for displayed folders (via `canopa_file::watch`). |
-| `search.rs`, `recent.rs` | Filename/content search with filters; `recently-used.xbel` reading and recording. |
+| `search.rs` | Filename/content search with filters, and the Recent items. |
 | `preview.rs`, `preview/`, `syntax.rs`, `playback.rs`, `playback/` | Quick Look preparation (image, PDF, text with highlighting, folder, binary) and the GStreamer playback worker. |
 | `thumbnails.rs` | freedesktop thumbnail cache, in-process image decoding and Bubblewrap-confined external thumbnailers. |
 | `opening.rs`, `mounts.rs` | What activating a file means (browse, open, run, launch) and the mount facts that decide program trust. |
@@ -669,7 +669,7 @@ looks for results that no longer exist off the UI thread and removes them, keepi
 selection and scroll position of the rest. Refresh runs the search again to find new
 matches. Remote folders skip the check.
 
-Recent (`recent.rs`) reads `$XDG_DATA_HOME/recently-used.xbel`: local `file:` items
+Recent ([`canopa_file::recent`](foundations.md#file-primitives)) reads `$XDG_DATA_HOME/recently-used.xbel`: local `file:` items
 only, newest first, deduplicated, at most 500; a missing, malformed or oversized
 (over 16 MiB) list shows nothing. It is presented as a search scope, so the query
 and filters narrow it. Files records regular files it opens with an application,
@@ -898,7 +898,7 @@ an invalid external edit keeps the last valid state.
 | Watched folders | 256; 200 ms quiet, 1 s maximum | `folder_watch.rs` |
 | Folder item count | 10,000+ | `iced_desktop/folder_counts.rs` |
 | Search | 50,000 results per step; contents up to 16 MiB | `search.rs` |
-| Recent | 500 items; list up to 16 MiB | `recent.rs` |
+| Recent | 500 items; list up to 16 MiB | `canopa-file` `recent.rs` |
 | Clipboard and drop payload | 16 MiB, 5 s | `file_clipboard.rs` |
 | Drag destinations | 256 per gesture | `operation_jobs/drag_drop.rs` |
 | Launch and FileManager1 requests | 64 locations, 64 KiB | `activation.rs`, `presentation.rs` |

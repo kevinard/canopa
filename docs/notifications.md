@@ -161,15 +161,16 @@ by default, unless the application asks for another sound or for silence:
 
 ```kdl
 notifications {
-    sound enabled=#true theme="freedesktop" default="message-new-instant"
+    sound enabled=#true theme="freedesktop" default="message-new-instant" volume=100
 }
 ```
 
 An update to a notification, such as a progress or volume change, makes no sound
 unless the application asks for one.
 
-The Settings **Sound** page has a "Play notification sounds" switch that writes
-`enabled`. Silenced, blocked, Do Not Disturb and
+`volume` is a percentage of the desktop's volume and follows the same curve as the
+desktop's own sliders. The Settings **Sound** page has a "Play notification sounds"
+switch and a volume, which write `enabled` and `volume`. Silenced, blocked, Do Not Disturb and
 [burst](#bursts) notifications make no sound.
 
 ## History

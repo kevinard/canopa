@@ -2,7 +2,7 @@
 //! open their providers, and airplane mode. NetworkManager or iwd, BlueZ and
 //! rfkill own the state and policy; the Shell asks them to change it and shows
 //! what they report, or why they refused.
-use canopa_services::{ServiceState, backlight, bluetooth};
+use canopa_services::{ServiceState, backlight, bluetooth, power_profiles};
 use iced::Task;
 
 use super::{App, Message};
@@ -21,6 +21,8 @@ pub enum Event {
     AudioDefaults(Box<ServiceState<canopa_services::audio::Defaults>>),
     /// The built-in display, polled while Power & display is linked.
     Backlight(Box<ServiceState<backlight::Backlight>>),
+    /// Whether a power profiles daemon answers, while Power & display is linked.
+    PowerProfiles(bool),
     /// The Quick settings brightness slider, in perceptual percent.
     SetBrightness(u8),
     /// A control's switch was refused, and why.
@@ -45,11 +47,13 @@ fn set_brightness(percent: u8) -> Message {
     Message::QuickToggles(Event::SetBrightness(percent))
 }
 
-/// The last BlueZ snapshot, kept to address its adapters.
+/// The hardware behind the Bluetooth and Power & display controls, as last
+/// reported. The BlueZ snapshot also addresses the adapters to switch.
 #[derive(Default)]
 pub(super) struct QuickToggles {
     bluetooth: Option<bluetooth::Snapshot>,
     backlight: Option<backlight::Backlight>,
+    power_profiles: bool,
 }
 
 struct BluetoothWatch(zbus::Connection);
@@ -57,6 +61,16 @@ struct BluetoothWatch(zbus::Connection);
 impl std::hash::Hash for BluetoothWatch {
     fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
         "quick-settings-bluetooth".hash(h);
+        self.0.unique_name().hash(h);
+        self.0.server_guid().hash(h);
+    }
+}
+
+struct PowerProfilesWatch(zbus::Connection);
+
+impl std::hash::Hash for PowerProfilesWatch {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        "quick-settings-power-profiles".hash(h);
         self.0.unique_name().hash(h);
         self.0.server_guid().hash(h);
     }
@@ -100,26 +114,72 @@ impl App {
         })
     }
 
-    /// BlueZ is watched only while some module opens the Bluetooth provider.
+    /// BlueZ and the power profiles daemon are watched only while some module
+    /// opens the provider that shows them.
     pub(super) fn quick_toggle_subscription(&self) -> iced::Subscription<Message> {
         use iced::futures::StreamExt;
-        let audio = iced::Subscription::batch([
+        let mut sources = vec![
             self.audio_defaults_subscription(),
             self.backlight_subscription(),
-        ]);
-        let Some(connection) = self.shared.dbus.system.clone() else {
-            return audio;
-        };
-        if !self.modules.opens_provider("bluetooth") {
-            return audio;
+        ];
+        if let Some(connection) = &self.shared.dbus.system {
+            if self.modules.opens_provider("bluetooth") {
+                sources.push(iced::Subscription::run_with(
+                    BluetoothWatch(connection.clone()),
+                    |watch| {
+                        bluetooth::watch(watch.0.clone())
+                            .map(|state| Message::QuickToggles(Event::Bluetooth(Box::new(state))))
+                    },
+                ));
+            }
+            if self.modules.opens_provider("power") {
+                sources.push(iced::Subscription::run_with(
+                    PowerProfilesWatch(connection.clone()),
+                    |watch| {
+                        // The first read starts a daemon that D-Bus activates;
+                        // the watch alone only follows a running one.
+                        let connection = watch.0.clone();
+                        iced::futures::stream::once(async move {
+                            let _ = power_profiles::read(&connection).await;
+                            power_profiles::watch(connection)
+                        })
+                        .flatten()
+                        .map(|state| {
+                            let present = matches!(state, ServiceState::Available(_));
+                            Message::QuickToggles(Event::PowerProfiles(present))
+                        })
+                    },
+                ));
+            }
         }
-        iced::Subscription::batch([
-            audio,
-            iced::Subscription::run_with(BluetoothWatch(connection), |watch| {
-                bluetooth::watch(watch.0.clone())
-                    .map(|state| Message::QuickToggles(Event::Bluetooth(Box::new(state))))
-            }),
-        ])
+        iced::Subscription::batch(sources)
+    }
+
+    /// Whether the machine has what a built-in hardware provider controls: a
+    /// Bluetooth adapter, or a backlight, power profiles or a battery for
+    /// Power & display. Hidden until the first reading says so. A provider
+    /// configured under the same name, and any other, is always present.
+    pub(super) fn provider_hardware_present(&self, provider: &str) -> bool {
+        let toggles = &self.quick_toggles;
+        let configured = &self.config.panel_providers;
+        if configured.iter().any(|entry| entry.name == provider) {
+            return true;
+        }
+        match provider {
+            "bluetooth" => toggles
+                .bluetooth
+                .as_ref()
+                .is_some_and(|snapshot| !snapshot.adapters.is_empty()),
+            "power" => {
+                toggles.backlight.is_some()
+                    || toggles.power_profiles
+                    || self
+                        .modules
+                        .states_of_kind(crate::modules::ModuleKind::Battery)
+                        .any(|state| crate::modules::battery::panel_summary(state).is_some())
+            }
+            _ => true,
+        }
     }
 
     fn publish_backlight(&mut self) {
@@ -177,6 +237,10 @@ impl App {
                     ServiceState::Unavailable => None,
                 };
                 self.publish_backlight();
+                Task::none()
+            }
+            Event::PowerProfiles(present) => {
+                self.quick_toggles.power_profiles = present;
                 Task::none()
             }
             Event::SetBrightness(percent) => {
@@ -331,4 +395,88 @@ fn bluetooth_status(
         )),
         level: None,
     })
+}
+
+#[cfg(test)]
+impl Event {
+    /// BlueZ answering with this many powered adapters.
+    pub(super) fn bluetooth_adapters(count: usize) -> Self {
+        Self::Bluetooth(Box::new(ServiceState::Available(bluetooth::Snapshot {
+            owner: Some(":1.1".try_into().unwrap()),
+            adapters: (0..count)
+                .map(|index| bluetooth::Adapter {
+                    path: format!("/org/bluez/hci{index}").try_into().unwrap(),
+                    powered: true,
+                    label: "Test adapter".into(),
+                    address: String::new(),
+                    discoverable: false,
+                    discovering: false,
+                })
+                .collect(),
+            ..Default::default()
+        })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::ModuleId;
+
+    #[test]
+    fn hardware_buttons_show_only_what_the_machine_has() {
+        let (config, _) = crate::config::load(&canopa_config::Request::Defaults, false).unwrap();
+        let (mut app, _) = App::boot(config, vec![]);
+        let shown = |app: &App| {
+            ["bluetooth", "power-and-brightness", "session-lock"]
+                .map(|name| app.module_offered(&ModuleId::new(name)))
+        };
+        assert_eq!(shown(&app), [false, false, true]);
+
+        // BlueZ running without an adapter is no Bluetooth.
+        let _ = app.update(Message::QuickToggles(Event::bluetooth_adapters(0)));
+        assert_eq!(shown(&app), [false, false, true]);
+        let _ = app.update(Message::QuickToggles(Event::bluetooth_adapters(1)));
+        assert_eq!(shown(&app), [true, false, true]);
+
+        // Any one of these is enough for Power & display.
+        let _ = app.update(Message::QuickToggles(Event::PowerProfiles(true)));
+        assert_eq!(shown(&app), [true, true, true]);
+        let _ = app.update(Message::QuickToggles(Event::PowerProfiles(false)));
+        let light = backlight::Backlight {
+            name: "test".into(),
+            max: 100,
+            value: 50,
+        };
+        let _ = app.update(Message::QuickToggles(Event::Backlight(Box::new(
+            ServiceState::Available(light),
+        ))));
+        assert_eq!(shown(&app), [true, true, true]);
+
+        // The adapter was unplugged and the daemon stopped.
+        for gone in [
+            Event::Bluetooth(Box::new(ServiceState::Unavailable)),
+            Event::Backlight(Box::new(ServiceState::Unavailable)),
+        ] {
+            let _ = app.update(Message::QuickToggles(gone));
+        }
+        assert_eq!(shown(&app), [false, false, true]);
+    }
+
+    #[test]
+    fn a_configured_provider_keeps_its_button_without_the_hardware() {
+        let (mut config, _) =
+            crate::config::load(&canopa_config::Request::Defaults, false).unwrap();
+        config.panel_providers = vec![crate::config::PanelProviderConfig {
+            name: "bluetooth".into(),
+            command: crate::config::ConfiguredCommand::argv(
+                "my-bluetooth-panel".into(),
+                vec![],
+                &Default::default(),
+            ),
+            protocol: Default::default(),
+        }];
+        let (app, _) = App::boot(config, vec![]);
+        assert!(app.module_offered(&ModuleId::new("bluetooth")));
+    }
 }

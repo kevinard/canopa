@@ -1,6 +1,7 @@
 //! Minimap: the scrolling strip of the workspace shown on the bar's output,
 //! drawn to scale. Each column is a bar of its tiled windows; the focused
-//! window is accented and its column stands out. A pinned column stands apart
+//! window is accented and its column stands out. A tabbed column shows its front
+//! window under a row of tab marks. A pinned column stands apart
 //! in a tinted tray with a rail along the edge of the view it is pinned to. A
 //! click focuses a window, and scrolling over the strip moves focus between
 //! columns. Niri owns the layout; the Shell only draws what Niri reports.
@@ -43,9 +44,27 @@ pub struct MinimapColumn {
     /// The edge of the view the column is pinned to; it stays on screen while
     /// the rest of the strip scrolls.
     pub pinned: Option<niri_ipc::PinSide>,
+    /// The column shows one window at a time, the others behind it as tabs.
+    pub tabbed: bool,
 }
 
 impl MinimapColumn {
+    /// The tile that stands for the column: the focused one, else the one in
+    /// front of a tabbed column or on top of a stacked one.
+    pub(crate) fn main_tile(&self) -> Option<&MinimapTile> {
+        (self.tiles.iter().find(|tile| tile.focused))
+            .or_else(|| self.tiles.iter().find(|tile| !tile.hidden_tab))
+            .or(self.tiles.first())
+    }
+
+    /// The front tile of a column drawn as tabs; `None` for stacked columns
+    /// and for a lone tab, which looks like any other window.
+    fn front_tab(&self) -> Option<&MinimapTile> {
+        (self.tabbed && self.tiles.len() > 1)
+            .then(|| self.main_tile())
+            .flatten()
+    }
+
     /// The part of the column on screen, as fractions of its width, or
     /// `None` when it is off screen. Columns without a position count as
     /// visible.
@@ -66,6 +85,8 @@ pub struct MinimapTile {
     pub height: f64,
     pub focused: bool,
     pub urgent: bool,
+    /// Behind another tab of its column.
+    pub hidden_tab: bool,
     pub title: Option<String>,
 }
 
@@ -80,12 +101,7 @@ impl MinimapState {
 
     fn active_title(&self) -> Option<&str> {
         let column = self.columns.iter().find(|column| column.active)?;
-        column
-            .tiles
-            .iter()
-            .find(|tile| tile.focused)
-            .or_else(|| column.tiles.first())
-            .and_then(|tile| tile.title.as_deref())
+        column.main_tile()?.title.as_deref()
     }
 }
 
@@ -139,6 +155,7 @@ pub(crate) fn workspace_strip(niri: &NiriState, workspace: &niri_ipc::Workspace)
         let (width, height) = window.layout.tile_size;
         current.width = current.width.max(width);
         current.pinned = current.pinned.or(window.layout.pinned);
+        current.tabbed |= window.layout.column_display == Some(niri_ipc::ColumnDisplay::Tabbed);
         if let Some((x, _)) = window.layout.tile_pos_in_workspace_view {
             current.view_x = Some(current.view_x.map_or(x, |known: f64| known.min(x)));
         }
@@ -148,6 +165,7 @@ pub(crate) fn workspace_strip(niri: &NiriState, workspace: &niri_ipc::Workspace)
             height,
             focused: niri.focused_window_id == Some(window.id),
             urgent: window.is_urgent,
+            hidden_tab: window.layout.is_hidden_tab,
             title: window.title.clone().or_else(|| window.app_id.clone()),
         });
     }
@@ -178,7 +196,14 @@ pub(crate) fn workspace_strip(niri: &NiriState, workspace: &niri_ipc::Workspace)
         .unwrap_or_else(|| {
             columns
                 .iter()
-                .map(|column| column.tiles.iter().map(|tile| tile.height).sum::<f64>())
+                .map(|column| {
+                    let heights = column.tiles.iter().map(|tile| tile.height);
+                    if column.tabbed {
+                        heights.fold(0.0, f64::max)
+                    } else {
+                        heights.sum()
+                    }
+                })
                 .fold(0.0, f64::max)
         });
 
@@ -216,6 +241,8 @@ pub(crate) struct StripMetrics {
     pub pin_rail_gap: f32,
     /// Space between the tiles of a column.
     pub tile_gap: f32,
+    /// The thickness of the tab marks above a tabbed column's front window.
+    pub tab_mark: f32,
     /// The smallest extent of a column or tile.
     pub min_extent: f32,
     /// How far the on-screen frame sits outside the tiles.
@@ -237,6 +264,7 @@ pub(crate) const BAR_STRIP: StripMetrics = StripMetrics {
     pin_rail: 2.0,
     pin_rail_gap: 2.0,
     tile_gap: 1.0,
+    tab_mark: 4.0,
     min_extent: 2.0,
     frame_inset: 2.0,
     radius: 2.0,
@@ -350,6 +378,18 @@ impl StripMetrics {
             .collect()
     }
 
+    /// The length of each of `count` tab marks along a column `length` pixels
+    /// long, and the gap between them, dropped when the marks get too small.
+    fn tab_marks(&self, count: usize, length: f32) -> (f32, f32) {
+        let gaps = count.saturating_sub(1) as f32;
+        let extent = (length - gaps * self.tile_gap) / count as f32;
+        if extent >= self.min_extent {
+            (extent, self.tile_gap)
+        } else {
+            (length / count as f32, 0.0)
+        }
+    }
+
     /// The part of the strip on screen, in strip pixels from its start, when
     /// Niri reports the view and part of the strip is off screen.
     pub(crate) fn visible_span(&self, state: &MinimapState, lengths: &[f32]) -> Option<(f32, f32)> {
@@ -392,6 +432,8 @@ pub(crate) struct TilePlace {
     pub pinned: Option<niri_ipc::PinSide>,
     /// It is the top tile of its column.
     pub first: bool,
+    /// Draw the tile's tab mark, not its window.
+    pub tab_mark: bool,
 }
 
 /// A pinned column's tiles sit in a tinted tray with a rail along the edge it
@@ -430,7 +472,8 @@ impl StripColors {
 
 /// Draw `state` as a strip `size` pixels across: columns of tiles to scale,
 /// shrunk to `max_length`, with a frame around the part on screen and each
-/// pinned column in its tray. Each tile is drawn by `tile`. The bar's minimap
+/// pinned column in its tray. Each tile is drawn by `tile`, which also draws
+/// the tab marks of a tabbed column (see [`TilePlace::tab_mark`]). The bar's minimap
 /// and the workspace hover card share this layout and differ only in their
 /// metrics and tiles.
 pub(crate) fn draw_strip<'a, Message: 'a>(
@@ -463,29 +506,47 @@ pub(crate) fn draw_strip<'a, Message: 'a>(
         let on_screen = column_state.visible_range(state.view).is_some();
         let tray = metrics.pin_tray(column_state, size);
         let tile_size = tray.map_or(size, |tray| tray.tile_size);
-        let tiles = column_state
-            .tiles
-            .iter()
-            .zip(metrics.tile_extents(column_state, tile_size))
-            .enumerate()
-            .map(|(position, (item, extent))| {
-                let (width, height) = if horizontal {
-                    (length, extent)
-                } else {
-                    (extent, length)
-                };
-                tile(
-                    item,
-                    TilePlace {
-                        size: iced::Size::new(width, height),
-                        active_column: column_state.active,
-                        on_screen,
-                        pinned: column_state.pinned,
-                        first: position == 0,
-                    },
-                )
-            })
-            .collect::<Vec<iced::Element<'a, Message>>>();
+        // `length` runs along the strip and `extent` across it.
+        let mut draw = |item: &MinimapTile, length: f32, extent: f32, first, tab_mark| {
+            let (width, height) = if horizontal {
+                (length, extent)
+            } else {
+                (extent, length)
+            };
+            tile(
+                item,
+                TilePlace {
+                    size: iced::Size::new(width, height),
+                    active_column: column_state.active,
+                    on_screen,
+                    pinned: column_state.pinned,
+                    first,
+                    tab_mark,
+                },
+            )
+        };
+        let tiles: Vec<iced::Element<'a, Message>> = if let Some(front) = column_state.front_tab() {
+            let (mark, gap) = metrics.tab_marks(column_state.tiles.len(), length);
+            let marks: Vec<_> = (column_state.tiles.iter())
+                .map(|item| draw(item, mark, metrics.tab_mark, false, true))
+                .collect();
+            let marks: iced::Element<'a, Message> = if horizontal {
+                row(marks).spacing(gap).into()
+            } else {
+                column(marks).spacing(gap).into()
+            };
+            let extent = tile_size - metrics.tab_mark - metrics.tile_gap;
+            vec![
+                marks,
+                draw(front, length, extent.max(metrics.min_extent), true, false),
+            ]
+        } else {
+            (column_state.tiles.iter())
+                .zip(metrics.tile_extents(column_state, tile_size))
+                .enumerate()
+                .map(|(position, (item, extent))| draw(item, length, extent, position == 0, false))
+                .collect()
+        };
         let tiles: iced::Element<'a, Message> = if horizontal {
             column(tiles).spacing(metrics.tile_gap).into()
         } else {
@@ -673,6 +734,12 @@ impl MinimapModule {
                         ..colors.text
                     }
                 };
+                // Tabs behind the front one are fainter marks.
+                let color = if place.tab_mark && tile.hidden_tab && !tile.urgent {
+                    color.scale_alpha(0.45)
+                } else {
+                    color
+                };
                 let block = container(
                     Space::new()
                         .width(place.size.width)
@@ -785,9 +852,15 @@ impl crate::modules::render::ModuleRender for MinimapModule {
         if state.floating > 0 {
             values.push(("floating", state.floating.to_string()));
         }
-        if let Some(column) = state.columns.iter().find(|column| column.active)
-            && let Some(side) = column.pinned
+        let active = state.columns.iter().find(|column| column.active);
+        if let Some(column) = active
+            && let Some(front) = column.front_tab()
+            && let Some(tab) = column.tiles.iter().position(|tile| tile.id == front.id)
         {
+            values.push(("tab", (tab + 1).to_string()));
+            values.push(("tabs", column.tiles.len().to_string()));
+        }
+        if let Some(side) = active.and_then(|column| column.pinned) {
             values.push((
                 "pinned",
                 match side {
@@ -848,6 +921,8 @@ mod tests {
                 window_offset_in_tile: (0.0, 0.0),
                 pinned: None,
                 in_scratchpad: false,
+                column_display: None,
+                is_hidden_tab: false,
             },
             focus_timestamp: None,
         }
@@ -1014,6 +1089,38 @@ mod tests {
         };
 
         assert_eq!(BAR_STRIP.tile_extents(&column, 19.0), [6.0, 12.0]);
+    }
+
+    #[test]
+    fn tabbed_columns_show_their_front_window_under_tab_marks() {
+        let tab = |id, tile, hidden| {
+            let mut window = window(id, 1, Some((1, tile)), (900.0, 1000.0));
+            window.layout.column_display = Some(niri_ipc::ColumnDisplay::Tabbed);
+            window.layout.is_hidden_tab = hidden;
+            window
+        };
+        let front = |windows| {
+            let mut state = niri(windows);
+            state.focused_window_id = None;
+            let strip = strip(&state, "eDP-1").expect("strip");
+            // Each tab is as tall as the column.
+            assert_eq!(strip.workspace_height, 1000.0);
+            strip.columns[0].front_tab().map(|tile| tile.id)
+        };
+        assert_eq!(front(vec![tab(1, 1, true), tab(2, 2, false)]), Some(2));
+        // A lone tab looks like any other window.
+        assert_eq!(front(vec![tab(1, 1, false)]), None);
+        assert_eq!(
+            front(vec![
+                window(1, 1, Some((1, 1)), (900.0, 500.0)),
+                window(2, 1, Some((1, 2)), (900.0, 500.0)),
+            ]),
+            None
+        );
+
+        assert_eq!(BAR_STRIP.tab_marks(3, 17.0), (5.0, 1.0));
+        // Many tabs on a narrow column touch rather than overflow it.
+        assert_eq!(BAR_STRIP.tab_marks(8, 16.0), (2.0, 0.0));
     }
 
     #[test]
