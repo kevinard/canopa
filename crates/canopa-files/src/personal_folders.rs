@@ -1,22 +1,19 @@
 //! Prepared XDG personal-folder paths. Loading belongs on a filesystem worker.
 use crate::interface::PlaceKind;
 use std::{
-    ffi::OsString,
     io,
-    os::unix::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
 };
 
-const MAX_DEFINITION_BYTES: usize = 64 * 1024;
-const NAMES: [&[u8]; 8] = [
-    b"XDG_DESKTOP_DIR",
-    b"XDG_DOCUMENTS_DIR",
-    b"XDG_DOWNLOAD_DIR",
-    b"XDG_PICTURES_DIR",
-    b"XDG_MUSIC_DIR",
-    b"XDG_VIDEOS_DIR",
-    b"XDG_TEMPLATES_DIR",
-    b"XDG_PUBLICSHARE_DIR",
+const NAMES: [&str; 8] = [
+    "DESKTOP",
+    "DOCUMENTS",
+    "DOWNLOAD",
+    "PICTURES",
+    "MUSIC",
+    "VIDEOS",
+    "TEMPLATES",
+    "PUBLICSHARE",
 ];
 /// The icon-theme names of the folders in `NAMES`, as freedesktop themes name them.
 const ICONS: [&str; 8] = [
@@ -49,20 +46,10 @@ impl PersonalFolders {
             ));
         }
         let mut folders = Self::conventional(home)?;
-        if let Ok(bytes) =
-            canopa_file::read_bounded(&config_home.join("user-dirs.dirs"), MAX_DEFINITION_BYTES)
-        {
-            for line in bytes.split(|byte| *byte == b'\n') {
-                let Some(equals) = line.iter().position(|byte| *byte == b'=') else {
-                    continue;
-                };
-                let name = line[..equals].trim_ascii();
-                let Some(index) = NAMES.iter().position(|candidate| *candidate == name) else {
-                    continue;
-                };
-                if let Some(path) = definition_path(&line[equals + 1..], home) {
-                    folders.paths[index] = path;
-                }
+        let definitions = canopa_file::user_dirs::load(home, config_home);
+        for (path, name) in folders.paths.iter_mut().zip(NAMES) {
+            if let Some(defined) = definitions.get(name) {
+                path.clone_from(defined);
             }
         }
         Ok(folders)
@@ -121,52 +108,5 @@ impl PersonalFolders {
             .zip(ICONS)
             .filter(move |(path, _)| path.as_path() != home)
             .map(|(path, icon)| (path.as_path(), icon))
-    }
-}
-
-fn definition_path(value: &[u8], home: &Path) -> Option<PathBuf> {
-    let quoted = value.trim_ascii_start().strip_prefix(b"\"")?;
-    // Recognize the sole supported expansion before unescaping, so an escaped
-    // dollar cannot accidentally become an environment reference.
-    let (relative, contents) = if let Some(rest) = quoted.strip_prefix(b"$HOME/") {
-        (true, rest)
-    } else if quoted.starts_with(b"$HOME\"") {
-        (true, &quoted[5..])
-    } else if quoted.starts_with(b"/") {
-        (false, quoted)
-    } else {
-        return None;
-    };
-    let mut decoded = Vec::new();
-    let mut index = 0;
-    loop {
-        match *contents.get(index)? {
-            b'"' => {
-                let tail = contents[index + 1..].trim_ascii();
-                if !tail.is_empty() && !tail.starts_with(b"#") {
-                    return None;
-                }
-                break;
-            }
-            b'\\' => {
-                index += 1;
-                decoded.push(*contents.get(index)?);
-            }
-            byte => decoded.push(byte),
-        }
-        index += 1;
-    }
-    if decoded.contains(&0) {
-        return None;
-    }
-    if relative {
-        let mut absolute = home.as_os_str().as_bytes().to_vec();
-        if quoted.starts_with(b"$HOME/") {
-            absolute.push(b'/');
-        }
-        absolute.extend(decoded);
-        Some(PathBuf::from(OsString::from_vec(absolute)))
-    } else {
-        Some(PathBuf::from(OsString::from_vec(decoded)))
     }
 }

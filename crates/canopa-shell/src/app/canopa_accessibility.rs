@@ -16,11 +16,17 @@ use std::sync::{Arc, Mutex};
 
 const ROOT: NodeId = NodeId(1);
 
+/// A slider with the track it follows, whose value moves between readings.
+type PublishedSlider = (
+    canopa_panel_protocol::PanelSlider,
+    Option<crate::surface::slider::Playback>,
+);
+
 struct Published {
     tree: TreeUpdate,
     actions: BTreeMap<NodeId, String>,
     provider: String,
-    sliders: BTreeMap<NodeId, canopa_panel_protocol::PanelSlider>,
+    sliders: BTreeMap<NodeId, PublishedSlider>,
     /// Reveal buttons, by node, with the input id they toggle.
     reveals: BTreeMap<NodeId, String>,
 }
@@ -55,9 +61,13 @@ impl ActionHandler for Handler {
         let Some(id) = published.actions.get(&request.target_node).cloned() else {
             return;
         };
-        if let Some(slider) = published.sliders.get(&request.target_node)
+        if let Some((slider, playback)) = published.sliders.get(&request.target_node)
             && request.action != Action::Focus
         {
+            let (now, step) = match playback {
+                Some(playback) => (playback.seconds(), crate::surface::slider::SEEK_STEP),
+                None => (slider.value, slider.step),
+            };
             let value = match (request.action, request.data) {
                 (Action::SetValue, Some(accesskit::ActionData::NumericValue(value)))
                     if value.is_finite()
@@ -73,8 +83,8 @@ impl ActionHandler for Handler {
                     };
                     value
                 }
-                (Action::Increment, _) => slider.value.saturating_add(slider.step).min(slider.max),
-                (Action::Decrement, _) => slider.value.saturating_sub(slider.step).max(slider.min),
+                (Action::Increment, _) => now.saturating_add(step).min(slider.max),
+                (Action::Decrement, _) => now.saturating_sub(step).max(slider.min),
                 _ => return,
             };
             if slider.accepts(value)
@@ -362,7 +372,11 @@ impl PanelAccessibility {
                     ));
                 }
                 if let Some(slider) = &item.slider {
-                    item_children.push(builder.slider(&item.id, slider));
+                    item_children.push(builder.slider(
+                        &item.id,
+                        slider,
+                        item.playback.as_ref().map(Into::into),
+                    ));
                 }
                 if let Some(input) = &item.input {
                     item_children.extend(builder.input(&item.id, input));
@@ -470,16 +484,24 @@ struct Builder<'a> {
     next_id: &'a mut u64,
     nodes: Vec<(NodeId, Node)>,
     actions: BTreeMap<NodeId, String>,
-    sliders: BTreeMap<NodeId, canopa_panel_protocol::PanelSlider>,
+    sliders: BTreeMap<NodeId, PublishedSlider>,
     reveals: BTreeMap<NodeId, String>,
     focus: NodeId,
 }
 impl Builder<'_> {
-    fn slider(&mut self, item: &str, slider: &canopa_panel_protocol::PanelSlider) -> NodeId {
+    fn slider(
+        &mut self,
+        item: &str,
+        slider: &canopa_panel_protocol::PanelSlider,
+        playback: Option<crate::surface::slider::Playback>,
+    ) -> NodeId {
         let action_id = self.snapshot.slider_id(item, slider);
         let mut node = Node::new(Role::Slider);
         node.set_label(slider.label.clone());
-        node.set_value(format!("{}{}", slider.value, slider.unit));
+        node.set_value(match playback {
+            Some(_) => canopa_i18n::format::playback_time(slider.value.into()),
+            None => format!("{}{}", slider.value, slider.unit),
+        });
         node.set_numeric_value(f64::from(slider.value));
         node.set_min_numeric_value(f64::from(slider.min));
         node.set_max_numeric_value(f64::from(slider.max));
@@ -498,7 +520,7 @@ impl Builder<'_> {
             self.focus = id;
         }
         self.actions.insert(id, action_id);
-        self.sliders.insert(id, slider.clone());
+        self.sliders.insert(id, (slider.clone(), playback));
         id
     }
     fn node(&mut self, key: &SemanticNode, node: Node) -> NodeId {

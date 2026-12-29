@@ -23,6 +23,8 @@ pub enum Command {
     ToggleBar,
     /// `--open-template NAME`: open a configured workspace template.
     OpenTemplate(String),
+    /// `--launch ID`: start an installed application.
+    Launch(String),
     Dmenu(DmenuOptions),
     /// `volume up`, `brightness down`, `media play-pause` and the other keys.
     DeviceKey(canopa_shell::device_keys::Request),
@@ -126,6 +128,7 @@ Commands:
   --toggle-menu NAME           Open a named menu, or close it if open
   --open-menu NAME             Open a named menu
   --open-template NAME         Open a workspace template
+  --launch ID                  Start an installed application by its desktop file ID
   --toggle-panel               Toggle the bar's panel (Quick settings)
   --toggle-provider NAME       Open a provider's panel, or close it if open
   --toggle-bar                 Switch bars between staying and hiding automatically
@@ -192,7 +195,13 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
             "--help" | "-h" => help = true,
             arg if matches!(
                 arg.split('=').next(),
-                Some("--open-menu" | "--toggle-menu" | "--toggle-provider" | "--open-template")
+                Some(
+                    "--open-menu"
+                        | "--toggle-menu"
+                        | "--toggle-provider"
+                        | "--open-template"
+                        | "--launch"
+                )
             ) =>
             {
                 if special_mode.is_some() {
@@ -203,6 +212,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                     .map_or((arg, None), |(flag, name)| (flag, Some(name)));
                 let what = match flag {
                     "--open-template" => "template",
+                    "--launch" => "desktop file",
                     "--toggle-provider" => "provider",
                     _ => "menu",
                 };
@@ -216,6 +226,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                     "--toggle-menu" => Command::ToggleMenu(name),
                     "--toggle-provider" => Command::ToggleProvider(name),
                     "--open-template" => Command::OpenTemplate(name),
+                    "--launch" => Command::Launch(name),
                     _ => Command::OpenMenu(name),
                 });
             }
@@ -266,10 +277,10 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                 }
                 let Some(name) = args
                     .next()
-                    .filter(|name| matches!(name.as_str(), "bluetooth" | "power"))
+                    .filter(|name| matches!(name.as_str(), "bluetooth" | "power" | "privacy"))
                 else {
                     return Command::UsageError(
-                        "--hardware-panel requires bluetooth or power".into(),
+                        "--hardware-panel requires bluetooth, power or privacy".into(),
                     );
                 };
                 special_mode = Some(Command::HardwarePanel(name));
@@ -561,6 +572,19 @@ mod tests {
             parse_args(["--open-template"].map(str::to_string)),
             Command::UsageError(message) if message.contains("template name")
         ));
+    }
+
+    #[test]
+    fn launch_names_a_desktop_file() {
+        assert!(matches!(
+            parse_args(["--launch", "foot.desktop"].map(str::to_string)),
+            Command::Launch(id) if id == "foot.desktop"
+        ));
+        assert!(matches!(
+            parse_args(["--launch"].map(str::to_string)),
+            Command::UsageError(message) if message.contains("desktop file name")
+        ));
+        assert!(USAGE.contains("--launch"));
     }
 
     #[test]

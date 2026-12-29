@@ -4,3 +4,6 @@
 org.freedesktop.impl.portal.ScreenCast=canopa
 org.freedesktop.impl.portal.RemoteDesktop=canopa
 org.freedesktop.impl.portal.Clipboard=canopa
+org.freedesktop.impl.portal.InputCapture=canopa
+org.freedesktop.impl.portal.GlobalShortcuts=canopa
+org.freedesktop.impl.portal.Usb=canopa

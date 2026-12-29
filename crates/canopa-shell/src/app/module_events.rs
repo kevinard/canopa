@@ -127,12 +127,20 @@ impl App {
             ModuleRuntimeEvent::Battery(event) => self.handle_battery_event(event),
             ModuleRuntimeEvent::Network(event) => self.handle_network_event(event),
             ModuleRuntimeEvent::Volume(event) => self.handle_volume_event(event),
-            ModuleRuntimeEvent::Media(snapshot) => {
-                let transition = self.data_sources.handle_media_event(snapshot);
+            ModuleRuntimeEvent::Media(snapshot, artwork) => {
+                let transition = self.data_sources.handle_media_event(snapshot, artwork);
                 self.apply_module_data_source_transition(transition)
             }
             ModuleRuntimeEvent::KeyboardLayouts(layouts) => {
                 let transition = self.data_sources.handle_keyboard_layouts(layouts);
+                self.apply_module_data_source_transition(transition)
+            }
+            ModuleRuntimeEvent::NightLight(state) => {
+                let transition = self.data_sources.handle_night_light(state);
+                self.apply_module_data_source_transition(transition)
+            }
+            ModuleRuntimeEvent::Privacy(uses) => {
+                let transition = self.data_sources.handle_privacy_uses(uses);
                 self.apply_module_data_source_transition(transition)
             }
             ModuleRuntimeEvent::SwitchKeyboardLayout(layout) => {

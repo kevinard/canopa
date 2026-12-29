@@ -184,8 +184,8 @@ fn defaults_updates_reach_users_and_user_bindings_win_conflicts() {
         .replace("    Mod+Q { close-window; }\n", "    Mod+Y { close-window; }\n")
         .replace("gaps 16", "gaps 20")
         .replace(
-            "    Print { screenshot; }\n",
-            "    Print { screenshot; }\n    Mod+G { spawn \"canopa-browser\"; }\n    Mod+Shift+Space { spawn \"conflicting-default\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n    Mod+G { spawn \"canopa-browser\"; }\n    Mod+Shift+Space { spawn \"conflicting-default\"; }\n",
         );
     assert_ne!(updated, DEFAULTS);
     std::fs::write(&defaults, &updated).unwrap();
@@ -269,8 +269,8 @@ fn migration_keeps_every_user_change_backs_up_and_inherits_the_rest() {
     std::fs::write(
         &defaults,
         DEFAULTS.replace(
-            "    Print { screenshot; }\n",
-            "    Print { screenshot; }\n    Mod+G { spawn \"canopa-browser\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n",
+            "    Print { spawn \"canopa-screenshot\"; }\n    Mod+G { spawn \"canopa-browser\"; }\n",
         ),
     )
     .unwrap();
@@ -342,7 +342,7 @@ fn migration_keeps_every_user_change_backs_up_and_inherits_the_rest() {
             .changes()
             .unwrap_err()
             .to_string()
-            .contains("already assigned in shortcuts.kdl")
+            .contains("more than one shortcut")
     );
     editor.rows[close].key = "Mod+Shift+Q".into();
     commit(&editor, &paths).unwrap();
@@ -589,6 +589,28 @@ fn retired_actions_wait_for_defaults_that_replace_them() {
 }
 
 #[test]
+fn a_moved_print_key_opens_the_new_screenshot_tool() {
+    let Fixture {
+        _root,
+        paths,
+        defaults,
+    } = fixture();
+    // As saved while Print still opened Niri's own screenshot screen.
+    let old = DEFAULTS.replace("spawn \"canopa-screenshot\"", "screenshot");
+    std::fs::write(&defaults, &old).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    let print = row(&editor, "Print");
+    editor.rows[print].key = "Mod+S".into();
+    commit(&editor, &paths).unwrap();
+    std::fs::write(&defaults, DEFAULTS).unwrap();
+
+    refresh(&paths, Some(&defaults), check).unwrap().unwrap();
+    let binds = generated(&paths);
+    assert!(binds.contains(&("Mod+S".into(), "spawn canopa-screenshot".into())));
+    assert!(!binds.iter().any(|(key, _)| key == "Print"));
+}
+
+#[test]
 fn pointer_triggers_are_shortcuts() {
     assert_eq!(
         super::normalize("Mod+WheelScrollDown"),
@@ -600,4 +622,95 @@ fn pointer_triggers_are_shortcuts() {
     );
     assert!(super::normalize("Mod+Shift+MouseMiddle").is_some());
     assert!(super::normalize("Mod+WheelScrollSideways").is_none());
+}
+
+#[test]
+fn added_shortcuts_are_saved_moved_removed_and_survive_new_defaults() {
+    let Fixture {
+        _root,
+        paths,
+        defaults,
+    } = fixture();
+    let mut editor = Editor::load(&paths).unwrap();
+    let app = Runs::Application("org.canopa.Files.desktop".into());
+    let command = Runs::Command(r#"notify-send "it's \\ here""#.into());
+    editor.add(app.clone(), "Mod+Alt+F");
+    editor.add(command.clone(), "Mod+Alt+R");
+    assert!(editor.dirty());
+    commit(&editor, &paths).unwrap();
+    let shown = |editor: &Editor| {
+        (editor.own.iter())
+            .map(|own| (own.runs.clone(), own.key.clone()))
+            .collect::<Vec<_>>()
+    };
+    let mut editor = Editor::load(&paths).unwrap();
+    assert!(!editor.dirty());
+    assert_eq!(
+        shown(&editor),
+        [
+            (app.clone(), "Mod+Alt+F".into()),
+            (command, "Mod+Alt+R".into())
+        ]
+    );
+    // Shipped shortcuts and added ones cannot share keys.
+    editor.own[0].key = "Mod+E".into();
+    assert!(editor.changes().is_err());
+
+    // Defaults that later use an added key leave it to the user.
+    let updated = DEFAULTS.replace(
+        "    Print { screenshot; }\n",
+        "    Print { screenshot; }\n    Mod+Alt+F { spawn \"later-default\"; }\n",
+    );
+    std::fs::write(&defaults, updated).unwrap();
+    assert_eq!(refresh(&paths, Some(&defaults), check).unwrap(), None);
+    let mut editor = Editor::load(&paths).unwrap();
+    assert_eq!(shown(&editor)[0].0, app);
+
+    editor.own[0].key = "Mod+Alt+G".into();
+    editor.own.remove(1);
+    assert!(editor.dirty());
+    commit(&editor, &paths).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    assert_eq!(shown(&editor), [(app, "Mod+Alt+G".into())]);
+    let binds = generated(&paths);
+    assert!(binds.contains(&(
+        "Mod+Alt+G".into(),
+        "spawn canopa-shell --launch org.canopa.Files.desktop".into()
+    )));
+    assert!(binds.contains(&("Mod+Alt+F".into(), "spawn later-default".into())));
+
+    editor.own.clear();
+    commit(&editor, &paths).unwrap();
+    assert!(Editor::load(&paths).unwrap().delta.is_empty());
+}
+
+#[test]
+fn bindings_written_by_hand_are_listed_with_the_added_ones() {
+    let Fixture { _root, paths, .. } = fixture();
+    let mut editor = Editor::load(&paths).unwrap();
+    editor.add(Runs::Command("true".into()), "Mod+Alt+R");
+    commit(&editor, &paths).unwrap();
+    let text = std::fs::read_to_string(paths.shortcuts())
+        .unwrap()
+        .replace(
+            "binds {\n",
+            "binds {\n    Mod+F9 { focus-workspace 9; }\n    Mod+F10 { spawn \"foot\" \"-e\" \"top\"; }\n",
+        );
+    std::fs::write(paths.shortcuts(), &text).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    let runs = editor.own.iter().map(|own| own.runs.text());
+    assert_eq!(
+        runs.collect::<Vec<_>>(),
+        ["Go to workspace 9", "foot -e top", "true"]
+    );
+    // Editing another shortcut keeps them as written.
+    let files = row(&editor, "Mod+E");
+    editor.rows[files].key = "Mod+Y".into();
+    commit(&editor, &paths).unwrap();
+    let saved = std::fs::read_to_string(paths.shortcuts()).unwrap();
+    assert!(saved.contains("Mod+F9 { focus-workspace 9; }"), "{saved}");
+    assert!(
+        saved.contains("Mod+F10 { spawn \"foot\" \"-e\" \"top\"; }"),
+        "{saved}"
+    );
 }

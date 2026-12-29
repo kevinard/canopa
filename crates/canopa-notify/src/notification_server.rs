@@ -8,7 +8,9 @@ use zbus::zvariant::OwnedValue;
 
 mod ids;
 mod portal;
+mod sender;
 use ids::{IdError, NotificationSenderIds, SenderNotificationId};
+use sender::Sandboxes;
 
 pub(crate) const PORTAL_BUS_NAME: &str = portal::BUS_NAME;
 pub(crate) struct NotificationServerHandle(portal::Handle);
@@ -25,6 +27,7 @@ mod tests;
 struct NotificationServer {
     daemon: Daemon,
     sender_ids: NotificationSenderIds,
+    sandboxes: Sandboxes,
 }
 
 const IMPLEMENTED_SPECIFICATION_CAPABILITIES: &[&str] = &[
@@ -102,6 +105,8 @@ impl NotificationServer {
         actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> zbus::fdo::Result<u32> {
         let request = NotificationServerRequest {
             app_name,
@@ -116,6 +121,16 @@ impl NotificationServer {
         let mut input = request
             .into_notification_input()
             .map_err(|error| zbus::fdo::Error::LimitsExceeded(error.to_string()))?;
+        // Only a protected name or notification makes the sender matter.
+        let sandbox = if self.sandboxes.installed(&input.app_identity())
+            || self.sender_ids.owner(replaces_id).is_some()
+        {
+            sandbox(connection, &header).await
+        } else {
+            None
+        };
+        self.sandboxes.identify(&mut input, sandbox.as_deref());
+        let owner = input.verified.then(|| input.app_identity());
         let resolved = std::sync::Arc::new(std::sync::OnceLock::new());
         let registered = resolved.clone();
         let sender_ids = self.sender_ids.clone();
@@ -123,7 +138,7 @@ impl NotificationServer {
         self.daemon
             .receive_notification_with_preparation(
                 || {
-                    let sender_id = self.sender_ids.prepare(replaces_id)?;
+                    let sender_id = self.sender_ids.prepare(replaces_id, sandbox.as_deref())?;
                     // A wire ID is never a SQLite row ID. Resolve under the mutation boundary.
                     input.replaces_id = sender_id.replacement_target;
                     // Progress and volume updates do not chime again, unless the
@@ -134,10 +149,14 @@ impl NotificationServer {
                 },
                 move |receipt| {
                     sender_ids.commit(*registered.get().unwrap(), receipt.notification_id);
+                    if let Some(owner) = owner {
+                        sender_ids.own(receipt.notification_id, owner);
+                    }
                 },
             )
             .await
             .map_err(|error| match error.downcast_ref::<IdError>() {
+                Some(IdError::Foreign) => zbus::fdo::Error::AccessDenied(error.to_string()),
                 Some(IdError::Exhausted | IdError::Fragmented) => {
                     zbus::fdo::Error::LimitsExceeded(error.to_string())
                 }
@@ -150,10 +169,20 @@ impl NotificationServer {
         Ok(resolved.get().unwrap().value.get())
     }
 
-    async fn close_notification(&self, id: u32) -> zbus::fdo::Result<()> {
+    async fn close_notification(
+        &self,
+        id: u32,
+        #[zbus(connection)] connection: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> zbus::fdo::Result<()> {
         let Some(internal_id) = self.sender_ids.internal_id(id) else {
             return Err(empty_dbus_error());
         };
+        if let Some(owner) = self.sender_ids.owner(id)
+            && sandbox(connection, &header).await != Some(owner)
+        {
+            return Err(zbus::fdo::Error::AccessDenied(IdError::Foreign.to_string()));
+        }
 
         self.daemon
             .close_notification(internal_id)
@@ -227,13 +256,15 @@ pub(crate) async fn attach_notification_server(
     connection: zbus::Connection,
     daemon: Daemon,
 ) -> anyhow::Result<NotificationServerHandle> {
-    attach_with_ids(connection, daemon, NotificationSenderIds::new()).await
+    let sandboxes = Sandboxes::system();
+    attach_with_ids(connection, daemon, NotificationSenderIds::new(), sandboxes).await
 }
 
 async fn attach_with_ids(
     connection: zbus::Connection,
     daemon: Daemon,
     sender_ids: NotificationSenderIds,
+    sandboxes: Sandboxes,
 ) -> anyhow::Result<NotificationServerHandle> {
     let portal_registry = portal::Registry::default();
     daemon.install_sender_event_publisher(DbusSenderPublisher::start(
@@ -241,13 +272,18 @@ async fn attach_with_ids(
         sender_ids.clone(),
         portal_registry.clone(),
     )?)?;
-    let (portal, handle) = portal::PortalServer::start(daemon.clone(), portal_registry);
+    let (portal, handle) =
+        portal::PortalServer::start(daemon.clone(), portal_registry, sandboxes.clone());
     connection.object_server().at(portal::PATH, portal).await?;
     connection
         .object_server()
         .at(
             "/org/freedesktop/Notifications",
-            NotificationServer { daemon, sender_ids },
+            NotificationServer {
+                daemon,
+                sender_ids,
+                sandboxes,
+            },
         )
         .await?;
     wait_for_dispatch(&connection).await?;
@@ -273,6 +309,13 @@ async fn wait_for_dispatch(connection: &zbus::Connection) -> anyhow::Result<()> 
         }
     }
     anyhow::bail!("the notification interface does not answer on D-Bus")
+}
+
+async fn sandbox(
+    connection: &zbus::Connection,
+    header: &zbus::message::Header<'_>,
+) -> Option<String> {
+    sender::sandbox(connection, header.sender()?).await
 }
 
 struct DbusSenderPublisher {

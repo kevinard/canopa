@@ -605,9 +605,7 @@ async fn media(session: &zbus::Connection, action: Action) -> anyhow::Result<()>
                 track: player.track.clone(),
                 operation,
             };
-            shell
-                .call::<_, _, ()>("Apply", &(serde_json::to_string(&request)?,))
-                .await?;
+            crate::media::request(session, &request).await?;
         }
         None => {
             let mut snapshot = Snapshot::default();

@@ -1,12 +1,14 @@
 # Continuous integration
 
-Three GitHub Actions workflows live in `.github/workflows/`. All use Rust 1.95.0
-(the version in `rust-toolchain.toml`) through `dtolnay/rust-toolchain`.
+Four GitHub Actions workflows live in `.github/workflows/`. They use Rust 1.95.0
+(the version in `rust-toolchain.toml`) through `dtolnay/rust-toolchain`, except
+`arch.yml`, which builds with Arch's `rust` package.
 
 | Workflow | File | Trigger | Runner | What it runs |
 | --- | --- | --- | --- | --- |
 | Canopa checks | `check.yml` | push, pull request, manual | `ubuntu-24.04`, matrix `core` / `desktop` | `bash scripts/check.sh --core` or `bash scripts/check.sh --workspace` |
 | Desktop acceptance | `desktop.yml` | manual only | self-hosted, labels `linux`, `canopa-desktop` | runner preflight, desktop build, the native Settings parser tests and `scripts/run-desktop-acceptance.py` |
+| Arch packages | `arch.yml` | pull requests that change packaging, every Monday, manual | `ubuntu-24.04`, a new `archlinux:base-devel` container | `scripts/package-arch.py`, `makepkg` with the network cut before `build()`, `pacman -U` of the result |
 | Release | `release.yml` | tags `vX.Y.Z` | `ubuntu-24.04` | release build, private CUPS client and IPP backend, `package-release.sh`, `smoke-release.sh`, GitHub release upload |
 
 The current state of these workflows, and the known failures, are tracked in
@@ -19,6 +21,15 @@ The `core` job installs the headless dependencies and runs the `--core` gate
 and runs the full `--workspace` gate. See [testing](testing.md) for what each gate
 contains. The apt package lists in `check.yml` are the authoritative set of Ubuntu
 build and test dependencies.
+
+## Arch packages
+
+`arch.yml` builds the [Arch packages](releasing.md#arch-packages) in a new container
+that holds only `base-devel`, so a dependency missing from `makedepends` fails the
+build. `makepkg --nobuild` downloads the sources and runs `prepare()`. The container
+then loses its network, and `makepkg --noextract` runs `build()` and the packaging
+functions. The last step installs `canopa`, `canopa-compositor` and `canopa-login`
+with pacman and checks that every library they link comes from a dependency.
 
 ## Desktop acceptance
 

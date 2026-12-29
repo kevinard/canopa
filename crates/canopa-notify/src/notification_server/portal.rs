@@ -294,7 +294,11 @@ enum Operation {
 }
 
 impl PortalServer {
-    pub(super) fn start(daemon: Daemon, registry: Registry) -> (Self, Handle) {
+    pub(super) fn start(
+        daemon: Daemon,
+        registry: Registry,
+        sandboxes: super::Sandboxes,
+    ) -> (Self, Handle) {
         let (operations, mut received) = tokio::sync::mpsc::channel(32);
         let expiry_registry = registry.clone();
         tokio::spawn(async move {
@@ -311,6 +315,9 @@ impl PortalServer {
                         .await;
                         let result = match prepared {
                             Ok(Ok((mut input, binding))) => {
+                                // The portal frontend reads the same sandbox mark; a
+                                // host program's ID there is only its unit name.
+                                input.verified = sandboxes.installed(&binding.identity.app_id);
                                 if binding
                                     .deadline
                                     .is_some_and(|deadline| deadline <= Instant::now())
