@@ -93,6 +93,11 @@ fn fixture(
             content_rotation: rotation,
             ..Default::default()
         }),
+        "keyboard-layout" => ModuleParams::KeyboardLayout(KeyboardLayoutConfig {
+            format,
+            content_rotation: rotation,
+            ..Default::default()
+        }),
         "notifications" => ModuleParams::Notifications(NotificationsConfig {
             format,
             ..Default::default()
@@ -197,6 +202,13 @@ fn fixture(
             can_next: true,
             can_previous: true,
         }),
+        "keyboard-layout" => ModuleState::KeyboardLayout(keyboard_layout::Layouts::new(
+            niri_ipc::KeyboardLayouts {
+                names: vec!["English (US)".into(), "French".into()],
+                current_idx: 1,
+            },
+            "",
+        )),
         "notifications" => ModuleState::Unavailable,
         _ => unreachable!(),
     };
@@ -318,6 +330,7 @@ async fn format_capable_modules_share_mode_inheritance_style_and_rotation_on_all
         "volume",
         "media",
         "idle-inhibitor",
+        "keyboard-layout",
         "notifications",
         "focused-window",
         "workspaces",

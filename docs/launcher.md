@@ -32,8 +32,9 @@ Choose a scope below the search field to narrow the current query. Choose **All*
 to search across sources again; its results are grouped under **Windows**,
 **Apps**, **Files** and **Settings** headings, in the order each kind's best match
 ranks, so the best match stays first. You can also type a scope directly, as in
-`apps firefox`, `windows notes`, `settings volume`, or `files budget`.
-The English scope keywords (`apps`, `files`, `windows`, `settings`, `clip`,
+`apps firefox`, `windows notes`, `settings volume`, `files budget`, or
+`recent budget`.
+The English scope keywords (`apps`, `files`, `recent`, `windows`, `settings`, `clip`,
 `snip`, `emoji`, `symbol`) always work; the session language adds its own
 (`shell-keyword-*` in the Shell's translations), such as `fichiers budget` or
 `presse-papiers` in French. An extension with the same keyword keeps priority.
@@ -154,6 +155,24 @@ search. Choosing an application opens the file without changing your defaults.
 Quick Look opens a Canopa Files window that selects the file and shows its preview;
 closing the preview returns to that window. A file that no longer exists shows an
 error. Paths that are not valid UTF-8 open correctly but do not offer Copy path.
+
+Type `recent` and a space to list the files you used last, most recent first, or
+`recent budget` to search among them. They come from the list GTK and Qt
+applications, and Canopa Files, keep in `$XDG_DATA_HOME/recently-used.xbel`. Files
+that no longer exist and hidden files are left out. Unlike the
+[file-name index](#file-coverage), the list covers other disks and folders too.
+
+### Commands
+
+Type `>` and a command, such as `> htop` or `> ls -l ~/Music | sort`. Nothing runs
+while you type. Enter runs the command with `sh` in your terminal, and a shell stays
+open afterwards so you can read the output. An installed terminal application such
+as htop closes its terminal when it quits. For an installed application with
+windows of its own, such as `> firefox --private-window`, Enter runs it without a
+terminal. **Run** and **Run in terminal** are both in the result's actions (Tab).
+
+The terminal is `xdg-terminal-exec`, or the first installed terminal that
+`gio launch` would use. A command is stored only when you pin it or give it an alias.
 
 ### Calculator
 
@@ -325,7 +344,8 @@ source "launcher" {
 
 Use `p query` to search that extension. `global=#true` also sends it unscoped
 queries. By default, an extension receives only queries for its keyword. Names and
-keywords are unique within the source; `apps`, `files`, and `=` are reserved.
+keywords are unique within the source; `apps`, `files`, and `=` are reserved. An
+extension with the keyword `recent` or `>` replaces that scope.
 Up to eight extensions may be configured. An example is provided in
 [`launcher-projects.py`](../crates/canopa-shell/examples/launcher-projects.py)
 (installed as `/usr/share/canopa-shell/examples/launcher-projects.py`).
@@ -372,6 +392,28 @@ owned descendants. A malformed response, missing executable, or timeout produces
 a provider status message while other sources remain available. This is process
 isolation, with the permissions of the configured user executable.
 
+### Search inside documents
+
+[`launcher-documents.py`](../crates/canopa-shell/examples/launcher-documents.py)
+(installed as `/usr/share/canopa-shell/examples/launcher-documents.py`) searches the
+text of your documents through [LocalSearch](https://gnome.pages.gitlab.gnome.org/localsearch/),
+GNOME's file indexer (formerly Tracker Miners). It is not enabled by default:
+
+1. Install `localsearch` and PyGObject (`python-gobject` on Arch). LocalSearch decides
+   which folders it indexes; `localsearch index` lists them.
+2. Add the extension to the launcher source:
+
+   ```kdl
+   source "launcher" {
+       extension "Documents" keyword="doc" {
+           argv "python3" "/usr/share/canopa-shell/examples/launcher-documents.py"
+       }
+   }
+   ```
+
+`doc landlord invoice` then lists the documents that contain both words, with the
+passage that matched. The last word may be incomplete.
+
 ### Open at a line
 
 `{"type":"open","path":"/home/alex/notes.md","line":12,"column":3}` opens the file's
@@ -396,8 +438,10 @@ Calculations wait for a 250 ms pause before starting `qalc`. Their results appea
 - `web rust async tutorial` searches using the configured search URL. The default
   is DuckDuckGo. `wiki term` is a bundled keyword shortcut; additional keywords
   such as `docs` can use any HTTP(S) search URL containing one `{query}` placeholder.
-- Ordinary application/file queries do not become web searches. Typing constructs
-  a result only; the browser request starts when you select Open in browser.
+- When nothing else matches a query, the launcher offers to search the web for it with
+  the same search URL. Disable the Web extension in Settings to remove that row.
+- Typing constructs a result only; the browser request starts when you select Open
+  in browser.
 - `time in Tokyo`, `time in Europe/Paris`, or `date time in UTC` copies a zoned time.
   IANA identifiers and unambiguous city names use the installed system zone catalog.
 - `today`, `tomorrow`, `yesterday`, `90 days from today` and `2 weeks ago` copy a
@@ -570,7 +614,7 @@ Any dmenu-style picker works the same way, such as `fzf` or `fuzzel --dmenu`.
 
 ## Known limitations
 
-- File search indexes names only, refreshes every 60 seconds while open, and stops
+- File search indexes names only ([documents](#search-inside-documents) need an extension), refreshes every 60 seconds while open, and stops
   at 100,000 paths per scan by default.
 - Calculations need `qalc`; zoned times need GNU `date`.
 - Currency conversion, compound quantities (`5 ft 2 in`) and scientific-notation

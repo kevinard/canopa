@@ -146,6 +146,8 @@ bar "main" {
         // The tray shows one icon per StatusNotifierItem application. Network,
         // volume and battery are compact icons that hide while their service
         // (or the battery itself) is absent.
+        // Add "keyboard-layout" to see and switch the active keyboard layout;
+        // it hides with a single layout.
         // Network, volume and battery form one status group that opens Quick
         // settings; add "system" for a separate Quick settings button.
         end "tray" "network" "volume" "battery" "notifications" "clock"
@@ -497,6 +499,7 @@ modules {
         //
         // Tooltip on hover. Same grammar as `format`. Use `tooltip #false`
         // to disable. Omit to use the built-in default ("{label}").
+        // {time} is the time until empty or full.
         // tooltip "{label}"
     }
 
@@ -550,8 +553,9 @@ modules {
         // }
         //
         // Tooltip on hover. Same grammar as `format`. Use `tooltip #false`
-        // to disable. Omit to use the built-in default ("{value}% {state}").
-        // tooltip "{value}% {state}"
+        // to disable. Omit to use the built-in default ("{label}").
+        // {time} is the time until empty or full.
+        // tooltip "{label}"
     }
 
     // clock: current time and date display.

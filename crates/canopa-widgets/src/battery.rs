@@ -1,4 +1,5 @@
-pub use canopa_services::upower::PowerState as BatteryPowerState;
+use canopa_services::upower::DisplayDevice;
+pub use canopa_services::upower::{PowerState as BatteryPowerState, WarningLevel};
 
 /// Toolkit-independent battery state, fed by UPower property changes.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -6,16 +7,32 @@ pub struct BatteryState {
     pub percentage: f64, // 0.0–100.0
     pub power_state: BatteryPowerState,
     pub present: bool,
+    pub warning: WarningLevel,
+    /// Seconds until full while charging, or until empty while discharging,
+    /// when UPower has an estimate.
+    pub time_left: Option<u64>,
+}
+
+impl From<DisplayDevice> for BatteryState {
+    fn from(device: DisplayDevice) -> Self {
+        Self {
+            percentage: device.percentage,
+            power_state: device.state,
+            present: device.present,
+            warning: device.warning,
+            time_left: match device.state {
+                BatteryPowerState::Charging => device.time_to_full,
+                BatteryPowerState::Discharging => device.time_to_empty,
+                _ => None,
+            },
+        }
+    }
 }
 
 /// Events emitted by the UPower D-Bus subscription.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BatteryEvent {
-    StateChanged {
-        percentage: f64,
-        power_state: BatteryPowerState,
-        present: bool,
-    },
+    StateChanged(BatteryState),
     Unavailable,
 }
 

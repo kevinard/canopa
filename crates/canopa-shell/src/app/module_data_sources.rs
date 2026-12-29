@@ -1,9 +1,7 @@
 use std::collections::HashMap;
 
 use crate::modules::battery::BatteryEvent;
-use crate::modules::data_source::{
-    BatteryReading, ModuleDataSourceIdentity, ModuleDataSourceState, VolumeReading,
-};
+use crate::modules::data_source::{ModuleDataSourceIdentity, ModuleDataSourceState, VolumeReading};
 use crate::modules::network::NetworkEvent;
 use crate::modules::volume::VolumeEvent;
 
@@ -61,6 +59,16 @@ const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
     ModuleDataSourceCatalogEntry {
         identity: ModuleDataSourceIdentity::Volume,
         subscription: volume_subscription,
+    },
+    ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::KeyboardLayout,
+        subscription: |enabled, _| {
+            if enabled {
+                crate::modules::keyboard_layout::subscription()
+            } else {
+                iced::Subscription::none()
+            }
+        },
     },
 ];
 
@@ -188,15 +196,9 @@ impl ModuleDataSourceRuntime {
         event: BatteryEvent,
     ) -> ModuleDataSourceTransition {
         match event {
-            BatteryEvent::StateChanged {
-                percentage,
-                power_state,
-                present,
-            } => self.apply_source_state(ModuleDataSourceState::Battery(BatteryReading {
-                percentage,
-                power_state,
-                present,
-            })),
+            BatteryEvent::StateChanged(reading) => {
+                self.apply_source_state(ModuleDataSourceState::Battery(reading))
+            }
             BatteryEvent::Unavailable => self.mark_unavailable(ModuleDataSourceIdentity::Battery),
         }
     }
@@ -231,6 +233,18 @@ impl ModuleDataSourceRuntime {
         match summary {
             Some(summary) => self.apply_source_state(ModuleDataSourceState::Notifications(summary)),
             None => self.mark_unavailable(ModuleDataSourceIdentity::Notifications),
+        }
+    }
+
+    pub(super) fn handle_keyboard_layouts(
+        &mut self,
+        layouts: Option<crate::modules::keyboard_layout::Layouts>,
+    ) -> ModuleDataSourceTransition {
+        match layouts {
+            Some(layouts) => {
+                self.apply_source_state(ModuleDataSourceState::KeyboardLayout(layouts))
+            }
+            None => self.mark_unavailable(ModuleDataSourceIdentity::KeyboardLayout),
         }
     }
 
@@ -444,11 +458,14 @@ mod tests {
         let app = app_with_two_battery_modules();
         let mut runtime = ModuleDataSourceRuntime::from_modules(&app.modules);
 
-        let transition = runtime.handle_battery_event(BatteryEvent::StateChanged {
-            percentage: 88.0,
-            power_state: crate::modules::battery::BatteryPowerState::Discharging,
-            present: true,
-        });
+        let transition = runtime.handle_battery_event(BatteryEvent::StateChanged(
+            crate::modules::battery::BatteryState {
+                percentage: 88.0,
+                power_state: crate::modules::battery::BatteryPowerState::Discharging,
+                present: true,
+                ..Default::default()
+            },
+        ));
 
         assert_eq!(
             transition,
@@ -456,6 +473,7 @@ mod tests {
                 percentage: 88.0,
                 power_state: crate::modules::battery::BatteryPowerState::Discharging,
                 present: true,
+                ..Default::default()
             }))
         );
     }

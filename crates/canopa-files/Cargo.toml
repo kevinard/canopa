@@ -81,7 +81,6 @@ tempfile.workspace = true
 futures-channel.workspace = true
 futures-util = { workspace = true, optional = true }
 url.workspace = true
-roxmltree.workspace = true
 unicode-segmentation.workspace = true
 glob = { version = "0.3.4", optional = true }
 gio = { workspace = true, optional = true, features = ["v2_58"] }

@@ -174,6 +174,8 @@ pub struct NotificationSoundSettings {
     pub enabled: bool,
     pub theme: String,
     pub default_sound: String,
+    /// Percent of the desktop's volume, 0 to 100.
+    pub volume: u8,
 }
 
 impl Default for NotificationSoundSettings {
@@ -182,6 +184,7 @@ impl Default for NotificationSoundSettings {
             enabled: true,
             theme: DEFAULT_NOTIFICATION_SOUND_THEME.to_string(),
             default_sound: DEFAULT_NOTIFICATION_SOUND_NAME.to_string(),
+            volume: 100,
         }
     }
 }
@@ -191,7 +194,9 @@ impl NotificationSoundSettings {
         enabled: bool,
         theme: impl Into<String>,
         default_sound: impl Into<String>,
+        volume: u8,
     ) -> anyhow::Result<Self> {
+        anyhow::ensure!(volume <= 100, "sound volume must be between 0 and 100");
         let theme = valid_sound_theme(theme)?;
         let Some(NotificationSound::Name(default_sound)) = NotificationSound::name(default_sound)
         else {
@@ -202,6 +207,7 @@ impl NotificationSoundSettings {
             enabled,
             theme,
             default_sound,
+            volume,
         })
     }
 }

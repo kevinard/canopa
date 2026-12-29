@@ -468,6 +468,13 @@ pub struct NotificationsConfig {
     pub tooltip: TooltipSetting,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct KeyboardLayoutConfig {
+    pub format: FormatConfig,
+    pub tooltip: TooltipSetting,
+    pub content_rotation: ContentRotation,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum IdleBackend {
     #[default]
@@ -491,6 +498,7 @@ pub enum ModuleParams {
     AirplaneMode,
     IdleInhibitor(IdleInhibitorConfig),
     Notifications(NotificationsConfig),
+    KeyboardLayout(KeyboardLayoutConfig),
     Media(MediaConfig),
     #[cfg(test)]
     None,
