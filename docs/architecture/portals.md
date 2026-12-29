@@ -123,7 +123,8 @@ opened with.
 - **Launch.** One thread with a descriptor table of its own starts every helper
   and worker (`process/launcher.rs`). A child therefore never copies, and never
   has to close, a file that an application sent the backend: that close can block
-  for good. Inherited descriptors reach the child over a socket just before exec
+  for good. The thread blocks signals: a handler there could not reach the
+  process's descriptors, and a stop request would be lost. Inherited descriptors reach the child over a socket just before exec
   ([ADR 0172](../adr/0172-start-portal-helpers-from-a-separate-descriptor-table.md)).
 - **Lifetime.** Dropping a helper kills it. Helpers request `PR_SET_PDEATHSIG` with
   SIGKILL and check their parent before exec, so a backend crash cannot leave
