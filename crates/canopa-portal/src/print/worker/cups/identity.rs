@@ -64,9 +64,7 @@ impl Query {
     fn check_endpoint(&self, session: &Session) -> anyhow::Result<()> {
         let current = session.api.identity()?;
         anyhow::ensure!(
-            current.name == self.server.name
-                && current.port == self.server.port
-                && current.encryption == self.server.encryption,
+            current.same_host(&self.server),
             "Print server changed during authentication"
         );
         Ok(())
@@ -277,8 +275,18 @@ impl Query {
         take_job(api, &response, &mut members, &mut jobs)?;
         Ok(jobs)
     }
-    pub fn active(&self, session: &Session) -> anyhow::Result<Vec<Metadata>> {
-        self.jobs(session, None, true)
+    /// The unfinished jobs of the current account, or of `owner`. The server
+    /// selects them; it hides the name of an owner without a system account.
+    pub fn active(&self, session: &Session, owner: Option<&[u8]>) -> anyhow::Result<Vec<Metadata>> {
+        let mut jobs = self.jobs(session, owner, true)?;
+        if let Some(owner) = owner {
+            jobs.retain(|job| {
+                job.owner
+                    .as_ref()
+                    .is_none_or(|name| name.as_bytes() == owner)
+            });
+        }
+        Ok(jobs)
     }
     pub fn requirement(
         &self,

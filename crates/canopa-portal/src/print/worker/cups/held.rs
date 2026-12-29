@@ -104,6 +104,7 @@ fn describe(
 }
 pub(in crate::print::worker) fn list(
     destination: Destination,
+    store: Option<&crate::print::file_target::RecoveryStore>,
     cancel: &Cancellation,
 ) -> anyhow::Result<Vec<Job>> {
     cancel.check()?;
@@ -112,7 +113,31 @@ pub(in crate::print::worker) fn list(
     let server = session.api.identity()?;
     let query = identity::Query::new(&selected, &server)?;
     let requirement = query.requirement(&session)?;
-    let metadata = query.active(&session)?;
+    let mut metadata = query.active(&session, None)?;
+    // Jobs sent under another account after a sign-in, while they last.
+    let accounts = store.map_or_else(Vec::new, |store| store.accounts().unwrap_or_default());
+    let mut finished = Vec::new();
+    for account in accounts {
+        cancel.check()?;
+        if account.queue != destination.queue || !account.server.same_host(&server) {
+            continue;
+        }
+        let jobs = query.active(&session, Some(&account.server.user))?;
+        if jobs.is_empty() {
+            finished.push(account);
+        }
+        for job in jobs {
+            if metadata.iter().all(|known| known.id != job.id) {
+                metadata.push(job);
+            }
+        }
+    }
+    if let Some(store) = store
+        && !finished.is_empty()
+        && let Err(error) = store.accounts_forget(&finished)
+    {
+        eprintln!("level=warn component=print_jobs event=account_retained error={error}");
+    }
     anyhow::ensure!(
         metadata.len() <= MAX_JOBS,
         "Printer job listing exceeds limits"
@@ -130,9 +155,7 @@ pub(in crate::print::worker) fn list(
 fn profile(api: &Api, binding: &Binding) -> anyhow::Result<()> {
     let current = api.identity()?;
     anyhow::ensure!(
-        current.name == binding.server.name
-            && current.port == binding.server.port
-            && current.encryption == binding.server.encryption,
+        current.same_host(&binding.server),
         "Configured print server changed"
     );
     Ok(())

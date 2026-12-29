@@ -331,10 +331,10 @@ constraints; four fixed controls are checked against IPP and the PPD.
 
 - Print is opt-in and not in the packaged descriptor; GTK serves Print by default.
 - Qt applications that use `QPrintDialog` never call the Print portal.
-- Driverless and PDF-only queues expose only the device's default resolution, and DPCM resolutions do not reach the dialog through legacy queues.
+- Driverless and PDF-only queues expose only the device's default resolution, and DPCM resolutions do not reach the dialog through legacy queues ([ADR 0180](../adr/0180-take-a-queue-s-resolutions-as-they-are.md)).
 - The stock CUPS IPP backend drops an approved resolution; the matching backend helps only for queues configured to use it.
 - The system `libcups` fallback has lower credential limits, mishandles some Digest and quoted fields and can stall on malformed replies until the worker budget expires.
-- The printer-job review lists jobs of the effective CUPS account only, so jobs created under another account can be hidden.
+- The printer-job review lists jobs of the effective CUPS account and of the accounts recorded in `printer-jobs.json` when an accepted job belonged to someone else (server, queue and name only, dropped when the server reports no unfinished job for them). Jobs another program sent under another account stay hidden.
 - Cancellation is not an atomic conditional Cancel-Job against hostile servers or retargeting proxies.
 - With workers stuck in uninterruptible I/O, shutdown waits its full 15 seconds. Without `XDG_RUNTIME_DIR` the worker limit covers one backend process only.
 - A helper launch can block when the child must close an inherited application descriptor on a stalled filesystem before `execve`; other portal calls can wait behind it.

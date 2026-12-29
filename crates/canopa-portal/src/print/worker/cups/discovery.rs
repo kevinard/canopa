@@ -358,6 +358,11 @@ fn sides(value: &str) -> Option<Sides> {
         _ => None,
     }
 }
+/// Whether CUPS or cups-filters made the driver from the printer's own description,
+/// as they mark it in the driver's name.
+fn generated(model: &str) -> bool {
+    model.ends_with("- IPP Everywhere") || model.contains("driverless")
+}
 fn color(value: &str) -> Option<bool> {
     match value {
         "color" => Some(true),
@@ -483,6 +488,10 @@ pub(in crate::print::worker) fn capabilities(
     } else {
         None
     };
+    let resolution_limited = controls.resolution.choices.len() == 1
+        && attributes
+            .preference(c"printer-make-and-model")?
+            .is_some_and(|model| generated(&model));
     let mut result = Capabilities {
         destination,
         copies: attributes.copies(),
@@ -496,6 +505,7 @@ pub(in crate::print::worker) fn capabilities(
         default_color,
         formats: attributes.strings(c"document-format", false)?,
         controls: Box::new(controls),
+        resolution_limited,
         preferences: None,
         authentication: authentication(&selected)?,
     };
@@ -532,4 +542,18 @@ pub(in crate::print::worker) fn capabilities(
     }
     cancel.check()?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn generated_drivers_are_known_by_their_name() {
+        assert!(super::generated("Example LaserJet - IPP Everywhere"));
+        assert!(super::generated(
+            "Example LaserJet, driverless, cups-filters 2.0.1"
+        ));
+        assert!(!super::generated(
+            "Example LaserJet Postscript (recommended)"
+        ));
+    }
 }
