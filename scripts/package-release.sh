@@ -57,7 +57,7 @@ bundle=canopa-x86_64-unknown-linux-gnu
 dest="$stage/$bundle"
 mkdir -p "$dest/bin" "$dest/share/canopa" "$dest/share/canopa-shell" "$dest/share/canopa-files" \
     "$dest/share/canopa-notify" "$dest/share/systemd/user" "$dest/share/man/man1" \
-    "$dest/share/dbus-1/services" "$dest/share/xdg-desktop-portal/portals" "$dest/share/applications"
+    "$dest/share/dbus-1/services" "$dest/share/xdg-desktop-portal/portals" "$dest/share/applications" "$dest/share/metainfo"
 if [[ -n $cups_receipt ]]; then
     python3 scripts/package-print-runtime.py "$dest" --build-receipt "$cups_receipt"
 fi
@@ -81,6 +81,7 @@ install -m644 packaging/systemd/xdg-desktop-portal-canopa.service "$dest/share/s
 install -m644 packaging/applications/org.canopa.Files.desktop "$dest/share/applications/"
 install -m644 packaging/applications/org.canopa.Settings.desktop "$dest/share/applications/"
 install -m644 packaging/applications/org.canopa.Screenshot.desktop "$dest/share/applications/"
+install -m644 packaging/metainfo/*.metainfo.xml "$dest/share/metainfo/"
 mkdir -p "$dest/share/canopa/pam" "$dest/share/canopa/stasis"
 install -m644 packaging/stasis/stasis.rune "$dest/share/canopa/stasis/"
 mkdir -p "$dest/share/canopa/greetd" "$dest/share/wayland-sessions"

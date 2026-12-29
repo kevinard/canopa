@@ -278,6 +278,7 @@ workspace binaries) produces `dist/canopa-x86_64-unknown-linux-gnu.tar.gz`:
 | `share/dbus-1/services/` | Activation files for the portal backend, the Notify portal, Settings, FileManager1 and `org.freedesktop.Notifications`. |
 | `share/xdg-desktop-portal/portals/` | Portal descriptors. |
 | `share/applications/` | Files and Settings desktop entries. |
+| `share/metainfo/` | Descriptions of Files and Settings for software centers. |
 | `share/wayland-sessions/canopa.desktop` | A session entry that runs `niri-session`. |
 | `share/canopa/` | User guides, `canopa.kdl`, examples, `stasis/stasis.rune`, `pam/canopa-lock.{arch,debian}` and `greetd/` samples. |
 | `share/man/man1/canopa-notify.1` | Notify manual. |

@@ -15,6 +15,7 @@ import tempfile
 import time
 import unittest
 from unittest import mock
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -148,6 +149,19 @@ class SystemInstallTests(unittest.TestCase):
         self.assertTrue((wireplumber / 'wireplumber.conf.d/90-canopa-screencast.conf').is_file())
         for path in (destination / 'usr/share/applications').glob('*.desktop'):
             subprocess.run(['desktop-file-validate', str(path)], check=True)
+        for name in ('org.canopa.Files', 'org.canopa.Settings'):
+            launcher = configparser.ConfigParser(interpolation=None)
+            launcher.optionxform = str
+            launcher.read(destination / f'usr/share/applications/{name}.desktop')
+            entry = launcher['Desktop Entry']
+            metainfo = ElementTree.parse(destination / f'usr/share/metainfo/{name}.metainfo.xml')
+            self.assertEqual(metainfo.findtext('id'), name)
+            self.assertEqual(metainfo.findtext('launchable'), f'{name}.desktop')
+            language = '{http://www.w3.org/XML/1998/namespace}lang'
+            for tag, key in (('name', 'Name'), ('summary', 'Comment')):
+                texts = {f'{key}[{text.get(language)}]' if text.get(language) else key: text.text
+                         for text in metainfo.findall(tag)}
+                self.assertEqual(texts, {k: v for k, v in entry.items() if k.split('[')[0] == key})
 
     def test_debian_staging_uses_its_pam_stack(self):
         for family, include in (('arch', 'auth include system-auth'), ('debian', '@include common-auth')):

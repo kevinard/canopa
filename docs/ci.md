@@ -18,8 +18,9 @@ The current state of these workflows, and the known failures, are tracked in
 
 The `core` job installs the headless dependencies and runs the `--core` gate
 (no desktop rendering stack). The `desktop` job adds GStreamer, GTK4 and Poppler
-and runs the full `--workspace` gate. See [testing](testing.md) for what each gate
-contains. The apt package lists in `check.yml` are the authoritative set of Ubuntu
+and runs the full `--workspace` gate, after checking the
+[AppStream metainfo](releasing.md#appstream-metainfo) with `appstreamcli`. See
+[testing](testing.md) for what each gate contains. The apt package lists in `check.yml` are the authoritative set of Ubuntu
 build and test dependencies.
 
 ## Arch packages

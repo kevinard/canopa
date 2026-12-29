@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.canopa.Settings</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Canopa Settings</name>
+  <name xml:lang="fr">Paramètres Canopa</name>
+  <name xml:lang="ar">إعدادات Canopa</name>
+  <summary>Configure displays, input, appearance and idle behavior</summary>
+  <summary xml:lang="fr">Configurer les écrans, les périphériques d’entrée, l’apparence et la mise en veille</summary>
+  <summary xml:lang="ar">إعداد الشاشات وأجهزة الإدخال والمظهر وسلوك الخمول</summary>
+  <developer id="org.canopa">
+    <name>Canopa</name>
+  </developer>
+  <description>
+    <p>Canopa Settings changes how the Canopa desktop and the computer behave. It needs a Canopa session.</p>
+    <p xml:lang="fr">Paramètres Canopa règle le comportement du bureau Canopa et de l’ordinateur. L’application nécessite une session Canopa.</p>
+    <p xml:lang="ar">يغيّر تطبيق إعدادات Canopa سلوك سطح مكتب Canopa والحاسوب. يحتاج إلى جلسة Canopa.</p>
+    <ul>
+      <li>Displays, keyboard, pointer, sound, printers, Bluetooth and network</li>
+      <li xml:lang="fr">Écrans, clavier, pointeur, son, imprimantes, Bluetooth et réseau</li>
+      <li xml:lang="ar">الشاشات ولوحة المفاتيح والمؤشر والصوت والطابعات والبلوتوث والشبكة</li>
+      <li>Appearance and accessibility</li>
+      <li xml:lang="fr">Apparence et accessibilité</li>
+      <li xml:lang="ar">المظهر وإمكانية الوصول</li>
+      <li>Power, date and time, language, users and privacy</li>
+      <li xml:lang="fr">Énergie, date et heure, langue, utilisateurs et confidentialité</li>
+      <li xml:lang="ar">الطاقة والتاريخ والوقت واللغة والمستخدمون والخصوصية</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">org.canopa.Settings.desktop</launchable>
+  <url type="homepage">https://github.com/kevinard/canopa</url>
+  <url type="bugtracker">https://github.com/kevinard/canopa/issues</url>
+  <url type="vcs-browser">https://github.com/kevinard/canopa</url>
+  <provides>
+    <binary>canopa-settings</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

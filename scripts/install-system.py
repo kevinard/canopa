@@ -130,6 +130,8 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
     install(ROOT / f"packaging/pam/canopa-lock.{family}", "etc/pam.d/canopa-lock")
     for source in (ROOT / "packaging/applications").glob("*.desktop"):
         install(source, f"usr/share/applications/{source.name}")
+    for source in (ROOT / "packaging/metainfo").glob("*.metainfo.xml"):
+        install(source, f"usr/share/metainfo/{source.name}")
     portals = ROOT / "packaging/portal"
     for source in portals.glob("*.portal"):
         target = install(source, f"usr/share/xdg-desktop-portal/portals/{source.name}")

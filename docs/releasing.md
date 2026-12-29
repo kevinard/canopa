@@ -33,9 +33,9 @@ bash scripts/package-release.sh target/release dist
 bash scripts/smoke-release.sh dist/canopa-x86_64-unknown-linux-gnu.tar.gz
 ```
 
-`package-release.sh BUILD_DIR OUTPUT_DIR` stages all fifteen binaries, the
+`package-release.sh BUILD_DIR OUTPUT_DIR` stages every binary, the
 systemd user units and `canopa-session.target`, D-Bus service files, portal
-descriptors, desktop entries, the greetd and PAM samples, the man page, example
+descriptors, desktop entries, AppStream metainfo, the greetd and PAM samples, the man page, example
 configurations, the user documentation (with links rewritten for the installed
 layout by `scripts/package-documentation.py`), source licenses and the generated
 dependency attributions. It then runs `--version`, `--help` and configuration
@@ -87,6 +87,20 @@ which refuses to write to `/` and records fork provenance under
 `/usr/share/canopa/`. `--family debian` installs the Debian and Ubuntu PAM file for
 the lock screen; there is no Debian package yet.
 
+## AppStream metainfo
+
+`packaging/metainfo/` describes Files and Settings to software centers, and both
+packagings install it to `share/metainfo/`. The name and summary repeat the launcher's
+`Name` and `Comment` in every language. Check an edit with:
+
+```sh
+appstreamcli validate --no-net packaging/metainfo/*.metainfo.xml
+```
+
+The files have no screenshots yet, and the applications use the icon theme's
+file manager and settings icons
+([issue #183](https://github.com/kevinard/canopa/issues/183)).
+
 ## Moving a fork pin
 
 The compositor, portal frontend and CUPS components are pinned in
@@ -97,7 +111,8 @@ keeps them in step. Follow [fork maintenance](vendor-maintenance.md#separately-b
 ## Before tagging
 
 1. In `CHANGELOG.md`, rename "Unreleased" to the version and its date, and start a new
-   "Unreleased" section.
+   "Unreleased" section. Add the version and date as a `<release>` to both files in
+   `packaging/metainfo/`.
 2. `bash scripts/check.sh --workspace` and `bash scripts/check.sh --core` pass.
 3. The [desktop acceptance](ci.md#desktop-acceptance) workflow passes against the
    compositor you ship.
