@@ -27,7 +27,7 @@ pub(crate) struct AcceptedNotificationInput {
 }
 
 pub(crate) fn intake_notification(input: NotificationInput) -> NotificationIntakeResult {
-    let app_identity = derive_app_identity(&input);
+    let app_identity = input.app_identity();
     let body_content = match input.body_format {
         crate::NotificationBodyFormat::Plain => NotificationBodyContent::plain(&input.body),
         crate::NotificationBodyFormat::FreedesktopMarkup => interpreted_body_content(&input.body),
@@ -61,6 +61,7 @@ pub(crate) fn intake_notification(input: NotificationInput) -> NotificationIntak
     NotificationIntakeResult::Accepted(Box::new(AcceptedNotificationInput {
         notification: AcceptedNotification {
             app_identity,
+            verified: input.verified,
             app_name: input.app_name,
             replaces_id: input.replaces_id,
             app_icon: input.app_icon,
@@ -85,14 +86,17 @@ pub(crate) fn intake_notification(input: NotificationInput) -> NotificationIntak
     }))
 }
 
-fn derive_app_identity(input: &NotificationInput) -> String {
-    input
-        .desktop_entry
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(input.app_name.as_str())
-        .to_string()
+impl NotificationInput {
+    /// The application these rules, preferences and groups belong to: the desktop
+    /// entry, else the application name (ADR 0002).
+    pub fn app_identity(&self) -> String {
+        self.desktop_entry
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(self.app_name.as_str())
+            .to_string()
+    }
 }
 
 pub(crate) fn interpreted_body_content(body: &str) -> NotificationBodyContent {

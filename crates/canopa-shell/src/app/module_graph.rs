@@ -94,6 +94,7 @@ fn effective_module_actions(
     let control_provider = match descriptor.kind {
         crate::modules::ModuleKind::Volume => Some("audio"),
         crate::modules::ModuleKind::Media => Some("media"),
+        crate::modules::ModuleKind::Privacy => Some("privacy"),
         _ => None,
     };
     if let Some(provider) = control_provider {

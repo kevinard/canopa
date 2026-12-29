@@ -11,7 +11,7 @@ The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
 
 | # | Page (id) | Group | Changes | Applied by |
 | --- | --- | --- | --- | --- |
-| 1 | [Displays](#displays) (`displays`) | Devices | Test, then keep | Niri |
+| 1 | [Displays](#displays) (`displays`) | Devices | Test, then keep; Night light live | Niri, `canopa-night-light` |
 | 2 | [Keyboard & pointer](#keyboard-and-pointer) (`input`) | Devices | Save | Niri |
 | 3 | [Network](#network) (`network`) | Devices | Live | NetworkManager |
 | 4 | [Bluetooth](#bluetooth) (`bluetooth`) | Devices | Live | BlueZ |
@@ -98,6 +98,15 @@ With the `canopa-login` package, **Login screen** › **Use on login screen** co
 (not unsaved changes) to `/etc/canopa/greeter-displays.kdl` after administrator
 authentication, so the login screen uses the same modes, scales and positions. See
 [Login screen](greeter.md#display-layout).
+
+### Night light
+
+**Night light** (section id `night-light`) makes the displays warmer in the evening.
+**Turn on** chooses when: from sunset to sunrise, at set times, or only by hand with
+the Quick settings tile. With sunset, the section shows the coming times; the
+computer's location is asked for only then. **Color temperature** shows each value on
+the displays for a moment while you drag it. Changes apply and save at once. See
+[Night light](session-tools.md#night-light).
 
 ### Display profiles
 
@@ -370,6 +379,11 @@ login is not offered.
 
 ## Privacy
 
+**Applications may use** turns the camera, location, printing, saving files and opening
+other applications on or off for every application that asks through the desktop
+portal. It shows when Canopa's portal backend runs. A policy set by an administrator
+cannot be changed here. See [Lockdown](portals.md#lockdown).
+
 **Application permissions** lists what the desktop portal's permission store records
 for sandboxed applications: location, camera, microphone, speakers, screenshots,
 background, notifications, and screen-sharing or remote-desktop restore grants.
@@ -383,6 +397,13 @@ Device name, hardware (model, processor, memory, graphics, disk, firmware) and s
 (operating system, kernel, Canopa version). **Rename** sets the device name through
 systemd-hostnamed. Without hostnamed the page still reads `/etc/os-release`, `/proc`
 and `/sys`.
+
+With fwupd installed, **Firmware** lists the devices its catalog knows. **Update…**
+installs a newer version after a confirmation and an authorization prompt; some
+devices finish at the next restart. **Check now** downloads the catalog again.
+
+**Format or encrypt a drive** opens GNOME Disks
+(`gnome-disk-utility`), when it is installed.
 
 ## Notifications
 
@@ -506,7 +527,7 @@ canopa-settings outputs
 
 | Command | Meaning |
 | --- | --- |
-| `[PAGE]`, `--page PAGE` | Open the page with that id (see [Pages](#pages)). A running window switches to it and the command exits. Opening a page never saves. |
+| `[PAGE]`, `--page PAGE` | Open the page with that id (see [Pages](#pages)), or the section `night-light`. A running window switches to it and the command exits. Opening a page never saves. |
 | `--display-profile NAME` | Open Displays with that profile selected. |
 | `init-session [--directory DIR] [--defaults-file FILE]` | Create the Canopa compositor configuration without replacing files: `niri.kdl` (including the shipped defaults, then `niri-input.kdl`, `niri-displays.kdl` and `niri-custom.kdl`), those three files and `stasis.rune`, then regenerate shortcuts and validate with Niri. Prints the path of `niri.kdl`. The session launcher runs it at every login. |
 | `check [--directory DIR]` | Validate `niri.kdl` with Niri without changing the session. |
@@ -532,7 +553,7 @@ busctl --user call org.canopa.Settings /org/canopa/Settings org.canopa.Settings 
 busctl --user get-property org.canopa.Settings /org/canopa/Settings org.canopa.Settings Pages
 ```
 
-`OpenPage` takes a page id and options; `display-profile` (string) selects a profile
+`OpenPage` takes a page id, or the section id `night-light`, and options; `display-profile` (string) selects a profile
 on `displays`. `Pages` lists the visible page ids. Without a session bus each launch
 opens its own window.
 

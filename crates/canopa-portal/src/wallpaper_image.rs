@@ -3,12 +3,11 @@ use std::{
     fs::File,
     io::{self, Seek, Write},
     sync::Arc,
-    time::Duration,
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use canopa_assets::{
-    DecoderAllocation, FileAccess, Formats, RasterBatch, RasterBudget, RasterPolicy,
+    DecoderAllocation, FileAccess, Formats, RasterBatch, RasterBudget, RasterPolicy, remote,
 };
 use image::ImageEncoder;
 use serde::{Deserialize, Serialize};
@@ -70,22 +69,14 @@ impl Frozen {
 
 pub(crate) struct Images {
     slots: Arc<Semaphore>,
-    client: Option<reqwest::Client>,
-}
-
-fn remote(url: &url::Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
-        && url.has_host()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.as_str().len() <= 16 * 1024
+    client: Option<remote::Client>,
 }
 
 impl Images {
     pub(crate) fn new() -> Self {
         Self {
             slots: Arc::new(Semaphore::new(2)),
-            client: client_builder().build().ok(),
+            client: remote::Client::new(),
         }
     }
 
@@ -119,47 +110,16 @@ impl Images {
             })
             .await?;
         }
-        anyhow::ensure!(remote(&url), "Unsupported wallpaper URI");
+        anyhow::ensure!(remote::is_web(&url), "Unsupported wallpaper URI");
         let client = self
             .client
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Wallpaper download unavailable"))?;
         let download = async {
-            let mut response = client
-                .get(url)
-                .send()
+            client
+                .get(url, INPUT_BYTES)
                 .await
-                .map_err(|_| anyhow::anyhow!("Wallpaper download failed"))?;
-            anyhow::ensure!(
-                response.status().is_success(),
-                "Wallpaper download rejected"
-            );
-            anyhow::ensure!(
-                response
-                    .content_length()
-                    .is_none_or(|n| n <= INPUT_BYTES as u64),
-                "Wallpaper download too large"
-            );
-            anyhow::ensure!(
-                response
-                    .headers()
-                    .get(reqwest::header::CONTENT_ENCODING)
-                    .is_none_or(|v| v.to_str().is_ok_and(|s| s.eq_ignore_ascii_case("identity"))),
-                "Unsupported wallpaper content encoding"
-            );
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| anyhow::anyhow!("Wallpaper download failed"))?
-            {
-                anyhow::ensure!(
-                    bytes.len().saturating_add(chunk.len()) <= INPUT_BYTES,
-                    "Wallpaper download too large"
-                );
-                bytes.extend_from_slice(&chunk);
-            }
-            Ok::<_, anyhow::Error>(bytes)
+                .map_err(|error| anyhow::anyhow!("Wallpaper {error}"))
         };
         let mut cancellation = cancelled.clone();
         let bytes = tokio::select! {
@@ -174,57 +134,6 @@ impl Images {
             })
         })
         .await?
-    }
-}
-
-fn client_builder() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
-        .dns_resolver(Arc::new(BoundedDns {
-            slots: Arc::new(Semaphore::new(2)),
-        }))
-        .timeout(Duration::from_secs(20))
-        .connect_timeout(Duration::from_secs(5))
-        .read_timeout(Duration::from_secs(10))
-        .pool_max_idle_per_host(0)
-        .referer(false)
-        .retry(reqwest::retry::never())
-        .no_gzip()
-        .no_brotli()
-        .no_deflate()
-        .no_zstd()
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 5 || !remote(attempt.url()) {
-                attempt.error("Unsupported wallpaper redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
-}
-
-// System DNS can outlive a cancelled HTTP future. Retain a separate permit in
-// the actual blocking lookup, so cancellation cannot accumulate resolver jobs.
-struct BoundedDns {
-    slots: Arc<Semaphore>,
-}
-
-impl reqwest::dns::Resolve for BoundedDns {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        use std::net::ToSocketAddrs;
-        let permit = self.slots.clone().try_acquire_owned();
-        let host = name.as_str().to_owned();
-        Box::pin(async move {
-            let permit = permit.map_err(|_| io::Error::other("Wallpaper resolver busy"))?;
-            if host.len() > 255 {
-                return Err(io::Error::other("Invalid wallpaper host").into());
-            }
-            let addresses = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                let addresses: Vec<_> = (host.as_str(), 0).to_socket_addrs()?.take(32).collect();
-                Ok::<reqwest::dns::Addrs, io::Error>(Box::new(addresses.into_iter()))
-            })
-            .await??;
-            Ok(addresses)
-        })
     }
 }
 

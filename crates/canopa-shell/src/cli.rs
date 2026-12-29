@@ -277,10 +277,10 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                 }
                 let Some(name) = args
                     .next()
-                    .filter(|name| matches!(name.as_str(), "bluetooth" | "power"))
+                    .filter(|name| matches!(name.as_str(), "bluetooth" | "power" | "privacy"))
                 else {
                     return Command::UsageError(
-                        "--hardware-panel requires bluetooth or power".into(),
+                        "--hardware-panel requires bluetooth, power or privacy".into(),
                     );
                 };
                 special_mode = Some(Command::HardwarePanel(name));

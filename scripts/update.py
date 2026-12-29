@@ -15,8 +15,8 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAMS = ("canopa-shell", "canopa-wifi-provider", "canopa-audio-provider", "canopa-media-provider", "canopa-notify", "canopa-files", "canopa", "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-greeter", "canopa-polkit", "canopa-pinentry", "canopa-settings")
-SERVICES = ("canopa-notify.service", "canopa-shell.service", "canopa-wallpaper.service", "canopa-lock.service", "canopa-polkit.service", "canopa-idle.service")
+PROGRAMS = ("canopa-shell", "canopa-wifi-provider", "canopa-audio-provider", "canopa-media-provider", "canopa-notify", "canopa-files", "canopa", "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter", "canopa-polkit", "canopa-pinentry", "canopa-settings", "canopa-screenshot")
+SERVICES = ("canopa-notify.service", "canopa-shell.service", "canopa-wallpaper.service", "canopa-lock.service", "canopa-polkit.service", "canopa-idle.service", "canopa-night-light.service")
 
 
 def run(*args, check=True, timeout=60):
@@ -86,7 +86,7 @@ def build(jobs, rebuild=False):
         print("Reusing local release build cache; Cargo will rebuild changed sources.", flush=True)
     subprocess.run(["bash", str(ROOT / "scripts/cargo.sh"), "build", "--locked", "--release", "--bins",
                     "--package", "canopa-shell", "--package", "canopa-notify",
-                    "--package", "canopa-cli", "--package", "canopa-files", "--package", "canopa-session", "--package", "canopa-greeter", "--package", "canopa-polkit", "--package", "canopa-pinentry", "--package", "canopa-settings", "--jobs", str(jobs),
+                    "--package", "canopa-cli", "--package", "canopa-files", "--package", "canopa-session", "--package", "canopa-greeter", "--package", "canopa-polkit", "--package", "canopa-pinentry", "--package", "canopa-settings", "--package", "canopa-screenshot", "--jobs", str(jobs),
                     "--target-dir", "target"], cwd=ROOT, check=True)
     cache.write_text(json.dumps(build_cache_state(packages)) + "\n")
 
@@ -144,7 +144,7 @@ def update(jobs, rebuild=False):
     states = {}
     for service in SERVICES:
         if property_value(service, "LoadState") != "loaded":
-            if service in ("canopa-wallpaper.service", "canopa-lock.service", "canopa-polkit.service", "canopa-idle.service"):
+            if service in ("canopa-wallpaper.service", "canopa-lock.service", "canopa-polkit.service", "canopa-idle.service", "canopa-night-light.service"):
                 continue  # New optional companion; existing installations can add its unit later.
             raise RuntimeError(
                 f"{service} is not loaded; install the companion user services first "

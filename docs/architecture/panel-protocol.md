@@ -64,7 +64,7 @@ A provider is named. The Shell resolves a name in this order:
    | `wifi` | `canopa-wifi-provider --protocol canopa-v5` |
    | `audio` | `canopa-audio-provider --protocol canopa-v5` |
    | `media` | `canopa-media-provider --protocol canopa-v5` |
-   | `bluetooth`, `power` | `canopa-shell --hardware-panel bluetooth` or `power` |
+   | `bluetooth`, `power`, `privacy` | `canopa-shell --hardware-panel` and the name |
    | `notifications` | `canopa-notify panel-provider --protocol canopa-v5` |
 
    Built-in binaries are looked up beside the running `canopa-shell` first, then
@@ -140,7 +140,7 @@ daemon-instance, notification-revision and per-view page checks.
 | --- | --- |
 | `PanelContent` | `title`, `sections`, content-level `actions`, optional `error`, `busy` |
 | `PanelSection` | `id`, `title`, optional `icon`, `items`, `controls` |
-| `PanelItem` | `id`, `title`, optional `attribution`, `body`, `styled_body`, `rich_body`, `metadata`, `actions`, optional `slider`; list-row `symbol`, `badge`, `current`, `busy`, `input` |
+| `PanelItem` | `id`, `title`, optional `attribution`, `body`, `styled_body`, `rich_body`, `metadata`, `actions`, optional `slider`; list-row `symbol`, `badge`, `current`, `busy`, `input`; `playback` |
 | `PanelInput` | `key`, `label`, `secret`, optional `error`, `max_bytes` (1–1,024), `min_bytes` (submission disabled until reached), optional `too_short` (the reason shown meanwhile), optional `cancel` (an item action key) |
 | `PanelAction` | `key`, `label`, optional `value`, optional `request_activation_token`, `destructive`, `pressed`, `secondary`, `primary`, `symbol`, `dismiss`, `detail` |
 | `PanelControl` | `key`, `label`, current `value`, `options` (value/label pairs), optional `symbol` |
@@ -265,7 +265,7 @@ updates rather than restarting it.
 - New optional fields serialize only when set: `attribution`, section `icon`,
   `slider`, `request_activation_token`, `destructive`, `pressed`, `secondary`,
   `primary`, `symbol`, `detail` and a control's `symbol`, and the list-row fields `symbol`, `badge`, `current`,
-  `busy` and `input` (with content `busy`). An older host draws a list row as a
+  `busy` and `input` (with content `busy`), and `playback`. An older host draws a list row as a
   card and offers no input, so a provider that needs the input targets a host
   that draws it. Existing
   content produces the same bytes, and readers that do not know a field ignore it
@@ -319,6 +319,12 @@ integer grid. Dragging and held keys preview in host widget state and commit the
 final value once on release, so a provider sees one command per gesture. A
 content replacement cancels an unfinished gesture rather than applying it to the
 new contract.
+
+**A track moves by itself.** `playback` says where a track was, when
+(`CLOCK_MONOTONIC`) and how fast it moves, with a local artwork file. The host
+draws a media card and advances the item's slider, in whole seconds, without new
+content, so a playing track does not retire interactions every second. An older
+host draws a card with a still slider.
 
 **Activation context is opt-in and host-captured.** Only the Shell holds the input
 that authorizes activation, and only the provider knows which actions need it.

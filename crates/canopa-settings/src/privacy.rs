@@ -1,6 +1,7 @@
 //! The Privacy page's model: what applications were allowed or denied through
-//! portals (the portal permission store), and what starts at login
-//! (XDG autostart entries).
+//! portals (the portal permission store), what the portal refuses for every
+//! application (Canopa's Lockdown switches), and what starts at login (XDG
+//! autostart entries).
 //!
 //! xdg-desktop-portal records each grant; revoking one makes the portal ask
 //! again. Canopa's own screen-sharing and remote-desktop dialogs do not
@@ -8,7 +9,10 @@
 //! Canopa sharing history to show; restore grants other backends stored are
 //! listed and can be removed.
 use crate::live::{LiveAction, LiveService, ServiceError};
-use canopa_services::permission_store;
+use canopa_services::{
+    lockdown::{self, Feature, Lockdown},
+    permission_store,
+};
 use futures_util::{FutureExt, StreamExt, future::BoxFuture, stream::BoxStream};
 use std::{
     collections::HashMap,
@@ -139,6 +143,8 @@ pub struct Autostart {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrivacyState {
+    /// `None` while Canopa's portal backend is not available.
+    pub lockdown: Option<Lockdown>,
     /// `None` while the permission store is not available.
     pub grants: Option<Vec<Grant>>,
     pub autostart: Vec<Autostart>,
@@ -157,6 +163,8 @@ pub enum PrivacyAction {
     /// Forget the answer; the portal asks again.
     Revoke(Grant),
     Set(Grant, bool),
+    /// Whether any application may use a feature through the portal.
+    Feature(Feature, bool),
     /// An autostart file id and whether it starts at login.
     Autostart(String, bool),
 }
@@ -167,6 +175,7 @@ impl LiveAction for PrivacyAction {
             Self::Revoke(grant) | Self::Set(grant, _) => {
                 format!("{}-{}-{}", grant.access.table(), grant.id, grant.app)
             }
+            Self::Feature(feature, _) => feature.property().into(),
             Self::Autostart(id, _) => format!("autostart-{id}"),
         }
     }
@@ -420,9 +429,13 @@ impl PrivacyService {
     }
 
     async fn read(&self) -> PrivacyState {
-        let grants = match self.session().await {
-            Some(session) => self.grants(&session).await.ok(),
-            None => None,
+        let (grants, lockdown) = match self.session().await {
+            Some(session) => {
+                let (grants, lockdown) =
+                    tokio::join!(self.grants(&session), lockdown::read(&session));
+                (grants.ok(), lockdown.ok())
+            }
+            None => (None, None),
         };
         let (user, system) = (self.autostart_user.clone(), self.autostart_system.clone());
         let desktops = self.desktops.clone();
@@ -449,6 +462,7 @@ impl PrivacyService {
             .await
             .clone();
         PrivacyState {
+            lockdown,
             grants,
             autostart,
             names,
@@ -538,6 +552,19 @@ impl PrivacyService {
                 )
                 .await
             }
+            PrivacyAction::Feature(feature, allowed) => {
+                return lockdown::set_allowed(&session, feature, allowed)
+                    .await
+                    .map_err(|error| match error {
+                        canopa_services::Error::NotAuthorized => {
+                            ServiceError::Failed(fl!("settings-privacy-feature-managed"))
+                        }
+                        canopa_services::Error::Unavailable => {
+                            ServiceError::Failed(fl!("settings-privacy-portal-missing"))
+                        }
+                        error => ServiceError::Failed(error.to_string()),
+                    });
+            }
             PrivacyAction::Autostart(..) => unreachable!("handled above"),
         }
         .map_err(failure)
@@ -558,8 +585,9 @@ impl LiveService for PrivacyService {
     }
 
     fn updates(&self) -> BoxStream<'static, Result<PrivacyState, ServiceError>> {
-        // Grants change through the store's signal; autostart folders and a
-        // store that starts later are read again every few seconds.
+        // Grants change through the store's signal; the Lockdown switches,
+        // autostart folders and a store that starts later are read again every
+        // few seconds.
         let service = self.clone();
         futures_util::stream::once(async move {
             let changes = match service.session().await {
@@ -606,7 +634,9 @@ pub fn store_missing() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use canopa_services::testing::{TestBus, permission_store::FakePermissionStore};
+    use canopa_services::testing::{
+        TestBus, lockdown::FakeLockdown, permission_store::FakePermissionStore,
+    };
 
     #[test]
     fn autostart_entries_and_overrides() {
@@ -674,6 +704,32 @@ mod tests {
         assert_eq!(
             with_hidden("[Desktop Entry]\nName=A\nHidden=true\n", false),
             "[Desktop Entry]\nName=A\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_feature_is_turned_off_for_every_application() {
+        let bus = TestBus::new();
+        let root = tempfile::tempdir().unwrap();
+        let service = PrivacyService::with(bus.connect().await, root.path().into(), vec![]);
+        assert!(service.snapshot().await.unwrap().lockdown.is_none());
+        let portal = FakeLockdown::serve(&bus).await;
+        let state = service
+            .apply(PrivacyAction::Feature(Feature::Camera, false))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(portal.refused("disable-camera"));
+        let switches = state.lockdown.unwrap();
+        assert!(!switches.allows(Feature::Camera) && switches.allows(Feature::Printing));
+        portal.make_read_only();
+        assert_eq!(
+            service
+                .apply(PrivacyAction::Feature(Feature::Camera, true))
+                .await,
+            Err(ServiceError::Failed(fl!(
+                "settings-privacy-feature-managed"
+            )))
         );
     }
 

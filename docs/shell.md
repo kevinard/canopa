@@ -24,7 +24,7 @@ beside the rail as between windows). From top to bottom:
 | Zone | Modules |
 | --- | --- |
 | start | **Search** (opens Applications), **Overview** (Niri's overview), workspaces, then the taskbar after a short break |
-| end | tray, network, volume, battery, notifications, clock |
+| end | tray, recordings, network, volume, battery, notifications, clock |
 
 Clicking the empty bar opens Quick settings. Every button has a tooltip and an
 accessible name, and the button whose panel is open is highlighted.
@@ -80,10 +80,12 @@ a module or menu replaces the default with the same name, and the others stay.
 | `tray` | StatusNotifierItem icons. Click activates, right-click opens the item's menu. The Shell owns `org.kde.StatusNotifierWatcher` while a tray is placed. |
 | `network` | The primary connection: Ethernet while it carries traffic, else Wi-Fi with its signal (0 to 4 bars), Wi-Fi off or airplane mode. A dot marks a connection without internet or behind a sign-in page, a shield an active VPN, and the icon pulses while Wi-Fi connects (still under reduced motion). The tooltip says it in words, leading with what the icon shows: **Ethernet, connected** or **Wi-Fi, Home, strong signal**. Hidden while network status is unavailable. |
 | `airplane-mode` | **Airplane mode** switch for Quick settings: turns every radio off through rfkill. Hidden on machines without radios. |
+| `night-light` | **Night light** switch for Quick settings: makes the displays warmer, and says until when. Hidden when no display can change its colors. See [Night light](session-tools.md#night-light). |
 | `volume` | Default output level. Scroll to change it by `step` (5%). |
 | `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. The tooltip adds the time until empty or full when UPower has an estimate (see [Low battery](#low-battery)). |
 | `notifications` | Bell with the count of notifications that still need attention. Click opens the Notification Center; right-click toggles Do Not Disturb. `?` means Notify is unreachable. |
 | `clock` | Time, and date in expanded views. Click opens a calendar that starts weeks on the region's first weekday, with the coming week's events from local calendars above the month (see [Calendar agenda](#calendar-agenda)). |
+| `privacy` | Who records right now: an icon each for the screen, a camera and the microphone. Hidden otherwise. The tooltip names the applications; click for the list (see [Recording indicators](#recording-indicators)). |
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
 | `idle-inhibitor` | **Keep awake**: prevents idle actions while on, even with no display connected. Starts off at every login. |
 | `keyboard-layout` | The active keyboard layout as its code (`FR`), with the full name in the tooltip. Click or scroll down for the next layout, scroll up for the previous one. Hidden with a single layout, and on compositors other than Niri. Not on the default bar: add it to a zone when you type with several layouts. |
@@ -92,6 +94,21 @@ a module or menu replaces the default with the same name, and the others stay.
 
 The default network, volume and battery icons form one status group that opens
 Quick settings. Add the `system` button for a separate Quick settings button.
+
+#### Recording indicators
+
+An icon appears within a second when a program starts to record, and leaves when it
+stops. Click it to see which application it is and since when. **Sound…** opens the
+Sound page of Settings. **Stop** ends a screen recording, on Niri.
+
+- The microphone and the camera are seen through PipeWire on every compositor. A
+  camera that a program opens itself, as browsers do, is seen too, for as long as the
+  program holds it open.
+- Level meters, such as the one in Settings, and recordings of what the speakers play
+  don't count.
+- Recordings of the screen that don't go through PipeWire are seen on Niri only. Single
+  screenshots don't count.
+- A program that reads the sound card without PipeWire is not seen.
 
 Text uses 12 logical pixels and icons 20 by default; bar `style` and segment styles
 override them. Icon names starting with `canopa:` (such as `canopa:lock`,
@@ -218,7 +235,10 @@ and contains:
 - **Power & display**: battery charge, the time left and, with a built-in
   backlight, a **Brightness** slider. Hidden when the machine has no battery,
   backlight or power profiles.
-- A footer with media, **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
+- Media, while a player is open: its artwork, title and artist, **Previous**,
+  **Play**/**Pause** and **Next**, and a slider to move along the track. The rest
+  of the card opens **Media**.
+- A footer with **Lock**, **Suspend** and **Power** (Hibernate, Log out…,
   Reboot… and Power off…).
 
 Tab and Shift+Tab move between cards and Enter activates them. **Back** in a panel
@@ -256,6 +276,7 @@ built-in one.
 | `media` | media module | `canopa-media-provider` |
 | `bluetooth` | Bluetooth tile | `canopa-shell --hardware-panel bluetooth` |
 | `power` | Power & display card | `canopa-shell --hardware-panel power` |
+| `privacy` | privacy module | `canopa-shell --hardware-panel privacy` |
 | `notifications` | notifications module | `canopa-notify panel-provider` |
 
 The provider programs must be installed beside `canopa-shell` or on `PATH`; the
@@ -351,12 +372,17 @@ Shows players that implement [MPRIS 2](https://specifications.freedesktop.org/mp
 The player stays in charge of playback; the Shell only displays and controls it.
 
 Add `"media"` to a bar zone or panel to show it (it is in the default Quick
-settings footer). On horizontal bars it shows a playback icon and a compact artist
-and title label of up to 48 characters; the tooltip has the full label and player. Clicking opens **Media** with the title, artist, player, state, and the
-Previous, Play/Pause and Next controls the player supports.
+settings). On horizontal bars it shows a playback icon and a compact artist
+and title label of up to 48 characters; the tooltip has the full label and player. Clicking opens **Media** with the artwork, title, artist, the Previous,
+Play/Pause and Next controls the player supports and, when it can seek, the
+position. Drag the slider or use the arrow keys (5 seconds) to move along the track.
+
+Artwork comes from the player: a file, an embedded picture or a web address
+(Spotify), which the Shell downloads. Pictures over 8 MiB, or that do not arrive,
+show a note instead.
 
 **Automatic** selection prefers a playing player, then a paused one, then a stopped
-one, and keeps the current choice among equals. Choosing a player in the panel pins
+one, and keeps the current choice among equals. With several players, choosing a player in the panel pins
 it until you choose Automatic again, the player exits, or the Shell restarts. With
 no player open the module hides. Media keys control the same selected player.
 
@@ -616,4 +642,4 @@ either protocol shows the workspaces and focused window as unavailable.
 - Hover cards work with the pointer only. From the keyboard, the taskbar and
   workspace pills and the launcher's window search reach the same windows.
 - The Wi-Fi panel sends new enterprise (802.1X) networks to Settings.
-- The media panel has no artwork, seeking or per-player volume.
+- The media panel has no per-player volume, shuffle or repeat.

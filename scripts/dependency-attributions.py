@@ -24,7 +24,7 @@ def release_packages(manifest=None, roots=None):
     metadata = json.loads(subprocess.check_output(command, cwd=ROOT, text=True))
     packages = {p["id"]: p for p in metadata["packages"]}
     nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
-    roots = set(roots or {"canopa-shell", "canopa-notify", "canopa-files", "canopa-cli", "canopa-portal", "canopa-session", "canopa-greeter", "canopa-polkit", "canopa-pinentry", "canopa-settings"})
+    roots = set(roots or {"canopa-shell", "canopa-notify", "canopa-files", "canopa-cli", "canopa-portal", "canopa-session", "canopa-greeter", "canopa-polkit", "canopa-pinentry", "canopa-settings", "canopa-screenshot"})
     pending = [p["id"] for p in packages.values() if p["name"] in roots]
     if roots - {p["name"] for p in packages.values()}:
         raise ValueError("Requested attribution roots are absent from the selected workspace")

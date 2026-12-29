@@ -29,6 +29,10 @@ pub fn player(name: &str, status: &str) -> Player {
         can_pause: true,
         can_next: true,
         can_previous: false,
+        position: None,
+        length_ms: 0,
+        can_seek: false,
+        art: None,
     }
 }
 
@@ -88,7 +92,7 @@ impl FakePlayback {
             ));
         }
         let p = self.0.0.lock().unwrap();
-        Ok(HashMap::from([
+        let mut metadata = HashMap::from([
             (
                 "mpris:trackid".into(),
                 zbus::zvariant::Value::from(
@@ -109,7 +113,20 @@ impl FakePlayback {
                     .try_to_owned()
                     .unwrap(),
             ),
-        ]))
+        ]);
+        if p.length_ms > 0 {
+            metadata.insert(
+                "mpris:length".into(),
+                OwnedValue::from(p.length_ms as i64 * 1000),
+            );
+        }
+        if let Some(art) = &p.art {
+            metadata.insert(
+                "mpris:artUrl".into(),
+                zbus::zvariant::Value::from(&**art).try_to_owned().unwrap(),
+            );
+        }
+        Ok(metadata)
     }
     #[zbus(property)]
     fn can_control(&self) -> bool {
@@ -122,6 +139,16 @@ impl FakePlayback {
     #[zbus(property)]
     fn can_pause(&self) -> bool {
         self.0.0.lock().unwrap().can_pause
+    }
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        self.0.0.lock().unwrap().can_seek
+    }
+    /// Microseconds; stands still, whatever the status.
+    #[zbus(property)]
+    fn position(&self) -> i64 {
+        let position = self.0.0.lock().unwrap().position;
+        position.map_or(0, |position| position.ms as i64 * 1000)
     }
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
@@ -142,6 +169,10 @@ impl FakePlayback {
     }
     fn previous(&self) {
         self.0.1.lock().unwrap().push("Previous".into());
+    }
+    fn set_position(&self, track: zbus::zvariant::ObjectPath<'_>, position: i64) {
+        let call = format!("SetPosition {track} {position}");
+        self.0.1.lock().unwrap().push(call);
     }
     fn stop(&self) {
         self.0.1.lock().unwrap().push("Stop".into());
@@ -184,4 +215,11 @@ pub async fn changed(conn: &zbus::Connection) {
     )
     .await
     .unwrap();
+}
+
+/// Emit Seeked from `conn`, with a position in microseconds.
+pub async fn seeked(conn: &zbus::Connection, position: i64) {
+    conn.emit_signal(None::<&str>, MPRIS_PATH, PLAYER, "Seeked", &position)
+        .await
+        .unwrap();
 }

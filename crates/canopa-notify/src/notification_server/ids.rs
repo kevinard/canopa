@@ -21,6 +21,8 @@ pub(super) struct ResolvedRequest {
 
 #[derive(Debug)]
 pub(super) enum IdError {
+    /// The live notification belongs to a sandboxed application (ADR 0060).
+    Foreign,
     Exhausted,
     Fragmented,
 }
@@ -28,6 +30,7 @@ pub(super) enum IdError {
 impl std::fmt::Display for IdError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
+            Self::Foreign => "the notification belongs to another application",
             Self::Exhausted => "notification ID space exhausted",
             Self::Fragmented => "caller-supplied notification ID range limit reached",
         })
@@ -45,6 +48,8 @@ struct State {
     issued: IssuedIds,
     sender_to_internal: HashMap<SenderNotificationId, InternalNotificationId>,
     internal_to_sender: HashMap<InternalNotificationId, SenderNotificationId>,
+    /// Live notifications of sandboxed applications: nobody else may touch them.
+    owners: HashMap<InternalNotificationId, String>,
 }
 
 impl NotificationSenderIds {
@@ -64,6 +69,7 @@ impl NotificationSenderIds {
                 },
                 sender_to_internal: HashMap::new(),
                 internal_to_sender: HashMap::new(),
+                owners: HashMap::new(),
             })),
         }
     }
@@ -75,7 +81,12 @@ impl NotificationSenderIds {
 
     /// Prepare and commit must run under the same daemon receipt guard. Preparation does
     /// not consume an ID: a failed receipt can be retried without retiring a caller token.
-    pub(super) fn prepare(&self, replaces_id: u32) -> Result<ResolvedRequest, IdError> {
+    /// `sandbox` is the sandboxed application that asks.
+    pub(super) fn prepare(
+        &self,
+        replaces_id: u32,
+        sandbox: Option<&str>,
+    ) -> Result<ResolvedRequest, IdError> {
         let state = self.state.lock().unwrap();
         let id = if replaces_id == 0 {
             state
@@ -91,6 +102,11 @@ impl NotificationSenderIds {
         }
         let value = SenderNotificationId(NonZeroU32::new(id).unwrap());
         if let Some(&internal_id) = state.sender_to_internal.get(&value) {
+            if let Some(owner) = state.owners.get(&internal_id)
+                && sandbox != Some(owner.as_str())
+            {
+                return Err(IdError::Foreign);
+            }
             return Ok(ResolvedRequest {
                 value,
                 replacement_target: Some(internal_id),
@@ -114,6 +130,17 @@ impl NotificationSenderIds {
         }
     }
 
+    /// Reserve a live notification for the sandboxed application that sent it.
+    pub(super) fn own(&self, id: InternalNotificationId, app: String) {
+        self.state.lock().unwrap().owners.insert(id, app);
+    }
+
+    /// The sandboxed application a live wire ID belongs to.
+    pub(super) fn owner(&self, wire_id: u32) -> Option<String> {
+        let id = self.internal_id(wire_id)?;
+        self.state.lock().unwrap().owners.get(&id).cloned()
+    }
+
     pub(super) fn internal_id(&self, wire_id: u32) -> Option<InternalNotificationId> {
         let id = SenderNotificationId(NonZeroU32::new(wire_id)?);
         self.state
@@ -135,6 +162,7 @@ impl NotificationSenderIds {
 
     pub(super) fn retire(&self, id: InternalNotificationId) -> Option<SenderNotificationId> {
         let mut state = self.state.lock().unwrap();
+        state.owners.remove(&id);
         let sender_id = state.internal_to_sender.remove(&id)?;
         state.sender_to_internal.remove(&sender_id);
         Some(sender_id)

@@ -26,7 +26,7 @@ exists), **Drop** (no longer needed).
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 16 files, +261/−23 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
-| CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
+| CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes |
 
 Nothing in the repository records an upstream issue or PR for any fork
 (ADR 0001: "No upstream pull request or public fork is published").
@@ -191,9 +191,8 @@ tile sizing/rendering and ScreenCast glue remain the main merge points.
 ## xdg-desktop-portal 1.22.1 frontend
 
 Installed at `/usr/lib/canopa/xdg-desktop-portal`; a systemd drop-in runs it
-only in Canopa sessions. Default descriptor routes ScreenCast, RemoteDesktop
-and Clipboard to Canopa; InputCapture, GlobalShortcuts and Usb need
-`--extra-portals`.
+only in Canopa sessions. The descriptor routes ScreenCast, RemoteDesktop, Clipboard,
+InputCapture, GlobalShortcuts and Usb to Canopa.
 
 | Patch | Change | Why | Upstream main | Verdict |
 | --- | --- | --- | --- | --- |
@@ -208,8 +207,8 @@ Commit `be1026cd` on upstream's 2.4.x branch, after v2.4.20 and before the
 2.4.21 tag. Re-pin to `v2.4.21` when it ships.
 
 Used only by the opt-in Print backend (`--experimental-print`); packaged
-sessions route Print to xdg-desktop-portal-gtk and the system libcups. The
-private `libcups.so.2` is loaded from a sealed memfd by isolated workers
+sessions still route Print to xdg-desktop-portal-gtk. The private `libcups.so.2`,
+installed by the Arch package and the release archive, is loaded from a sealed memfd by isolated workers
 (ADR 0101, 0104). The IPP backend runs only if an administrator configures it.
 The receiver is a test fixture.
 
@@ -227,9 +226,6 @@ The receiver is a test fixture.
 The base contains upstream `950643d9`, which applies `DigestOptions` (DenyMD5
 was silently ignored), so the fork no longer carries that fix. The capability
 marker's version 1 relies on it.
-
-While Print stays opt-in, the release bundle could drop the private runtime and
-keep it as an experimental extra.
 
 ## Suggested order
 

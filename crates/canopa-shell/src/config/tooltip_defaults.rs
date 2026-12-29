@@ -57,6 +57,10 @@ pub fn notifications_default() -> Option<FormatTemplate> {
     Some(template("{label}", &["icon", "value", "label", "state"]))
 }
 
+pub fn privacy_default() -> Option<FormatTemplate> {
+    Some(template("{label}", &["icon", "label"]))
+}
+
 pub fn idle_inhibitor_default() -> Option<FormatTemplate> {
     Some(template("{label}", &["icon", "value", "label", "state"]))
 }

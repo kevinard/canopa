@@ -512,6 +512,16 @@ pub fn duration(seconds: u64) -> String {
     )
 }
 
+/// A place in a track or video: `4:07`, `1:02:09`.
+pub fn playback_time(seconds: u64) -> String {
+    let (hours, minutes, rest) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{rest:02}")
+    } else {
+        format!("{minutes}:{rest:02}")
+    }
+}
+
 /// How long ago `seconds` was, or how far ahead for a negative value
 /// (`now`, `5 minutes ago`, `in 2 hours`, `3 days ago`).
 pub fn relative(seconds: i64) -> String {

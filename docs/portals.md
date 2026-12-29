@@ -112,12 +112,9 @@ for portal clients. It is not a fallback.
 
 ## Opt-in interfaces
 
-The backend always serves InputCapture, GlobalShortcuts and Usb on the bus, but
-the frontend routes an interface only when the descriptor advertises it. The Arch
-packages do not advertise these three. A release archive advertises them when it
-is built with `scripts/package-release.sh ... --desktop-niri RECEIPT
---desktop-frontend RECEIPT --extra-portals`. See
-[Desktop sharing](desktop-sharing.md).
+The interfaces that need Canopa's compositor (screen sharing, remote input, input
+capture, global shortcuts, USB) are on in the Arch packages. A release archive has
+them only with its [desktop-sharing component](desktop-sharing.md#portable-installs).
 
 Print is served only when the backend runs with `--experimental-print`, and it
 is not in the shipped descriptor. See [Printing](printing.md) for the full setup.
@@ -427,7 +424,8 @@ The frontend writes and removes the desktop entry.
 
 ### Lockdown
 
-Lockdown has no dialog. It holds seven switches that the frontend consults
+Lockdown has no dialog. **Settings > Privacy > Applications may use** has the switches
+that are enforced. The backend holds seven switches that the frontend consults
 before running the matching operations:
 
 | Property | When `true` |
@@ -460,6 +458,9 @@ gdbus call --session \
   org.freedesktop.impl.portal.Lockdown disable-camera '<true>'
 ```
 
+The switches limit sandboxed applications. Any program that runs outside a sandbox
+can change them, as `gdbus` does here.
+
 Changes take effect immediately and persist in
 `$XDG_STATE_HOME/canopa/portal/lockdown.sqlite3` (or
 `~/.local/state/canopa/portal/lockdown.sqlite3`). The file is created on the
@@ -467,8 +468,8 @@ first change; without it every switch is `false`.
 
 - `--lockdown-policy FILE` selects another database (an absolute path).
 - `--lockdown-read-only` requires an existing valid database, publishes it and
-  answers every change with AccessDenied. An administrator can supply a fixed
-  policy this way.
+  answers every change with AccessDenied. This is how an administrator enforces a
+  policy: combine it with `--lockdown-policy` and a file only root can write.
 - A malformed, symlinked or oversized (over 1 MiB) database stops the backend
   from starting. On reload it is rejected and the previous switches stay.
 - A tool that edits the database directly must use SQLite transactions and then
@@ -534,8 +535,8 @@ Images are stored as read-only PNGs in `$XDG_CACHE_HOME/canopa/portal/screenshot
 most 128 files and 1 GiB. When recent screenshots fill it, new requests fail.
 Applications that keep screenshots should copy them.
 
-Niri's own screenshot keys (Print, Ctrl+Print, Alt+Print) are separate and save
-to `~/Pictures/Screenshots`.
+The Print key's [screenshot tool](screenshots.md) and Niri's Ctrl+Print and
+Alt+Print are separate and save to `Screenshots` in the pictures folder.
 
 ### Notification
 
@@ -629,5 +630,4 @@ After changing routing, restart the frontend with
 - Background observation relies on numeric process IDs reported by Niri.
 - Background can observe only Flatpak applications; other sandbox formats report a failure.
 - The Wallpaper lock-screen image applies to `canopa-shell lock` only, not to `canopa-lock`.
-- Canopa Settings has no page for the Lockdown switches.
 - Qt applications need the `xdgdesktopportal` platform theme, which the session does not set.

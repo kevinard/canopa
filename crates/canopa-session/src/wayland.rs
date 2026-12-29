@@ -10,7 +10,7 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
-use canopa_config::{Component, Request};
+use canopa_config::{Component, Document, Request};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     output::{OutputHandler, OutputState},
@@ -46,9 +46,17 @@ use wayland_client::{
 };
 
 pub fn check_config(request: Request, component: Component, show_source: bool) -> Result<()> {
-    let result = Settings::load(&request, component);
-    match result {
-        Ok((_, document)) => {
+    let loaded = Settings::load(&request, component).map(|(_, document)| document);
+    report_config(component, loaded, show_source)
+}
+/// Print the check's result as the JSON that `canopa config check` reads.
+pub fn report_config(
+    component: Component,
+    loaded: Result<Document>,
+    show_source: bool,
+) -> Result<()> {
+    match loaded {
+        Ok(document) => {
             println!(
                 "{}",
                 serde_json::json!({"component":component,"source":document.info()})
@@ -257,9 +265,10 @@ fn initialize(
     };
     let accessibility = ui.as_ref().map(|_| {
         let sender = updates.clone();
-        canopa_session_ui::accessibility::Accessibility::new(&fl!("lock-title"), move |request| {
+        let send = canopa_session_ui::accessibility::while_screen_reader_runs(move |request| {
             let _ = sender.send(Update::Accessibility(request));
-        })
+        });
+        canopa_session_ui::accessibility::Accessibility::new(&fl!("lock-title"), send)
     });
     let graphics = canopa_session_ui::presentation::Graphics::new(
         &conn,

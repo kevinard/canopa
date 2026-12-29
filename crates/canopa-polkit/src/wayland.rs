@@ -45,6 +45,7 @@ struct App {
     identities: crate::identity::Worker,
     identity_key: Option<(u64, u32)>,
     identity_epoch: u64,
+    packages: channel::Sender<(u64, String)>,
     input: canopa_session_ui::input::Keyboard,
     handle: LoopHandle<'static, App>,
     qh: QueueHandle<Self>,
@@ -112,7 +113,9 @@ pub fn run(settings: Settings, session: &str, notify: Option<PathBuf>) -> Result
     let identities = crate::identity::Worker::start(move |epoch, identity| {
         let _ = identity_sender.send((epoch, identity));
     });
+    let (packages, package_receiver) = channel::channel();
     let mut app = App {
+        packages,
         identities,
         identity_key: None,
         identity_epoch: 0,
@@ -157,6 +160,17 @@ pub fn run(settings: Settings, session: &str, notify: Option<PathBuf>) -> Result
                     return;
                 }
                 c.identity(identity);
+                app.redraw();
+            }
+        })
+        .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    loop_
+        .handle()
+        .insert_source(package_receiver, |event, _, app: &mut App| {
+            if let Event::Msg((generation, package)) = event
+                && let Some(c) = &mut app.controller
+            {
+                c.package(generation, package);
                 app.redraw();
             }
         })
@@ -328,7 +342,7 @@ impl App {
                         generation,
                         subject_pid: Some(pid),
                         ..
-                    } => Some((*generation, crate::controller::process_name(*pid))),
+                    } => Some((*generation, crate::controller::Subject::read(*pid))),
                     _ => None,
                 };
                 if begin {
@@ -356,8 +370,17 @@ impl App {
                 }
                 if let Some(c) = &mut self.controller {
                     c.event(event);
-                    if let Some((generation, name)) = subject {
-                        c.subject_name(generation, name);
+                    if let Some((generation, subject)) = subject {
+                        if let Some(path) = subject.installed().map(ToOwned::to_owned) {
+                            let packages = self.packages.clone();
+                            // The package database can take a moment to read.
+                            std::thread::spawn(move || {
+                                if let Some(package) = canopa_session_ui::process::package(&path) {
+                                    let _ = packages.send((generation, package));
+                                }
+                            });
+                        }
+                        c.subject(generation, subject);
                     }
                 }
                 if begin

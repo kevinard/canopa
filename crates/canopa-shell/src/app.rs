@@ -189,6 +189,8 @@ pub enum Message {
     VolumeSet(u8),
     /// Quick settings mute button for the default output.
     VolumeToggleMute,
+    /// Quick settings controls of the player shown.
+    Media(crate::modules::media::Event),
     /// Quick settings radios and the BlueZ state behind them.
     QuickToggles(quick_toggles::Event),
     /// A taskbar application was clicked.
@@ -248,6 +250,7 @@ impl Message {
             Message::VolumeAdjust { .. } => "VolumeAdjust",
             Message::VolumeSet(_) => "VolumeSet",
             Message::VolumeToggleMute => "VolumeToggleMute",
+            Message::Media(_) => "Media",
             Message::QuickToggles(_) => "QuickToggles",
             Message::Taskbar(_) => "Taskbar",
             Message::Launch(_) => "Launch",
@@ -278,6 +281,7 @@ impl Message {
             Message::VolumeAdjust { .. } => "VolumeAdjust",
             Message::VolumeSet(_) => "VolumeSet",
             Message::VolumeToggleMute => "VolumeToggleMute",
+            Message::Media(_) => "Media",
             Message::QuickToggles(_) => "QuickToggles",
             Message::Taskbar(_) => "Taskbar",
             Message::Launch(_) => "Launch",
@@ -618,6 +622,7 @@ impl App {
                     canopa_services::audio::DefaultChange::Set(percent.min(100)),
                 ),
             ])),
+            Message::Media(event) => self.handle_media_control(event),
             Message::QuickToggles(event) => self.handle_quick_toggle_event(event),
             Message::Taskbar(event) => self.handle_taskbar_event(event),
             Message::Launch(event) => self.handle_launch_event(event),
