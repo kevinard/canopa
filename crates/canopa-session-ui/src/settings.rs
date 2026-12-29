@@ -400,7 +400,7 @@ impl Settings {
         if self.clock_format.is_empty() {
             canopa_i18n::format::time(now.time())
         } else {
-            now.format(&self.clock_format).to_string()
+            canopa_i18n::format::pattern(now, &self.clock_format)
         }
     }
 
@@ -416,7 +416,7 @@ impl Settings {
                 canopa_i18n::format::Length::Long,
             )
         } else {
-            now.format(&self.date_format).to_string()
+            canopa_i18n::format::pattern(now, &self.date_format)
         }
     }
 

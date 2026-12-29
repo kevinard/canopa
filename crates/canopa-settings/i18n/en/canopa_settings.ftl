@@ -55,7 +55,7 @@ settings-page-sound-keywords = audio, volume, speakers, headphones, headset, mic
 
 settings-page-personal-title = Personalization
 settings-page-personal-description = Choose how your desktop and lock screen look and feel.
-settings-page-personal-keywords = appearance, theme, dark, light, accent, color, wallpaper, background, lock screen, clock, text size, font, motion, animation
+settings-page-personal-keywords = appearance, theme, dark, light, accent, color, wallpaper, background, lock screen, clock, text size, font, icons, cursor, motion, animation
 
 settings-page-accessibility-title = Accessibility
 settings-page-accessibility-description = High contrast, larger text and cursor, reduced motion and the screen reader.
@@ -232,9 +232,9 @@ settings-a11y-orca-started = Orca is starting.
 # $size is in pixels.
 settings-cursor-size-default = Default ({ $size } px)
 settings-cursor-size-pixels = { $size } px
-settings-cursor-size-needs-session = The cursor size is editable in a Canopa session.
-settings-cursor-size-unsaved-input = Save or reload your Keyboard & pointer edits before changing the cursor size.
-settings-cursor-size-applied = Cursor size applied. New windows use it at once.
+settings-cursor-needs-session = The cursor can be changed in a Canopa session.
+settings-cursor-unsaved-input = Save or reload your Keyboard & pointer edits before changing the cursor.
+settings-cursor-applied = Cursor applied. Applications already open may keep the old one.
 settings-motion-windows-label = Reduce window and workspace animations
 settings-motion-windows-hint = Opening, closing and moving windows, and switching workspaces.
 settings-a11y-reduced-motion-hint = Panels, menus and transitions here and in applications that follow the setting.
@@ -277,13 +277,37 @@ settings-personal-wallpaper-file-title = Choose a wallpaper picture
 settings-personal-wallpaper-file-filter = Pictures (JPEG, PNG)
 # $folder is a path.
 settings-personal-wallpaper-hint = Preview and set a picture for each monitor.
-settings-personal-clock-format = Clock format
-settings-personal-date-format = Date format
-settings-personal-format-default = Follows Region & language
-# Under the clock and date format fields.
-settings-personal-formats-hint = Leave a format empty to follow Region & language. Formats use strftime patterns, such as %H:%M.
-settings-personal-font = Font family
-settings-personal-avatar = Avatar image (optional absolute path)
+settings-personal-fonts = Fonts
+settings-personal-font-interface = Interface
+settings-personal-font-monospace = Fixed width
+# The choice of no fixed-width font of one's own.
+settings-personal-font-system = System default
+# The choice of no lock screen font of one's own.
+settings-personal-font-same = Same as the interface
+settings-personal-font-search = Search fonts
+settings-personal-font-none = No installed font matches.
+settings-personal-font-more = { $count ->
+    [one] { $count } more font. Type to find it.
+   *[other] { $count } more fonts. Type to find one.
+}
+settings-personal-icons = Icons
+settings-personal-icons-none = No icon theme is installed.
+settings-personal-icons-applied = Icon theme applied.
+settings-personal-themes-loading = Reading the installed themes…
+settings-personal-cursor = Cursor
+settings-personal-cursor-system = System default
+settings-personal-lock-picture = Picture
+settings-personal-lock-picture-account = Same as your account
+settings-personal-lock-picture-own = Only for the lock screen
+settings-personal-lock-clock = Clock
+settings-personal-lock-date = Date
+settings-personal-lock-font = Font
+settings-personal-format-region = Follows Region & language
+settings-personal-format-custom = Custom…
+settings-personal-format-pattern = Format
+# Under a strftime pattern the person typed; $example is what it gives now.
+settings-personal-format-shows = Shows { $example }
+settings-personal-format-invalid = Not a valid strftime pattern, such as %H:%M.
 settings-personal-edit-lock-widgets = Edit lock screen widgets…
 settings-personal-accent-label = Accent color
 settings-personal-accent-custom = Custom color
@@ -296,7 +320,6 @@ settings-accent-red = Red
 settings-accent-orange = Orange
 settings-accent-yellow = Yellow
 settings-accent-teal = Teal
-settings-personal-lock-advanced = Formats, font and picture
 settings-input-advanced = Variants and keyboard options
 settings-personal-wallpaper-label = Wallpaper
 settings-personal-dimming-label = Background dimming

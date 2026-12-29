@@ -13,7 +13,8 @@ pub const SCHEMA: &str = "org.gnome.desktop.interface";
 pub struct Sources {
     /// GTK's `settings.ini` files, highest precedence first.
     settings: Vec<PathBuf>,
-    /// The session's compositor input include, which holds the cursor size.
+    /// The session's compositor input include, which holds the cursor's theme
+    /// and size.
     input: Option<PathBuf>,
 }
 
@@ -32,16 +33,24 @@ impl Sources {
         self.settings.iter().chain(&self.input)
     }
 
-    fn cursor_size(&self) -> Option<i32> {
-        let text = crate::read(self.input.as_deref()?).ok()?;
-        let document = crate::parse_kdl(&text).ok()?;
-        let size = document
-            .get("cursor")?
-            .children()?
-            .get("xcursor-size")?
-            .get(0)?
-            .as_integer()?;
-        size.try_into().ok().filter(|size| *size > 0)
+    /// The cursor theme and size the compositor draws.
+    fn cursor(&self) -> (Option<String>, Option<i32>) {
+        let read = || {
+            let text = crate::read(self.input.as_deref()?).ok()?;
+            let document = crate::parse_kdl(&text).ok()?;
+            document.get("cursor")?.children().cloned()
+        };
+        let Some(cursor) = read() else {
+            return (None, None);
+        };
+        let value = |name| cursor.get(name).and_then(|node| node.get(0));
+        let theme = value("xcursor-theme").and_then(|theme| theme.as_string());
+        let size = value("xcursor-size").and_then(|size| size.as_integer());
+        (
+            theme.filter(|name| valid_name(name)).map(str::to_owned),
+            size.and_then(|size| size.try_into().ok())
+                .filter(|size| *size > 0),
+        )
     }
 }
 
@@ -59,6 +68,7 @@ pub fn interface(appearance: &Appearance, sources: &Sources) -> Vec<(&'static st
     // GTK sizes fonts in points at 96 dpi.
     let points = typography.body_size.px() * 0.75;
     let text = |value: &str| Value::Text(value.into());
+    let (cursor_theme, cursor_size) = sources.cursor();
     [
         (
             "color-scheme",
@@ -83,13 +93,21 @@ pub fn interface(appearance: &Appearance, sources: &Sources) -> Vec<(&'static st
                 .map(|family| Value::Text(format!("{family} {points}"))),
         ),
         (
+            "monospace-font-name",
+            typography
+                .monospace
+                .as_ref()
+                .map(|family| Value::Text(format!("{family} {points}"))),
+        ),
+        (
             "cursor-theme",
-            setting("gtk-cursor-theme-name").map(Value::Text),
+            cursor_theme
+                .or_else(|| setting("gtk-cursor-theme-name"))
+                .map(Value::Text),
         ),
         (
             "cursor-size",
-            sources
-                .cursor_size()
+            cursor_size
                 .or_else(|| {
                     icon_theme::setting_from_files(
                         &sources.settings,
@@ -164,9 +182,19 @@ mod tests {
         assert_eq!(get(&values, "icon-theme"), text("Papirus"));
         assert_eq!(get(&values, "cursor-theme"), None);
         assert_eq!(get(&values, "cursor-size"), Some(Value::Integer(32)));
-        // The size the compositor draws wins.
-        std::fs::write(&input, "input {}\ncursor {\n    xcursor-size 48\n}\n").unwrap();
-        let values = interface(&Appearance::default(), &sources);
+        // The cursor the compositor draws wins.
+        std::fs::write(
+            &input,
+            "input {}\ncursor {\n    xcursor-theme \"Bibata Ice\"\n    xcursor-size 48\n}\n",
+        )
+        .unwrap();
+        let mut appearance = Appearance::default();
+        std::sync::Arc::make_mut(&mut appearance.customization)
+            .typography
+            .monospace = Some("Hack".into());
+        let values = interface(&appearance, &sources);
+        assert_eq!(get(&values, "cursor-theme"), text("Bibata Ice"));
+        assert_eq!(get(&values, "monospace-font-name"), text("Hack 10.5"));
         assert_eq!(get(&values, "cursor-size"), Some(Value::Integer(48)));
     }
 }

@@ -271,7 +271,8 @@ applications in a sandbox follow Canopa too:
 | `gtk-theme` | `gtk-theme-name` from GTK's `settings.ini`, otherwise `Adwaita-dark` or `Adwaita` |
 | `icon-theme` | The icon theme Canopa uses ([Icons](theme-customization.md#icons)) |
 | `font-name` | The first `typography` family and the body size, in points |
-| `cursor-theme` | `gtk-cursor-theme-name` from `settings.ini` |
+| `monospace-font-name` | The appearance's `monospace` family at the body size, when one is set |
+| `cursor-theme` | The cursor theme chosen in Settings, otherwise `gtk-cursor-theme-name` from `settings.ini` |
 | `cursor-size` | The cursor size chosen in Settings, otherwise `gtk-cursor-theme-size` |
 
 A key without a source is not published. For applications outside a sandbox, the

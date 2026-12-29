@@ -274,12 +274,25 @@ sounds** and its volume write `notifications { sound enabled=... volume=... }` i
 - **Appearance**: light or dark, and the accent color: one of eight presets or any
   `#RRGGBB` under **Custom color**, written to the `appearance` block of
   `config.kdl`. Text size and reduced motion are on the Accessibility page.
+- **Fonts**: the interface font and the fixed-width font, from the installed fonts
+  that draw Latin text, each with a sample. Written by Save to `appearance {
+  typography { family …; monospace … } }`. The families already listed after the first
+  stay as fallbacks. Settings itself uses a new interface font the next time it opens.
+- **Icons**: the installed icon themes, shown by a folder, a document and a picture.
+  Choosing one writes `gtk-icon-theme-name` to `~/.config/gtk-3.0/settings.ini` and
+  `~/.config/gtk-4.0/settings.ini` at once and keeps their other lines.
+- **Cursor**: the installed cursor themes, or the system's. Choosing one applies at
+  once through `niri-input.kdl`; save or reload pending Keyboard & pointer edits first.
+  The cursor's size is on the Accessibility page.
 - **Choose wallpaper…** opens the [wallpaper picker](session-tools.md#picker) on the
   pictures it finds; **From a file…** asks for a JPEG or PNG picture through the file
   chooser and opens the picker on it, among the pictures of its folder.
-- **Lock screen**: background dimming, and under **Formats, font and picture** the
-  clock and date formats (empty follows Region & language), font and avatar image,
-  written to the `lockscreen` block. **Edit lock screen widgets…** opens Widgets.
+- **Lock screen**: the picture (your account's, or another PNG or JPEG of at most
+  2 MB and 2048 pixels a side), the clock and date formats, the font (the interface's,
+  or another) and background dimming, written by Save to the `lockscreen` block. The
+  formats are listed by what they show now. The first follows Region & language;
+  **Custom…** takes a [strftime pattern](configuration.md) such as `%A %-d %B`. **Edit
+  lock screen widgets…** opens Widgets.
 - **Window layout** offers five gap sizes, three ways to center the focused
   column, four widths for new windows, and when the **Window bar** shows: always,
   on demand (it slides in when the pointer touches the top edge or with
@@ -289,8 +302,10 @@ sounds** and its volume write `notifications { sound enabled=... volume=... }` i
 
 The `config.kdl` fields are written by Save and validated by every owner
 (`canopa config check`); the Shell, Notify and the Settings portal reload them, and
-the lock screen uses them at the next lock. The motion and window layout controls
-apply to Niri at once.
+the lock screen uses them at the next lock. The icon and cursor themes, motion and
+window layout controls apply at once. In the Canopa session, GTK applications follow
+the fonts, icons and cursor too
+([GTK applications](theme-customization.md#gtk-applications)).
 
 ## Accessibility
 

@@ -414,7 +414,7 @@ layout testing. `check_catalog` runs in each crate's tests, and
 `scripts/check-i18n.py` rejects untranslated word-like literals in UI code.
 
 Clocks: an explicit Chrono pattern (`time-format`, `lockscreen { clock-format }`)
-is the person's own and is kept; without one, the Shell clock, calendar and lock
+is the person's own and is kept, with day and month names in the locale; without one, the Shell clock, calendar and lock
 screen use the locale's styles. Settings' Date & time page switches recognized
 12- and 24-hour patterns and never rewrites a custom one.
 

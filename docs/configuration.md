@@ -176,7 +176,7 @@ Shared by every application. Summary:
 | `accent` | `"#rrggbb"` | the scheme's accent |
 | `theme` | path to a theme file, relative to this file | none |
 | `palette { ROLE "#rrggbb" }` | color roles | the scheme's colors |
-| `typography { family …; body-size; label-size; title-size }` | fonts and sizes | `"Inter" "sans-serif"`, 14, 12, 20 |
+| `typography { family …; monospace; body-size; label-size; title-size }` | fonts and sizes | `"Inter" "sans-serif"`, fontconfig's, 14, 12, 20 |
 | `text-scale` | integer percentage, 100 to 150 | 100 |
 | `high-contrast` | `#true` / `#false` | `#false` |
 | `reduced-motion` | `#true` / `#false` | `#false` |
@@ -454,7 +454,7 @@ provider with a built-in name replaces the built-in one. See
 patterns. Without them, clocks follow the session language's formats and hour
 cycle (`14:30` in French, `2:30 PM` in US English). Settings' 12/24-hour switch
 writes explicit patterns. Invalid directives fail validation; write `%%` for a
-literal percent. Formats with seconds or fractions update every second; others
+literal percent. Names of days and months are in the formats' language. Formats with seconds or fractions update every second; others
 update at the minute. The clock's calendar starts weeks on the region's first
 weekday.
 
