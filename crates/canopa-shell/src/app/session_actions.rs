@@ -254,9 +254,9 @@ impl App {
         }
     }
 
-    /// Whether a module's click leads to an action logind offers. A button
-    /// whose session action, directly or through its confirmation menu, is
-    /// refused is hidden.
+    /// Whether a module's click leads somewhere. A button is hidden when logind
+    /// refuses its session action (directly or through its confirmation menu),
+    /// or when the machine lacks the hardware its panel controls.
     pub(super) fn module_offered(&self, id: &crate::modules::ModuleId) -> bool {
         let capabilities = &self.session.capabilities;
         match self
@@ -274,6 +274,12 @@ impl App {
                     || menu.items.iter().any(|item| {
                         !matches!(item.action, Some(PanelAction::Session(action)) if !capabilities.offers(action))
                     })
+            }
+            // Only plain buttons: a status module hides on its own state.
+            Some(PanelAction::OpenProvider(name))
+                if self.modules.kind_for(id) == Some(crate::modules::ModuleKind::Button) =>
+            {
+                self.provider_hardware_present(name)
             }
             _ => true,
         }

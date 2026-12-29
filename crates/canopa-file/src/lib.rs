@@ -8,6 +8,7 @@ pub mod icon_theme;
 pub mod mime;
 pub mod picker;
 pub mod private_state;
+pub mod recent;
 pub mod watch;
 use std::io::Read;
 use std::path::Path;

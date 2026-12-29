@@ -1,7 +1,7 @@
 //! Recently used files from the desktop's shared `recently-used.xbel`
 //! (ADR0176), the list GTK, Qt and most applications record opened files in.
-//! Files reads it, and records the documents it opens with an application
-//! (ADR0178), as GTK applications do.
+//! Files and the launcher read it, and Files records the documents it opens with
+//! an application (ADR0178), as GTK applications do.
 use std::{
     fs,
     io::{self, Read, Write},

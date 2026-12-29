@@ -1066,7 +1066,10 @@ mod config_tests {
             states::NETWORK,
             &["full", "limited", "none", "unknown", "connected", "portal"]
         );
-        assert_eq!(states::WORKSPACES, &["focused", "active", "inactive"]);
+        assert_eq!(
+            states::WORKSPACES,
+            &["focused", "active", "inactive", "urgent"]
+        );
         assert!(states::EMPTY.is_empty());
     }
 }

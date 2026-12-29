@@ -83,7 +83,13 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
 ''')
     (output / "fixture.kdl").write_text(config.read_text())
     session.start_niri('animations { off; }\nxwayland-satellite { off; }\nhotkey-overlay { skip-at-startup; }\n', scale=scale)
-    session.env["PATH"] = str(binary_dir) + os.pathsep + str(files_binary.parent) + os.pathsep + session.env["PATH"]
+    # A stand-in terminal, which runs the command it is given.
+    terminal = runtime / "terminal/xdg-terminal-exec"
+    terminal.parent.mkdir()
+    in_terminal = runtime / "in-terminal"
+    terminal.write_text(f'#!/bin/sh\ntouch {in_terminal}\nexec "$@" </dev/null\n')
+    terminal.chmod(0o755)
+    session.env["PATH"] = str(terminal.parent) + os.pathsep + str(binary_dir) + os.pathsep + str(files_binary.parent) + os.pathsep + session.env["PATH"]
     files_process = session.start([str(files_binary), "--daemon", "--defaults"], "files.log")
     session.wait_for(lambda: "true" in session.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", "org.freedesktop.FileManager1"]), "Files reveal service", timeout=45)
     session.start(["wtype", "-s", "600000"], "keyboard.log")
@@ -270,6 +276,43 @@ modules {{ module "launcher" {{ type "button"; label "Launcher"; icon "L";
         session.wait_for_layers(1)
         session.wait_for(opened.exists,"browser URL handoff")
         assert json.loads(opened.read_text()) == [expected], opened.read_text()
+    opened.unlink(missing_ok=True)
+    open_query("zorblax quuxle")
+    session.run(["grim",str(output / "web-fallback.png")])
+    assert not opened.exists(),"an unmatched query must not search by itself"
+    session.run(["wtype","-k","Return"])
+    session.wait_for_layers(1)
+    session.wait_for(opened.exists,"web search for an unmatched query")
+    assert json.loads(opened.read_text()) == ["https://example.test/search?q=zorblax%20quuxle"]
+
+    recent = runtime / "data/recently-used.xbel"
+    recent.write_text('<?xml version="1.0"?><xbel version="1.0">' + "".join(
+        f'<bookmark href="{path.as_uri()}" modified="{time}"/>' for path, time in [
+            (target, "2026-01-02T00:00:00Z"), (files / "gone.txt", "2026-01-03T00:00:00Z")]) + "</xbel>")
+    opened.unlink(missing_ok=True)
+    open_query("recent needle")
+    session.run(["grim",str(output / "recent.png")])
+    session.run(["wtype","-k","Return"])
+    session.wait_for_layers(1)
+    session.wait_for(opened.exists,"recent file")
+    from urllib.parse import unquote, urlparse
+    recent_file = json.loads(opened.read_text())[0]
+    assert unquote(urlparse(recent_file).path) == str(target) if recent_file.startswith("file:") else recent_file == str(target)
+
+    # The first action runs in a terminal and the second one without.
+    ran = runtime / "ran"
+    for keys, terminal_used in [(["-k","Return"],True),(["-M","ctrl","-k","Return","-m","ctrl"],False)]:
+        ran.unlink(missing_ok=True)
+        in_terminal.unlink(missing_ok=True)
+        open_query(f"> echo done > {ran}")
+        time.sleep(.5)
+        assert not ran.exists(),"a command must not run while it is typed"
+        session.run(["grim",str(output / "command.png")])
+        session.run(["wtype",*keys])
+        session.wait_for_layers(1)
+        session.wait_for(ran.exists,"typed command")
+        assert in_terminal.exists() == terminal_used
+
     for query, expected in [("timestamp 0","1970-01-01T00:00:00Z"),("date tomorrow",None),("time in Tokyo",None)]:
         open_query(query)
         session.run(["wtype","-k","Return"])

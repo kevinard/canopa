@@ -1898,6 +1898,7 @@ mod tests {
                         percentage: 67.0,
                         power_state: crate::modules::battery::BatteryPowerState::Charging,
                         present: true,
+                        ..Default::default()
                     },
                 ),
             ));
@@ -2272,6 +2273,7 @@ mod tests {
                     percentage: 91.0,
                     power_state: crate::modules::battery::BatteryPowerState::Discharging,
                     present: true,
+                    ..Default::default()
                 },
             )),
         )]);
@@ -2319,11 +2321,12 @@ mod tests {
         let (mut app, _) = App::boot(config, vec![]);
 
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Battery(
-            BatteryEvent::StateChanged {
+            BatteryEvent::StateChanged(crate::modules::battery::BatteryState {
                 percentage: 42.0,
                 power_state: crate::modules::battery::BatteryPowerState::Discharging,
                 present: true,
-            },
+                ..Default::default()
+            }),
         )));
 
         for id in ["battery", "battery2"] {
@@ -2678,11 +2681,12 @@ mod tests {
     fn battery_state_changed_updates_module() {
         let mut app = make_battery_app();
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Battery(
-            BatteryEvent::StateChanged {
+            BatteryEvent::StateChanged(crate::modules::battery::BatteryState {
                 percentage: 72.0,
                 power_state: crate::modules::battery::BatteryPowerState::Discharging,
                 present: true,
-            },
+                ..Default::default()
+            }),
         )));
         let id = ModuleId::new("battery");
         match app.modules.state(&id) {
@@ -2698,11 +2702,12 @@ mod tests {
     fn missing_system_bus_immediately_invalidates_populated_battery_state() {
         let mut app = make_battery_app();
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Battery(
-            BatteryEvent::StateChanged {
+            BatteryEvent::StateChanged(crate::modules::battery::BatteryState {
                 percentage: 72.0,
                 power_state: crate::modules::battery::BatteryPowerState::Discharging,
                 present: true,
-            },
+                ..Default::default()
+            }),
         )));
         assert!(matches!(
             app.modules.state(&ModuleId::new("battery")),
@@ -2741,11 +2746,12 @@ mod tests {
         ));
 
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Battery(
-            BatteryEvent::StateChanged {
+            BatteryEvent::StateChanged(crate::modules::battery::BatteryState {
                 percentage: 74.0,
                 power_state: crate::modules::battery::BatteryPowerState::Charging,
                 present: true,
-            },
+                ..Default::default()
+            }),
         )));
 
         match app.modules.state(&ModuleId::new("battery")) {
@@ -2761,11 +2767,12 @@ mod tests {
     fn battery_state_not_updated_without_battery_module() {
         let (mut app, _) = App::boot(Config::default(), vec![]);
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Battery(
-            BatteryEvent::StateChanged {
+            BatteryEvent::StateChanged(crate::modules::battery::BatteryState {
                 percentage: 50.0,
                 power_state: crate::modules::battery::BatteryPowerState::Charging,
                 present: true,
-            },
+                ..Default::default()
+            }),
         )));
         let id = ModuleId::new("battery");
         assert!(app.modules.state(&id).is_none());

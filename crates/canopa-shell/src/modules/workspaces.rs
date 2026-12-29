@@ -106,31 +106,67 @@ pub(crate) fn menu_tree(
     }
 }
 
-/// Returns `(background, foreground)` colours for a workspace pill.
-///
-/// Focused workspace: accent background with base-coloured text.
-/// Active (visible on its output) but not globally focused: surface1 background with normal text
-/// and a contrasting outline from `pill_border`.
-/// Inactive workspace: transparent background with normal text colour.
-fn pill_colors(is_focused: bool, is_active: bool) -> (iced::Color, iced::Color) {
-    if is_focused {
-        (theme::palette().accent, theme::palette().on_accent)
-    } else if is_active {
-        (theme::palette().raised, theme::palette().text)
-    } else {
-        (iced::Color::TRANSPARENT, theme::palette().text)
-    }
+/// How a workspace pill is painted.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PillStyle {
+    background: iced::Color,
+    text: iced::Color,
+    border: iced::Color,
 }
 
-fn pill_border(is_focused: bool, is_active: bool) -> iced::Border {
-    iced::Border {
-        color: if is_active && !is_focused {
-            theme::palette().muted
-        } else {
-            iced::Color::TRANSPARENT
-        },
-        width: 1.0,
-        radius: 14.0.into(),
+/// Fill grades the states: accent for the focused workspace, a raised and
+/// outlined pill for the one shown on another output, a soft pill when
+/// occupied, and a faint one when empty. A window asking for attention tints
+/// and outlines its workspace in the warning colour; the focused one, already
+/// in view, only gets the outline.
+fn pill_style(workspace: &niri_ipc::Workspace) -> PillStyle {
+    let palette = theme::palette();
+    let mut style = if workspace.is_focused {
+        PillStyle {
+            background: palette.accent,
+            text: palette.on_accent,
+            border: iced::Color::TRANSPARENT,
+        }
+    } else if workspace.active_window_id.is_none() {
+        PillStyle {
+            background: palette.text.scale_alpha(0.08),
+            text: palette.muted,
+            border: iced::Color::TRANSPARENT,
+        }
+    } else if workspace.is_active {
+        PillStyle {
+            background: palette.raised,
+            text: palette.text,
+            border: palette.muted,
+        }
+    } else {
+        PillStyle {
+            background: palette.text.scale_alpha(0.12),
+            text: palette.text,
+            border: iced::Color::TRANSPARENT,
+        }
+    };
+    if workspace.is_urgent {
+        style.border = palette.warning;
+        if !workspace.is_focused {
+            style.background = palette.warning.scale_alpha(0.3);
+            style.text = palette.text;
+        }
+    }
+    style
+}
+
+impl PillStyle {
+    fn container(self) -> iced::widget::container::Style {
+        iced::widget::container::Style {
+            background: Some(iced::Background::Color(self.background)),
+            border: iced::Border {
+                color: self.border,
+                width: 1.0,
+                radius: 14.0.into(),
+            },
+            ..Default::default()
+        }
     }
 }
 
@@ -232,26 +268,9 @@ impl WorkspaceItemModule {
         bar_style: &crate::config::Style,
     ) -> iced::Element<'static, crate::app::Message> {
         use iced::widget::container;
-        use iced::{Alignment, Background, Length};
+        use iced::{Alignment, Length};
 
-        let (mut bg, mut fg) = pill_colors(self.workspace.is_focused, self.workspace.is_active);
-        // Occupied workspaces are soft pills; an empty one recedes to its number.
-        if !self.workspace.is_focused {
-            if self.workspace.active_window_id.is_some() {
-                if bg == iced::Color::TRANSPARENT {
-                    bg = theme::palette().text.scale_alpha(0.12);
-                }
-            } else {
-                fg = theme::palette().muted;
-            }
-        }
-        let mut border = pill_border(self.workspace.is_focused, self.workspace.is_active);
-        // Fill grades the states: accent for the focused workspace, a soft
-        // pill when occupied, and a faint one when empty.
-        if !self.workspace.is_focused && self.workspace.active_window_id.is_none() {
-            bg = theme::palette().text.scale_alpha(0.08);
-            border.color = iced::Color::TRANSPARENT;
-        }
+        let pill = pill_style(&self.workspace);
         let ws_num = self.workspace.idx as u32;
         let label_cfg = self.config.workspaces.get(&ws_num);
         let configured_icon = label_cfg.and_then(|c| c.icon.as_deref());
@@ -269,17 +288,13 @@ impl WorkspaceItemModule {
                 return container(crate::modules::view::styled_segments_row(
                     segments,
                     crate::theme::label_size() as u32,
-                    fg,
+                    pill.text,
                 ))
                 .width(32)
                 .height(Length::Fill)
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
-                .style(move |_theme| container::Style {
-                    background: Some(Background::Color(bg)),
-                    border,
-                    ..Default::default()
-                })
+                .style(move |_theme| pill.container())
                 .into();
             }
             let content = formatted
@@ -296,43 +311,35 @@ impl WorkspaceItemModule {
                 } else {
                     crate::theme::label_size() as u32
                 },
-                fg,
+                pill.text,
                 crate::modules::view::fallback_resolved_style(bar_style),
             ))
             .width(32)
             .height(Length::Fill)
             .align_x(Alignment::Center)
             .align_y(Alignment::Center)
-            .style(move |_theme| container::Style {
-                background: Some(Background::Color(bg)),
-                border,
-                ..Default::default()
-            })
+            .style(move |_theme| pill.container())
             .into()
         } else {
             if let Some(segments) = styled {
                 return container(crate::modules::view::styled_segments_row(
                     segments,
                     crate::theme::label_size() as u32,
-                    fg,
+                    pill.text,
                 ))
                 .width(Length::Fill)
                 .height(30)
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
                 .padding([0, 6])
-                .style(move |_theme| container::Style {
-                    background: Some(Background::Color(bg)),
-                    border,
-                    ..Default::default()
-                })
+                .style(move |_theme| pill.container())
                 .into();
             }
             if let Some(content) = formatted.map(|segments| segments.join(" ")) {
                 return container(crate::modules::view::styled_segment_text(
                     content,
                     crate::theme::label_size() as u32,
-                    fg,
+                    pill.text,
                     crate::modules::view::fallback_resolved_style(bar_style),
                 ))
                 .width(Length::Fill)
@@ -340,11 +347,7 @@ impl WorkspaceItemModule {
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center)
                 .padding([0, 6])
-                .style(move |_theme| container::Style {
-                    background: Some(Background::Color(bg)),
-                    border,
-                    ..Default::default()
-                })
+                .style(move |_theme| pill.container())
                 .into();
             }
             let icon_str = configured_icon;
@@ -356,14 +359,14 @@ impl WorkspaceItemModule {
                 parts.push(crate::modules::view::styled_segment_text(
                     icon.to_string(),
                     ICON_SIZE,
-                    fg,
+                    pill.text,
                     style,
                 ));
             } else {
                 parts.push(crate::modules::view::styled_segment_text(
                     format!("{ws_num}"),
                     13,
-                    fg,
+                    pill.text,
                     crate::config::ResolvedStyle {
                         weight: style.weight.or(Some(crate::config::Weight::Bold)),
                         ..style
@@ -374,12 +377,12 @@ impl WorkspaceItemModule {
                 parts.push(crate::modules::view::styled_segment_text(
                     lbl.to_string(),
                     crate::theme::label_size() as u32,
-                    fg,
+                    pill.text,
                     style,
                 ));
             }
 
-            let pill = container(
+            let content = container(
                 iced::widget::row(parts)
                     .spacing(4)
                     .align_y(Alignment::Center),
@@ -393,12 +396,8 @@ impl WorkspaceItemModule {
             .align_x(Alignment::Center)
             .align_y(Alignment::Center)
             .padding([0, 6])
-            .style(move |_theme| container::Style {
-                background: Some(Background::Color(bg)),
-                border,
-                ..Default::default()
-            });
-            container(pill)
+            .style(move |_theme| pill.container());
+            container(content)
                 .width(Length::Fill)
                 .align_x(Alignment::Center)
                 .into()
@@ -412,26 +411,9 @@ impl WorkspaceItemModule {
         rotation: crate::config::ResolvedContentRotation,
     ) -> Option<iced::Element<'static, crate::app::Message>> {
         use iced::widget::container;
-        use iced::{Alignment, Background, Length};
+        use iced::{Alignment, Length};
 
-        let (mut bg, mut fg) = pill_colors(self.workspace.is_focused, self.workspace.is_active);
-        // Occupied workspaces are soft pills; an empty one recedes to its number.
-        if !self.workspace.is_focused {
-            if self.workspace.active_window_id.is_some() {
-                if bg == iced::Color::TRANSPARENT {
-                    bg = theme::palette().text.scale_alpha(0.12);
-                }
-            } else {
-                fg = theme::palette().muted;
-            }
-        }
-        let mut border = pill_border(self.workspace.is_focused, self.workspace.is_active);
-        // Fill grades the states: accent for the focused workspace, a soft
-        // pill when occupied, and a faint one when empty.
-        if !self.workspace.is_focused && self.workspace.active_window_id.is_none() {
-            bg = theme::palette().text.scale_alpha(0.08);
-            border.color = iced::Color::TRANSPARENT;
-        }
+        let pill = pill_style(&self.workspace);
         let mode = if horizontal {
             crate::config::FormatMode::Horizontal
         } else {
@@ -441,7 +423,7 @@ impl WorkspaceItemModule {
         let content = crate::modules::view::formatted_segments_content(
             segments,
             crate::theme::label_size() as u32,
-            fg,
+            pill.text,
             rotation,
         );
 
@@ -452,11 +434,7 @@ impl WorkspaceItemModule {
                     .height(Length::Fill)
                     .align_x(Alignment::Center)
                     .align_y(Alignment::Center)
-                    .style(move |_theme| container::Style {
-                        background: Some(Background::Color(bg)),
-                        border,
-                        ..Default::default()
-                    })
+                    .style(move |_theme| pill.container())
                     .into(),
             )
         } else {
@@ -467,11 +445,7 @@ impl WorkspaceItemModule {
                     .align_x(Alignment::Center)
                     .align_y(Alignment::Center)
                     .padding([0, 6])
-                    .style(move |_theme| container::Style {
-                        background: Some(Background::Color(bg)),
-                        border,
-                        ..Default::default()
-                    })
+                    .style(move |_theme| pill.container())
                     .into(),
             )
         }
@@ -485,13 +459,24 @@ impl WorkspaceItemModule {
         surface_output.is_empty() || self.workspace.output.as_deref() == Some(surface_output)
     }
 
-    fn state_key(&self) -> &'static str {
+    /// Where the workspace stands on its output, whatever its windows ask for.
+    fn place_key(&self) -> &'static str {
         if self.workspace.is_focused {
             "focused"
         } else if self.workspace.is_active {
             "active"
         } else {
             "inactive"
+        }
+    }
+
+    /// The state formats style by: urgency replaces the place of a workspace
+    /// that is not focused.
+    fn state_key(&self) -> &'static str {
+        if self.workspace.is_urgent && !self.workspace.is_focused {
+            "urgent"
+        } else {
+            self.place_key()
         }
     }
 
@@ -636,6 +621,10 @@ impl crate::modules::render::ModuleRender for WorkspaceItemModule {
     ) -> Vec<(&'static str, String)> {
         let mut values = self.format_values();
         if self.workspace.is_urgent {
+            // Say where the workspace is as well as that it is urgent.
+            if let Some((_, state)) = values.iter_mut().find(|(key, _)| *key == "state") {
+                *state = self.place_key().to_owned();
+            }
             values.push(("urgent", "true".into()));
         }
         values
@@ -831,24 +820,49 @@ mod tests {
     }
 
     #[test]
-    fn pill_colors_focused_returns_accent_base() {
-        let (bg, fg) = pill_colors(true, true);
-        assert_eq!(bg, theme::palette().accent);
-        assert_eq!(fg, theme::palette().on_accent);
+    fn pills_grade_focus_occupancy_and_urgency() {
+        let palette = theme::palette();
+        let mut workspace = make_workspace(1, true);
+        assert_eq!(pill_style(&workspace).background, palette.accent);
+        assert_eq!(pill_style(&workspace).text, palette.on_accent);
+
+        workspace.is_focused = false;
+        assert_eq!(pill_style(&workspace).text, palette.muted, "empty");
+        workspace.active_window_id = Some(1);
+        assert_eq!(pill_style(&workspace).background, palette.raised);
+        assert_eq!(pill_style(&workspace).border, palette.muted);
+        workspace.is_active = false;
+        let calm = pill_style(&workspace);
+        assert_eq!(calm.border, iced::Color::TRANSPARENT);
+
+        workspace.is_urgent = true;
+        let urgent = pill_style(&workspace);
+        assert_eq!(urgent.border, palette.warning);
+        assert_ne!(urgent.background, calm.background);
+        workspace.is_focused = true;
+        assert_eq!(pill_style(&workspace).background, palette.accent);
+        assert_eq!(pill_style(&workspace).border, palette.warning);
     }
 
     #[test]
-    fn pill_colors_active_not_focused_returns_surface1_text() {
-        let (bg, fg) = pill_colors(false, true);
-        assert_eq!(bg, theme::palette().raised);
-        assert_eq!(fg, theme::palette().text);
-    }
+    fn urgency_is_a_format_state_until_the_workspace_is_focused() {
+        let mut workspace = make_workspace(1, false);
+        workspace.is_active = true;
+        workspace.is_urgent = true;
+        let mut module =
+            WorkspaceItemModule::new(workspace.clone(), Default::default(), "workspaces".into());
+        assert_eq!(module.state_key(), "urgent");
+        let spoken = module.accessible_values(&crate::modules::ModuleState::Empty);
+        assert!(spoken.contains(&("state", "active".into())));
+        assert!(spoken.contains(&("urgent", "true".into())));
 
-    #[test]
-    fn pill_colors_inactive_returns_transparent_text() {
-        let (bg, fg) = pill_colors(false, false);
-        assert_eq!(bg, iced::Color::TRANSPARENT);
-        assert_eq!(fg, theme::palette().text);
+        workspace.is_focused = true;
+        module.update_workspace(&workspace);
+        assert_eq!(module.state_key(), "focused");
+        workspace.is_focused = false;
+        workspace.is_urgent = false;
+        module.update_workspace(&workspace);
+        assert_eq!(module.state_key(), "active");
     }
 
     // --- Story 4.3 tests: WorkspacesConfig ---
