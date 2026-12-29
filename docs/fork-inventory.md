@@ -191,9 +191,8 @@ tile sizing/rendering and ScreenCast glue remain the main merge points.
 ## xdg-desktop-portal 1.22.1 frontend
 
 Installed at `/usr/lib/canopa/xdg-desktop-portal`; a systemd drop-in runs it
-only in Canopa sessions. Default descriptor routes ScreenCast, RemoteDesktop
-and Clipboard to Canopa; InputCapture, GlobalShortcuts and Usb need
-`--extra-portals`.
+only in Canopa sessions. The descriptor routes ScreenCast, RemoteDesktop, Clipboard,
+InputCapture, GlobalShortcuts and Usb to Canopa.
 
 | Patch | Change | Why | Upstream main | Verdict |
 | --- | --- | --- | --- | --- |

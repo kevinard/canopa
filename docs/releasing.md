@@ -47,16 +47,14 @@ Optional components:
 | --- | --- |
 | `--cups-runtime RECEIPT` | the private CUPS client used by the opt-in Print portal (`lib/canopa/print/`); see [printing](printing.md) |
 | `--cups-ipp-backend RECEIPT` | the matching IPP backend (requires `--cups-runtime`) |
-| `--desktop-niri RECEIPT --desktop-frontend RECEIPT` | the forked compositor and portal frontend for screen sharing, with the extended portal descriptor, routing fragment and frontend service override; see [desktop sharing](desktop-sharing.md) |
-| `--extra-portals` | with the desktop-sharing companions, also advertise InputCapture, GlobalShortcuts and Usb |
+| `--desktop-niri RECEIPT --desktop-frontend RECEIPT` | the forked compositor and portal frontend for desktop sharing, with the extended portal descriptor, routing fragment and frontend service override; see [desktop sharing](desktop-sharing.md) |
 
 Each `RECEIPT` is the `canopa-build.json` written by the corresponding builder
 (`scripts/build-cups-authentication.py`, `build-print-ipp-backend.py`,
 `build-niri.py`, `build-xdg-portal-compat.py`); packaging accepts only receipts of
 the pinned fork commits. `smoke-release.sh ARCHIVE` checks the archive contents
-and documentation links; add `--require-print-runtime`, `--require-print-backend`,
-`--require-desktop-sharing` or `--require-extra-portals` to require the optional
-parts. It needs `desktop-file-validate`.
+and documentation links; add `--require-print-runtime`, `--require-print-backend` or
+`--require-desktop-sharing` to require the optional parts. It needs `desktop-file-validate`.
 
 The tag workflow builds the archive with the Print runtime and backend; it does
 not include the desktop-sharing companions.
