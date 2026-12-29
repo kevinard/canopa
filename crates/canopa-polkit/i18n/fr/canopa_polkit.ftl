@@ -38,6 +38,17 @@ polkit-fact-requester = Demandé par
 polkit-fact-publisher = Source de la règle
 polkit-checking = Vérification…
 polkit-requested-by = Demandé par { $name }
+# The card about the requesting program.
+# $package is the name of a software package.
+polkit-program-package = Installé par { $package }
+polkit-program-installed = Installé pour tous les utilisateurs
+# For Python, a shell and other programs that run scripts.
+polkit-program-scripts = Il peut exécuter n’importe quel script, vérifiez ce que vous avez lancé
+polkit-program-replaced = Mis à jour ou supprimé depuis son lancement
+polkit-program-other = Ce programme n’est pas installé
+polkit-program-unknown = Programme inconnu
+# $name is what the program calls itself.
+polkit-program-claims = Il se présente comme « { $name } »
 polkit-admin-required = Compte administrateur
 # Label of the password field when PAM asks for a plain password.
 polkit-admin-password = Mot de passe administrateur
