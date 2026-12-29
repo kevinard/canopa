@@ -7,6 +7,8 @@ rust-version.workspace = true
 license = "MIT"
 
 [features]
+# Bounded image downloads (rustls); only consumers of web addresses opt in.
+remote = ["dep:reqwest", "dep:tokio", "dep:url"]
 svg = ["dep:resvg"]
 
 [[test]]
@@ -16,7 +18,10 @@ path = "tests/integration.rs"
 [dependencies]
 canopa-file.workspace = true
 image.workspace = true
+reqwest = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
 
 [dev-dependencies]
 image = { workspace = true, features = ["gif", "webp"] }

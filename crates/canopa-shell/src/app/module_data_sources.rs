@@ -218,9 +218,10 @@ impl ModuleDataSourceRuntime {
     pub(super) fn handle_media_event(
         &mut self,
         snapshot: canopa_shell::media::Snapshot,
+        artwork: Option<iced::widget::image::Handle>,
     ) -> ModuleDataSourceTransition {
         if snapshot.available {
-            self.apply_source_state(ModuleDataSourceState::Media(snapshot))
+            self.apply_source_state(ModuleDataSourceState::Media(snapshot, artwork))
         } else {
             self.mark_unavailable(ModuleDataSourceIdentity::Media)
         }

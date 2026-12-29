@@ -8,6 +8,9 @@ pub struct Snapshot {
     pub players: Vec<Player>,
     pub selected: Option<PlayerId>,
     pub pinned: bool,
+    /// The current track's picture, a local file; none until it is fetched.
+    #[serde(default)]
+    pub artwork: Option<String>,
 }
 
 impl Snapshot {
@@ -47,6 +50,12 @@ pub enum Request {
         player: PlayerId,
         track: String,
         operation: Operation,
+    },
+    /// Move the track shown to a position, in milliseconds.
+    Seek {
+        player: PlayerId,
+        track: String,
+        position_ms: u64,
     },
 }
 

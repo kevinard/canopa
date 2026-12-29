@@ -899,6 +899,23 @@ pub(crate) enum PanelControlEnd {
     Status(String),
 }
 
+/// The round "details" mark every row that opens a panel ends with.
+pub(super) fn circled_chevron<'a>() -> Element<'a, Message> {
+    let color = crate::theme::palette().text;
+    container(
+        crate::theme::text(canopa_ui::direction::forward_chevron())
+            .size(18)
+            .color(color),
+    )
+    .center(30)
+    .style(move |_| {
+        container::Style::default()
+            .background(color.scale_alpha(0.08))
+            .border(iced::Border::default().rounded(15))
+    })
+    .into()
+}
+
 pub(crate) fn panel_control<'a>(
     icon: &'static [u8],
     title: impl Into<String>,
@@ -1011,21 +1028,6 @@ pub(crate) fn panel_control<'a>(
         (palette.on_accent, palette.accent)
     } else {
         (palette.text, palette.text.scale_alpha(0.09))
-    };
-    // The round "details" mark every row that opens a panel ends with.
-    let circled_chevron = || -> Element<'_, Message> {
-        container(
-            crate::theme::text(canopa_ui::direction::forward_chevron())
-                .size(18)
-                .color(palette.text),
-        )
-        .center(30)
-        .style(move |_| {
-            container::Style::default()
-                .background(palette.text.scale_alpha(0.08))
-                .border(iced::Border::default().rounded(15))
-        })
-        .into()
     };
     let trailing: Element<'_, Message> = match end {
         PanelControlEnd::NavigateSwitch { on, toggle } => {

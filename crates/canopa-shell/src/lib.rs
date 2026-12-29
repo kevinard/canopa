@@ -9,7 +9,7 @@ pub mod external_panel {
     #[cfg(feature = "desktop")]
     pub mod canopa;
     #[cfg(feature = "desktop")]
-    mod canopa_images;
+    pub mod canopa_images;
     pub mod protocol;
 }
 
