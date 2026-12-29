@@ -947,6 +947,8 @@ mod tests {
                 window_offset_in_tile: (0.0, 0.0),
                 pinned: None,
                 in_scratchpad: false,
+                column_display: None,
+                is_hidden_tab: false,
             },
             focus_timestamp: Some(niri_ipc::Timestamp {
                 secs: focus_secs,

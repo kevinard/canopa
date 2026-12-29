@@ -274,6 +274,7 @@ shell-a11y-minimap-empty = no windows
 shell-a11y-layout-announcer = Window layout
 shell-a11y-layout-column = Column { $column } of { $columns }
 shell-a11y-layout-tile = window { $tile } of { $tiles }
+shell-a11y-layout-tab = tab { $tab } of { $tabs }
 shell-a11y-layout-workspace = workspace { $workspace }
 shell-a11y-minimap-floating = { $count ->
     [one] { $count } floating window

@@ -381,6 +381,9 @@ pub(super) fn module_summary(
                 ));
             }
             parts.extend(get("title").map(str::to_owned));
+            if let (Some(tab), Some(tabs)) = (number("tab"), number("tabs")) {
+                parts.push(fl!("shell-a11y-layout-tab", tab = tab, tabs = tabs));
+            }
             match get("pinned") {
                 Some("left") => parts.push(fl!("shell-a11y-minimap-pinned-left")),
                 Some("right") => parts.push(fl!("shell-a11y-minimap-pinned-right")),

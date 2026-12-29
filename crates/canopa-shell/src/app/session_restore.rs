@@ -1,7 +1,7 @@
 //! Window session restore: while `windows { restore #true; }` is set, the
 //! Shell keeps a record of the open applications and where they sit in
 //! Niri's layout, and at the start of the next session starts them again in
-//! the same workspaces and columns at the same window widths, through Niri's
+//! the same workspaces, columns and pins at the same window widths, through Niri's
 //! `SpawnPlaced` (the Canopa fork). Only applications with a desktop entry are
 //! recorded; the windows of a stacked column after its first and dialogs are
 //! left out, because a placement cannot stack windows or recreate dialogs.
@@ -53,6 +53,9 @@ pub(crate) struct SavedWindow {
     /// proportion would shrink a little every session; a fixed width does not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<i32>,
+    /// The edge of the view the window's column is pinned to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pinned: Option<niri_ipc::PinSide>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -143,6 +146,7 @@ pub(crate) fn record(niri: &NiriState, applications: &[DesktopApplication]) -> S
             workspace_name: workspace.name.clone(),
             column,
             width,
+            pinned: window.layout.pinned,
         });
         if saved.len() == MAX_WINDOWS {
             break;
@@ -195,6 +199,7 @@ pub(crate) fn placements(record: &SessionRecord) -> Vec<(String, niri_ipc::Place
                         .map(niri_ipc::SizeChange::SetFixed),
                     display: None,
                     floating: Some(window.column.is_none()),
+                    pinned: window.pinned,
                 },
             )
         })
@@ -349,6 +354,7 @@ pub(crate) fn template_placements(
                     width: app.width_percent.map(niri_ipc::SizeChange::SetProportion),
                     display: None,
                     floating: Some(false),
+                    pinned: None,
                 },
             )
         })
@@ -507,6 +513,8 @@ mod tests {
                 window_offset_in_tile: (0.0, 0.0),
                 pinned: None,
                 in_scratchpad: false,
+                column_display: None,
+                is_hidden_tab: false,
             },
             focus_timestamp: None,
         }
@@ -569,6 +577,32 @@ mod tests {
     }
 
     #[test]
+    fn pinned_columns_open_pinned_again() {
+        let mut windows = vec![
+            window(1, "foot", 1, Some((1, 1))),
+            window(2, "foot", 1, Some((2, 1))),
+            window(3, "foot", 1, Some((3, 1))),
+        ];
+        windows[0].layout.pinned = Some(niri_ipc::PinSide::Left);
+        windows[2].layout.pinned = Some(niri_ipc::PinSide::Right);
+        let record = record(&niri(windows), &[app("foot", false)]);
+
+        let restored = SessionRecord::parse(&record.to_bytes()).unwrap();
+        let places: Vec<_> = placements(&restored)
+            .into_iter()
+            .map(|(_, placement)| (placement.column_index, placement.pinned))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                (Some(1), Some(niri_ipc::PinSide::Left)),
+                (Some(2), None),
+                (Some(3), Some(niri_ipc::PinSide::Right)),
+            ]
+        );
+    }
+
+    #[test]
     fn placements_renumber_columns_and_name_workspaces() {
         let saved = |app: &str, workspace, name: Option<&str>, column| SavedWindow {
             app: app.into(),
@@ -577,6 +611,7 @@ mod tests {
             workspace_name: name.map(str::to_owned),
             column,
             width: Some(620),
+            pinned: None,
         };
         let record = SessionRecord {
             version: 1,

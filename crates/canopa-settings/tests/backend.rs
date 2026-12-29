@@ -391,6 +391,7 @@ fn output() -> Output {
             transform: Transform::Normal,
         }),
         max_bpc: None,
+        path: None,
     }
 }
 #[test]
