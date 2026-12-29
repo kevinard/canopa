@@ -365,6 +365,25 @@ requests and watch a `Snapshot` (generation, offered types, own ownership).
 - Policy stays with the caller: which types to read, how to word errors, what an
   empty selection means.
 
+## Output capture
+
+[`canopa-capture`](../../crates/canopa-capture/src/lib.rs) takes one still image
+of every output. `capture_outputs` blocks on a compositor connection the caller
+opened for it, and returns each output's name, logical rectangle and upright RGBA
+pixels, without the cursor.
+
+- It uses `ext-image-copy-capture-v1` when the compositor also offers
+  `ext-output-image-capture-source-manager-v1`, and `wlr-screencopy` v3
+  otherwise. With neither, or without `xdg-output` v2, the capture fails as
+  unsupported.
+- The same limits hold for both: 16 outputs, 16,384 px per side, 64 Mi pixels
+  for the whole capture, and 32-bit RGB/BGR shared-memory formats.
+- Any change of the output layout fails the capture, so the images of one
+  capture always belong together. So does the caller's deadline or stop flag,
+  which is checked at least every 50 ms.
+- Consent, review and what happens to the pixels stay with the caller. The
+  Screenshot portal is the only one today.
+
 ## Translations
 
 Crate: [`canopa-i18n`](../../crates/canopa-i18n/src/lib.rs). How to add strings
