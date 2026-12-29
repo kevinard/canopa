@@ -36,6 +36,13 @@ shell-battery-full = Complètement chargée
 shell-battery-plugged-in = Branchée, pas en charge
 shell-battery-on-battery = Sur batterie
 shell-battery-summary = Batterie { $percent } · { $state }
+shell-battery-time-left = { $time } restantes
+shell-battery-time-until-full = pleine dans { $time }
+shell-battery-low = Batterie faible
+shell-battery-low-body = { $charge }. Branchez bientôt l’ordinateur.
+shell-battery-critical = Batterie presque vide
+shell-battery-critical-body = { $charge }. Branchez l’ordinateur maintenant.
+shell-battery-charge-time = { $percent } · { $time }
 shell-module-lock = Verrouiller
 shell-module-suspend = Mettre en veille
 shell-module-hibernate = Hiberner
@@ -178,7 +185,6 @@ shell-volume-level-value = Volume de sortie, { $level }
 shell-volume-decrease = Baisser le volume
 shell-volume-increase = Augmenter le volume
 shell-media-title = Multimédia
-shell-tooltip-battery = { $value } % { $state }
 shell-tooltip-volume = { $value } %
 
 ## Bar and panel chrome

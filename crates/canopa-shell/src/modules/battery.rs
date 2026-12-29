@@ -1,5 +1,5 @@
 use crate::theme;
-pub use canopa_widgets::battery::{BatteryEvent, BatteryPowerState, BatteryState};
+pub use canopa_widgets::battery::{BatteryEvent, BatteryPowerState, BatteryState, WarningLevel};
 
 /// Maps percentage + threshold to a charge tier.
 /// Tiers: Critical (≤threshold) / Low (threshold+1–30) / Medium (31–60) / High (61–95) / Full (≥96)
@@ -35,18 +35,39 @@ fn tier_icon(tier: u8) -> &'static str {
     }
 }
 
-/// "78% · On battery power", for links to the power provider.
+/// "Battery 78% · 2 h 5 min left", for the tooltip and links
+/// to the power provider.
 pub(crate) fn panel_summary(state: &crate::modules::ModuleState) -> Option<String> {
     let crate::modules::ModuleState::Battery(battery) = state else {
         return None;
     };
-    battery.present.then(|| {
-        // Named, so the charge is never read as the brightness beside it.
-        fl!(
-            "shell-battery-summary",
-            percent = canopa_i18n::format::percent(battery.percentage.round()),
-            state = power_state_text(battery.power_state)
-        )
+    battery.present.then(|| summary(battery))
+}
+
+fn summary(battery: &BatteryState) -> String {
+    // Named, so the charge is never read as the brightness beside it.
+    fl!(
+        "shell-battery-summary",
+        percent = canopa_i18n::format::percent(battery.percentage.round()),
+        state = status_text(battery)
+    )
+}
+
+/// The time left, which also says whether the battery charges, or else what
+/// the battery is doing.
+fn status_text(battery: &BatteryState) -> String {
+    time_text(battery).unwrap_or_else(|| power_state_text(battery.power_state))
+}
+
+/// "2 h 5 min left" or "40 min until full", when UPower has an estimate.
+pub(crate) fn time_text(battery: &BatteryState) -> Option<String> {
+    // Estimates move constantly; minutes are as precise as they get.
+    let minutes = (battery.time_left? + 30) / 60;
+    let time = canopa_i18n::format::duration(minutes.max(1) * 60);
+    Some(if battery.power_state.is_charging() {
+        fl!("shell-battery-time-until-full", time = time)
+    } else {
+        fl!("shell-battery-time-left", time = time)
     })
 }
 
@@ -157,6 +178,19 @@ impl BatteryModule {
             .to_owned()
     }
 
+    /// What formats, tooltips and screen readers can say.
+    fn values(&self, battery: &BatteryState) -> Vec<(&'static str, String)> {
+        let percent = format!("{}", battery.percentage.round() as u8);
+        vec![
+            ("icon", self.current_icon(battery)),
+            ("value", percent.clone()),
+            ("percent", percent),
+            ("state", battery_state_key(battery, &self.states)),
+            ("time", time_text(battery).unwrap_or_default()),
+            ("label", summary(battery)),
+        ]
+    }
+
     fn styled_segments_with_default(
         &self,
         battery: &BatteryState,
@@ -165,18 +199,16 @@ impl BatteryModule {
     ) -> Option<Vec<(String, crate::config::ResolvedStyle)>> {
         use std::borrow::Cow;
 
-        let icon = self.current_icon(battery);
-        let value = format!("{}", battery.percentage.round() as u8);
         let state = battery_state_key(battery, &self.states);
+        let values = self
+            .values(battery)
+            .into_iter()
+            .map(|(key, value)| (key, Cow::Owned(value)))
+            .collect::<Vec<_>>();
         crate::modules::view::render_format_segments(
             &self.format,
             mode,
-            &[
-                ("icon", Cow::Owned(icon)),
-                ("value", Cow::Borrowed(value.as_str())),
-                ("percent", Cow::Borrowed(value.as_str())),
-                ("state", Cow::Borrowed(state.as_str())),
-            ],
+            &values,
             Some(&state),
             default_style,
         )
@@ -298,11 +330,7 @@ impl crate::modules::data_source::ModuleDataSourceMapper for BatteryModule {
             return crate::modules::data_source::ModuleInstanceOutcome::Empty;
         }
         crate::modules::data_source::ModuleInstanceOutcome::Visible(
-            crate::modules::ModuleState::Battery(BatteryState {
-                percentage: reading.percentage,
-                power_state: reading.power_state,
-                present: reading.present,
-            }),
+            crate::modules::ModuleState::Battery(reading.clone()),
         )
     }
 }
@@ -328,7 +356,7 @@ impl crate::modules::render::ModuleRender for BatteryModule {
         };
         let icon = crate::modules::view::embedded_icon(&self.current_icon(battery))
             .unwrap_or(include_bytes!("../../assets/battery-3.svg").as_slice());
-        let description = power_state_text(battery.power_state);
+        let description = status_text(battery);
         Some(crate::modules::view::panel_control(
             icon,
             fl!("shell-battery-title"),
@@ -342,15 +370,7 @@ impl crate::modules::render::ModuleRender for BatteryModule {
 
     fn tooltip_values(&self, state: &crate::modules::ModuleState) -> Vec<(&'static str, String)> {
         if let crate::modules::ModuleState::Battery(b) = state {
-            let icon = self.current_icon(b);
-            let value = format!("{}", b.percentage.round() as u8);
-            let s = battery_state_key(b, &self.states);
-            vec![
-                ("icon", icon),
-                ("value", value.clone()),
-                ("percent", value),
-                ("state", s),
-            ]
+            self.values(b)
         } else {
             Vec::new()
         }
@@ -423,6 +443,23 @@ mod tests {
     }
 
     #[test]
+    fn the_time_left_follows_the_direction_and_goes_without_an_estimate() {
+        let mut battery = BatteryState {
+            percentage: 64.0,
+            power_state: BatteryPowerState::Discharging,
+            present: true,
+            time_left: Some(2 * 3600 + 5 * 60 + 12),
+            ..Default::default()
+        };
+        assert_eq!(summary(&battery), "Battery 64% · 2 h 5 min left");
+        battery.power_state = BatteryPowerState::Charging;
+        assert!(summary(&battery).ends_with("until full"));
+        battery.time_left = None;
+        assert_eq!(summary(&battery), "Battery 64% · Charging");
+        assert_eq!(time_text(&battery), None);
+    }
+
+    #[test]
     fn battery_module_id_is_battery() {
         let m = BatteryModule::new(
             crate::modules::ModuleId::new("battery"),
@@ -451,6 +488,7 @@ mod tests {
                     percentage: 0.0,
                     power_state: BatteryPowerState::Unknown,
                     present: false,
+                    ..Default::default()
                 },
             ),
         );
@@ -465,6 +503,7 @@ mod tests {
                     percentage: 66.0,
                     power_state: crate::modules::battery::BatteryPowerState::Charging,
                     present: true,
+                    ..Default::default()
                 },
             ),
         );
@@ -476,6 +515,7 @@ mod tests {
                     percentage: 66.0,
                     power_state: crate::modules::battery::BatteryPowerState::Charging,
                     present: true,
+                    ..Default::default()
                 })
             )
         );
@@ -558,6 +598,7 @@ mod tests {
             percentage: 20.0,
             power_state: crate::modules::battery::BatteryPowerState::Charging,
             present: true,
+            ..Default::default()
         });
 
         assert_eq!(m.icon(&state), "plug");
@@ -585,6 +626,7 @@ mod tests {
             percentage: 10.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         });
 
         assert_eq!(m.icon(&state), "crit");
@@ -610,6 +652,7 @@ mod tests {
             percentage: 75.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         });
 
         assert_eq!(m.icon(&state), "half");
@@ -635,6 +678,7 @@ mod tests {
             percentage: 75.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         });
 
         assert_eq!(m.icon(&state), "canopa:battery-3");
@@ -653,6 +697,7 @@ mod tests {
             percentage: 42.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         };
 
         assert_eq!(
@@ -683,6 +728,7 @@ mod tests {
             percentage: 5.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         };
 
         assert_eq!(
@@ -713,6 +759,7 @@ mod tests {
             percentage: 5.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         };
 
         let segments = m
@@ -745,6 +792,7 @@ mod tests {
             percentage: 5.0,
             power_state: crate::modules::battery::BatteryPowerState::Discharging,
             present: true,
+            ..Default::default()
         };
 
         let segments = m

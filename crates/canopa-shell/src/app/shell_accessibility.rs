@@ -245,6 +245,7 @@ pub(super) fn module_summary(
                 // A state the person named in their configuration.
                 Some(state) => parts.push(state.replace('-', " ")),
             }
+            parts.extend(get("time").map(str::to_owned));
             (fl!("shell-a11y-battery"), parts)
         }
         ModuleKind::Network => (

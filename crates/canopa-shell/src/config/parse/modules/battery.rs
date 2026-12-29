@@ -70,7 +70,7 @@ pub(super) fn parse_ctx(node: &KdlNode, ctx: &ParseCtx) -> ConfigResult<BatteryC
     let (format, tooltip) = formats::parse_format_and_tooltip_ctx(
         children,
         ctx,
-        &["icon", "value", "percent", "state"],
+        &["icon", "value", "percent", "state", "time", "label"],
         &allowed_states,
     )?;
     let content_rotation = formats::parse_content_rotation_ctx(children, ctx)?;
