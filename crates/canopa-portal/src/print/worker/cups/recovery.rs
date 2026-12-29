@@ -1,7 +1,7 @@
 use super::*;
 use crate::print::{
     file_target::RecoveryStore,
-    printer_jobs::{Intent, Receipt, Report, Server},
+    printer_jobs::{Account, Intent, Receipt, Report, Server},
 };
 use std::{cell::RefCell, ffi::CStr, rc::Rc};
 
@@ -35,6 +35,8 @@ impl Api {
 pub(super) struct Journal {
     store: Option<RecoveryStore>,
     intent: RefCell<Intent>,
+    /// The account before any sign-in.
+    user: Vec<u8>,
     uuid: RefCell<Option<String>>,
 }
 impl Journal {
@@ -52,6 +54,7 @@ impl Journal {
         }
         Ok(Rc::new(Self {
             store: registration.map(|registration| registration.store),
+            user: intent.server.user.clone(),
             intent: RefCell::new(intent),
             uuid: RefCell::new(None),
         }))
@@ -75,7 +78,17 @@ impl Journal {
     }
     pub fn accepted(&self, job: i32) -> anyhow::Result<()> {
         if let Some(store) = &self.store {
-            store.printer_accepted(&self.intent.borrow().key, job)?;
+            let intent = self.intent.borrow();
+            store.printer_accepted(&intent.key, job)?;
+            // The job is safe without this: only the job review would miss it.
+            if intent.server.user != self.user
+                && let Err(error) = store.account_add(Account {
+                    server: intent.server.clone(),
+                    queue: intent.destination.queue.clone(),
+                })
+            {
+                eprintln!("level=warn component=print event=account_not_recorded error={error}");
+            }
         }
         Ok(())
     }

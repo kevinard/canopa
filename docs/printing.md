@@ -154,7 +154,11 @@ run with `--experimental-print`. Choose a printer, select a job marked "Sign-in
 needed", and choose Sign in…. From the keyboard, the arrow keys select a job,
 Ctrl+Enter signs in and Escape closes the window. The job continues with the document the printer
 service already holds. The review never sends the document again, creates a job
-or cancels one. It lists only jobs owned by the account you are signed in as.
+or cancels one. It lists your jobs: those of the account you are signed in as, and those sent
+under an account you signed in to that print server with from here. Canopa keeps
+the names of those accounts, never their passwords, and forgets each one once it
+has no unfinished jobs left. A server may hide the title of such a job; it then
+shows as “Printed document” and you can't sign in for it from the list.
 If there are no printers, **Open printer settings** takes you to the Printers
 page in Canopa Settings. Use **Refresh** after adding a printer.
 
@@ -258,10 +262,12 @@ administrator explicitly configures to use it.
 
 - Print is opt-in: start the backend with `--experimental-print` and list Print in the descriptor.
 - Qt applications that use `QPrintDialog` show Qt's own dialog and print through CUPS directly.
-- Driverless and PDF-only queues offer only the device's default resolution.
+- Driverless queues offer only the printer's default resolution, because CUPS leaves the
+  others out; the dialog says so. A higher print quality uses a finer resolution on
+  printers that have one.
 - With the stock CUPS IPP backend, an explicitly chosen resolution does not reach the device.
 - With the system `libcups`, long credentials are refused and some Digest servers fail.
-- The printer-job review lists only jobs of the account you are signed in as, so jobs created under another CUPS account can be hidden.
+- The printer-job review shows jobs of another CUPS account only when Canopa sent them.
 - Prepared print approvals are kept in memory only and do not survive a backend restart.
 - The print, authentication, recovery and printer-job dialogs do not yet publish an accessibility tree.
 
