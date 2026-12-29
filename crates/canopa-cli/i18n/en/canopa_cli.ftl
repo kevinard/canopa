@@ -4,12 +4,14 @@
 
 cli-about = Canopa desktop tools
 cli-settings-about = Open Canopa Settings for devices, appearance, system and desktop preferences
+cli-screenshot-about = Select a part of the screen, draw on it, then copy or save it
 cli-wallpaper-about = Wallpaper daemon and live image controls
 # "preview" and "--help" are literal arguments.
 cli-lock-about = Secure session lock; pass preview or --help for rendering tools
 cli-greeter-about = Graphical greetd login interface and preview tools
 cli-polkit-about = Graphical polkit authentication agent and preview tools
 cli-pinentry-about = GnuPG PIN/passphrase dialog and preview tools
+cli-night-light-about = Warmer display colors: on, off, toggle or status
 cli-idle-about = Stasis idle policy, streaming status and secure suspend integration
 cli-config-about = Check or migrate the Canopa configuration
 cli-config-check-about = Check all owning schemas. With no file, use the normal discovery order

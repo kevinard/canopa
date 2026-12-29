@@ -237,6 +237,16 @@ pub(crate) fn parse(
     Ok(appearance)
 }
 
+/// A font family name in the typography `field`.
+fn family(field: &KdlNode, entry: &kdl::KdlEntry) -> Result<String, Diagnostic> {
+    entry
+        .value()
+        .as_string()
+        .filter(|name| !name.trim().is_empty() && name.len() <= 128 && !name.contains('\0'))
+        .map(str::to_owned)
+        .ok_or_else(|| fail(field))
+}
+
 fn apply(
     appearance: &mut Appearance,
     doc: &KdlDocument,
@@ -329,14 +339,15 @@ fn apply(
                             t.family = field
                                 .entries()
                                 .iter()
-                                .map(|e| {
-                                    let s = e.value().as_string().ok_or_else(|| fail(field))?;
-                                    if s.trim().is_empty() || s.len() > 128 || s.contains('\0') {
-                                        return Err(fail(field));
-                                    }
-                                    Ok(s.to_owned())
-                                })
+                                .map(|entry| family(field, entry))
                                 .collect::<Result<_, Diagnostic>>()?;
+                        }
+                        "monospace" => {
+                            values(field)?;
+                            let [entry] = field.entries() else {
+                                return Err(fail(field));
+                            };
+                            t.monospace = Some(family(field, entry)?);
                         }
                         "body-size" | "label-size" | "title-size" => {
                             let size = dimension(field, 256.0)?;

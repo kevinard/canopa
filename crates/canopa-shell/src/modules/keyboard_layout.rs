@@ -10,11 +10,9 @@ use super::view::{IconLabel, IconLabelLayout};
 use super::{InteractionEvent, Module, ModuleId, ModuleKind, ModuleState};
 use crate::app::{Message, messages::ModuleRuntimeEvent};
 use crate::config::{KeyboardLayoutConfig, Style};
+use canopa_shell::niri_events::Events;
 use niri_ipc::{KeyboardLayouts, LayoutSwitchTarget};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::net::UnixStream;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
@@ -251,8 +249,7 @@ impl ModuleRender for KeyboardLayoutModule {
 /// source serves every instance; dropping the subscription closes its socket.
 pub(crate) fn subscription() -> iced::Subscription<Message> {
     iced::Subscription::run(|| {
-        let socket = std::env::var_os(niri_ipc::socket::SOCKET_PATH_ENV).map(PathBuf::from);
-        iced::futures::stream::unfold(Source::new(socket), |mut source| async move {
+        iced::futures::stream::unfold(Source::new(Events::default()), |mut source| async move {
             let layouts = source.next().await;
             Some((
                 Message::Modules(ModuleRuntimeEvent::KeyboardLayouts(layouts)),
@@ -262,64 +259,31 @@ pub(crate) fn subscription() -> iced::Subscription<Message> {
     })
 }
 
-const FIRST_RETRY: Duration = Duration::from_secs(1);
-const LAST_RETRY: Duration = Duration::from_secs(60);
-
 struct Source {
-    socket: Option<PathBuf>,
-    events: Option<Lines<BufReader<UnixStream>>>,
+    events: Events,
     reported: Option<KeyboardLayouts>,
-    /// How long to wait before connecting; zero for the first attempt.
-    retry: Duration,
 }
 
 impl Source {
-    fn new(socket: Option<PathBuf>) -> Self {
+    fn new(events: Events) -> Self {
         Self {
-            socket,
-            events: None,
+            events,
             reported: None,
-            retry: Duration::ZERO,
         }
     }
 
     /// The next change, or `None` once each time Niri becomes unreachable.
     async fn next(&mut self) -> Option<Layouts> {
         loop {
-            if let Some(events) = &mut self.events {
-                let Ok(Some(line)) = events.next_line().await else {
-                    self.events = None;
-                    self.reported = None;
-                    self.retry = FIRST_RETRY;
-                    return None;
-                };
-                if let Some(reported) = apply(&mut self.reported, &line) {
-                    return Some(Layouts::new(reported, &registry()));
-                }
-                continue;
-            }
-            tokio::time::sleep(self.retry).await;
-            let first = self.retry.is_zero();
-            self.retry = (self.retry * 2).clamp(FIRST_RETRY, LAST_RETRY);
-            self.events = match &self.socket {
-                Some(socket) => connect(socket).await.ok(),
-                // Another compositor: there will never be a socket.
-                None if first => None,
-                None => std::future::pending().await,
-            };
-            if first && self.events.is_none() {
+            let Some(line) = self.events.next().await else {
+                self.reported = None;
                 return None;
+            };
+            if let Some(reported) = apply(&mut self.reported, &line) {
+                return Some(Layouts::new(reported, &registry()));
             }
         }
     }
-}
-
-async fn connect(socket: &Path) -> std::io::Result<Lines<BufReader<UnixStream>>> {
-    let mut stream = UnixStream::connect(socket).await?;
-    let mut request = serde_json::to_vec(&niri_ipc::Request::EventStream)?;
-    request.push(b'\n');
-    stream.write_all(&request).await?;
-    Ok(BufReader::new(stream).lines())
 }
 
 /// The layouts after the event on `line`, or `None` when it changes nothing
@@ -343,6 +307,7 @@ fn apply(reported: &mut Option<KeyboardLayouts>, line: &str) -> Option<KeyboardL
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     const RULES: &str = "\
 ! model
@@ -431,7 +396,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("niri.sock");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
-        let mut source = Source::new(Some(path));
+        let mut source = Source::new(Events::new(Some(path)));
         let niri = async {
             let (stream, _) = listener.accept().await.unwrap();
             let mut stream = BufReader::new(stream);
@@ -461,6 +426,10 @@ mod tests {
         );
         assert_eq!(seen, [Some("One".into()), Some("Two".into()), None]);
 
-        assert_eq!(Source::new(None).next().await, None, "another compositor");
+        assert_eq!(
+            Source::new(Events::new(None)).next().await,
+            None,
+            "another compositor"
+        );
     }
 }

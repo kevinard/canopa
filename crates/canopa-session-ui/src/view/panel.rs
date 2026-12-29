@@ -37,6 +37,8 @@ pub struct AuthenticationPanel {
     pub list_actions: bool,
     pub checked_control: Option<usize>,
     pub choice_details: std::collections::BTreeMap<usize, String>,
+    /// The program that asked, in a card of its own above the request.
+    pub requester: Option<Requester>,
     /// The account that authenticates, shown in a dialog's request card.
     pub account: Option<String>,
     /// Show the chosen identity with its primary action in place of an echoed
@@ -44,6 +46,43 @@ pub struct AuthenticationPanel {
     pub confirm_identity: bool,
     /// Labelled facts shown in place of the request card (request details).
     pub facts: Vec<(String, String)>,
+}
+
+/// Who asked for authorization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Requester {
+    pub title: String,
+    /// The file it runs, when that is known.
+    pub path: Option<String>,
+    /// What is known about the file, or the name the program gives itself.
+    pub note: String,
+    /// Nothing vouches for this program.
+    pub warning: bool,
+}
+
+/// A requester card's caption, title and padding; each further line adds
+/// [`REQUESTER_LINE`]. A warning has no caption.
+const REQUESTER: f32 = 65.;
+const REQUESTER_LINE: f32 = 20.;
+
+impl Requester {
+    fn height(&self) -> f32 {
+        let lines = usize::from(self.path.is_some()) + usize::from(!self.note.is_empty());
+        REQUESTER - if self.warning { 18. } else { 0. } + REQUESTER_LINE * lines as f32
+    }
+}
+
+/// A path that fits one line: the middle gives way, never the program's name.
+fn short_path(path: &str) -> String {
+    const START: usize = 18;
+    const LINE: usize = 58;
+    let length = path.chars().count();
+    if length <= LINE {
+        return path.to_owned();
+    }
+    let start: String = path.chars().take(START).collect();
+    let end: String = path.chars().skip(length - (LINE - START - 1)).collect();
+    format!("{start}…{end}")
 }
 
 /// "Account: {name}", as the request card and identity choices show it.
@@ -99,6 +138,7 @@ enum Content<'a> {
     /// Sheet and dialog: emblem tile, title and subtitle.
     Heading,
     Copy(Vec<String>, Tone),
+    Requester(&'a Requester),
     Request(Request<'a>),
     /// Captioned values in one card.
     Facts(Vec<(&'a str, Vec<String>)>),
@@ -561,6 +601,9 @@ impl<'a> Plan<'a> {
             let _ = (choices, utilities);
             return;
         }
+        if let Some(requester) = &panel.requester {
+            self.push(Content::Requester(requester), 22., requester.height());
+        }
         let subject = view.custom.get("subject").map(String::as_str);
         let account = panel.account.as_deref();
         let policy = matches!(panel.emblem, Emblem::Shield);
@@ -577,7 +620,8 @@ impl<'a> Plan<'a> {
                 context,
             };
             let height = request.height();
-            self.push(Content::Request(request), 22., height);
+            let gap = if panel.requester.is_some() { 10. } else { 22. };
+            self.push(Content::Request(request), gap, height);
         } else {
             // Body text fills the content width, measured in the body font.
             let text = lines.join(" ");
@@ -1149,6 +1193,9 @@ impl<'a> Plan<'a> {
                         self.mode == Mode::Form,
                         Weight::Normal,
                     );
+                }
+                Content::Requester(requester) => {
+                    self.populate_requester(settings, scene, requester, row, scale);
                 }
                 Content::Request(request) => {
                     self.populate_request(view, settings, scene, request, row, scale);
@@ -2154,6 +2201,111 @@ impl<'a> Plan<'a> {
         }
     }
 
+    fn populate_requester(
+        &self,
+        settings: &crate::settings::Settings,
+        scene: &mut Scene,
+        requester: &Requester,
+        row: Rect,
+        scale: f32,
+    ) {
+        let look = Look::new(settings);
+        let palette = look.palette;
+        let rtl = canopa_i18n::direction().is_rtl();
+        let height = requester.height() * scale;
+        let (fill, border) = if requester.warning {
+            (
+                style::rgba(palette.warning, 0.12),
+                style::rgba(palette.warning, 0.6),
+            )
+        } else {
+            (
+                style::rgba(palette.raised, if look.dark { 0.75 } else { 0.7 }),
+                look.hairline(),
+            )
+        };
+        scene.surface(
+            Rect { height, ..row },
+            (look.radius.card * scale).min(height / 2.),
+            fill,
+            border,
+            scale,
+            iced::Shadow::default(),
+        );
+        let indent = if requester.warning { 40. * scale } else { 0. };
+        let area = Rect {
+            x: row.x + 16. * scale + if rtl { 0. } else { indent },
+            width: row.width - 32. * scale - indent,
+            height: 20. * scale,
+            ..row
+        };
+        if requester.warning {
+            let side = 24. * scale;
+            scene.icon(
+                Emblem::Alert,
+                Rect {
+                    x: if rtl {
+                        row.x + row.width - 16. * scale - side
+                    } else {
+                        row.x + 16. * scale
+                    },
+                    y: row.y + 12. * scale,
+                    width: side,
+                    height: side,
+                },
+                palette.warning,
+            );
+        }
+        let mut y = row.y + 11. * scale;
+        if !requester.warning {
+            scene.label(
+                fl!("session-requested-by"),
+                Rect {
+                    y,
+                    height: 18. * scale,
+                    ..area
+                },
+                13. * scale,
+                palette.muted,
+                false,
+                Weight::Medium,
+            );
+            y += 18. * scale;
+        }
+        scene.label(
+            requester.title.as_str(),
+            Rect {
+                y,
+                height: 24. * scale,
+                ..area
+            },
+            15. * scale,
+            palette.text,
+            false,
+            Weight::Semibold,
+        );
+        y += 25. * scale;
+        if let Some(path) = &requester.path {
+            scene.code(
+                &short_path(path),
+                Rect { y, ..area },
+                13. * scale,
+                palette.text,
+            );
+            y += REQUESTER_LINE * scale;
+        }
+        if !requester.note.is_empty() {
+            scene.label(
+                requester.note.as_str(),
+                Rect { y, ..area },
+                13. * scale,
+                palette.muted,
+                false,
+                Weight::Normal,
+            );
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn populate_request(
         &self,
@@ -2703,6 +2855,7 @@ mod tests {
             list_actions: false,
             checked_control: None,
             choice_details: Default::default(),
+            requester: None,
             account: None,
             confirm_identity: false,
             facts: Vec::new(),

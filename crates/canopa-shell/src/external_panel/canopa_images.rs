@@ -39,6 +39,15 @@ pub(super) async fn prepare(content: &PanelContent) -> PreparedAssets {
             {
                 icons.push(icon.clone());
             }
+            if let Some(path) = item
+                .playback
+                .as_ref()
+                .and_then(|playback| playback.artwork.as_ref())
+                && paths.len() < MAX_IMAGES
+                && !paths.contains(path)
+            {
+                paths.push(path.clone());
+            }
             if let Some(body) = &item.rich_body {
                 for segment in &body.segments {
                     if let RichBodySegment::Image { image } = segment {
@@ -51,6 +60,16 @@ pub(super) async fn prepare(content: &PanelContent) -> PreparedAssets {
             }
         }
     }
+    admitted(paths, icons).await
+}
+
+/// One picture under the same limits, for a card the Shell draws itself.
+pub async fn picture(path: String) -> Option<Handle> {
+    let mut prepared = admitted(vec![path.clone()], Vec::new()).await;
+    prepared.images.remove(&path)
+}
+
+async fn admitted(paths: Vec<String>, icons: Vec<PanelIcon>) -> PreparedAssets {
     if paths.is_empty() && icons.is_empty() {
         return PreparedAssets::default();
     }

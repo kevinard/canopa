@@ -31,11 +31,11 @@ settings-group-developer = Developer
 
 settings-page-displays-title = Displays
 settings-page-displays-description = Manage connected monitors and save display layouts.
-settings-page-displays-keywords = monitor, screen, resolution, refresh rate, scale, rotation, position, arrangement, profile, dock
+settings-page-displays-keywords = monitor, screen, resolution, refresh rate, scale, rotation, position, arrangement, profile, dock, night light, blue light, color temperature, warm
 
 settings-page-input-title = Keyboard & pointer
 settings-page-input-description = Adjust keyboard, mouse, and touchpad behavior.
-settings-page-input-keywords = keyboard, layout, xkb, repeat, mouse, touchpad, trackpad, pointer, tap to click, natural scrolling, left-handed
+settings-page-input-keywords = keyboard, layout, xkb, repeat, mouse, touchpad, trackpad, pointer, tap to click, natural scrolling, left-handed, compose, caps lock, language
 
 settings-page-network-title = Network
 settings-page-network-description = Connect to Wi-Fi, wired networks and VPNs, and share a hotspot.
@@ -55,11 +55,11 @@ settings-page-sound-keywords = audio, volume, speakers, headphones, headset, mic
 
 settings-page-personal-title = Personalization
 settings-page-personal-description = Choose how your desktop and lock screen look and feel.
-settings-page-personal-keywords = appearance, theme, dark, light, accent, color, wallpaper, background, lock screen, clock, text size, font, motion, animation
+settings-page-personal-keywords = appearance, theme, dark, light, accent, color, wallpaper, background, lock screen, clock, text size, font, icons, cursor, motion, animation
 
 settings-page-accessibility-title = Accessibility
-settings-page-accessibility-description = High contrast, larger text and cursor, reduced motion and the screen reader.
-settings-page-accessibility-keywords = a11y, contrast, high contrast, text size, larger text, cursor, pointer size, motion, animation, screen reader, orca, vision
+settings-page-accessibility-description = High contrast, zoom, larger text and cursor, reduced motion, typing help and the screen reader.
+settings-page-accessibility-keywords = a11y, contrast, high contrast, text size, larger text, cursor, pointer size, motion, animation, screen reader, orca, vision, zoom, magnifier, sticky keys, slow keys, bounce keys, on-screen keyboard
 
 settings-page-power-title = Power
 settings-page-power-description = Battery, power mode, brightness, the lid and idle timeouts.
@@ -79,7 +79,7 @@ settings-page-users-keywords = accounts, user, password, picture, avatar, full n
 
 settings-page-privacy-title = Privacy
 settings-page-privacy-description = Review what applications may use, and what starts when you log in.
-settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke
+settings-page-privacy-keywords = permissions, location, camera, microphone, screenshot, screen sharing, screencast, remote desktop, background, autostart, startup, login items, portal, flatpak, revoke, printing, lockdown, disable
 
 settings-page-notifications-title = Notifications
 settings-page-notifications-description = Do not disturb, its schedule, and each application's notifications.
@@ -88,6 +88,9 @@ settings-page-notifications-keywords = do not disturb, dnd, quiet, focus, schedu
 settings-page-default-apps-title = Default applications
 settings-page-default-apps-description = Choose which applications open web links, mail, music, files and more.
 settings-page-default-apps-keywords = browser, web, mail, email, calendar, music, video, photos, images, text editor, file manager, terminal, file types, mime, open with, mimeapps
+settings-page-windows-title = Windows
+settings-page-windows-description = Choose how windows are laid out and how applications open.
+settings-page-windows-keywords = window layout, gaps, columns, window width, maximized, floating, window rules, window bar
 
 settings-page-launcher-title = Launcher
 settings-page-launcher-description = Choose search providers and manage clipboard history.
@@ -95,7 +98,7 @@ settings-page-launcher-keywords = search, extensions, web search, clipboard, his
 
 settings-page-shortcuts-title = Shortcuts
 settings-page-shortcuts-description = Find and edit keyboard shortcuts for your desktop.
-settings-page-shortcuts-keywords = keyboard shortcuts, keybindings, hotkeys, bindings, keys
+settings-page-shortcuts-keywords = keyboard shortcuts, keybindings, hotkeys, bindings, keys, add shortcut, custom
 
 settings-page-widgets-title = Widgets
 settings-page-widgets-description = Arrange widgets on your desktop and lock screen.
@@ -103,7 +106,7 @@ settings-page-widgets-keywords = bar, panel, modules, layout, lock screen, shell
 
 settings-page-about-title = About
 settings-page-about-description = This computer's name, hardware and software.
-settings-page-about-keywords = system, information, device name, hostname, computer name, version, operating system, kernel, hardware, model, processor, cpu, memory, ram, graphics, gpu, disk, storage, firmware
+settings-page-about-keywords = system, information, device name, hostname, computer name, version, operating system, kernel, hardware, model, processor, cpu, memory, ram, graphics, gpu, disk, storage, firmware, firmware update, fwupd, bios, format, encrypt, usb, disks
 
 # Debug builds only.
 settings-page-live-example-title = Live page example
@@ -155,6 +158,23 @@ settings-setup-finish = Start using Canopa
 settings-displays-arrangement = Arrangement
 settings-displays-arrangement-hint = Drag displays to arrange them. Changes are tested before they are kept.
 settings-displays-arrangement-single = Plug in another to arrange them side by side, then reload.
+settings-night-light = Night light
+settings-night-light-description = Make the displays warmer in the evening.
+settings-night-light-connecting = Connecting to Night light…
+settings-night-light-missing = Night light is not running. It needs the program canopa-night-light.
+settings-night-light-unsupported = No display here lets Canopa change its colors. The compositor or the display may not support it, or another program may control the colors.
+settings-night-light-unreadable = The settings file cannot be read, so Night light cannot be changed here.
+settings-night-light-schedule = Turn on
+settings-night-light-by-hand = By hand
+settings-night-light-sunset = Sunset to sunrise
+settings-night-light-times = At set times
+settings-night-light-tonight = Tonight
+settings-night-light-period = { $start } to { $end }
+settings-night-light-no-sunset = No sunset known here
+settings-night-light-from = From
+settings-night-light-to = to
+settings-night-light-temperature = Color temperature
+settings-night-light-kelvin = { $value } K
 settings-displays-login-title = Login screen
 settings-displays-login-label = Use this layout when nobody is logged in
 settings-displays-login-hint = Save your changes first. Applying it asks for an administrator’s permission.
@@ -176,6 +196,10 @@ settings-display-mode-option = { $width } × { $height } · { $refresh } Hz
 settings-display-rotation = Rotation
 # $scale is a formatted percentage, such as 125%.
 settings-display-scale-label = Scale
+settings-display-scale-automatic = Automatic ({ $scale })
+settings-display-vrr = Variable refresh rate
+settings-display-main = Main display
+settings-display-main-hint = The first workspace opens here at login
 settings-display-x = Horizontal position
 settings-display-y = Vertical position
 settings-display-exact-position = Exact position
@@ -213,13 +237,31 @@ settings-input-repeat-rate-value = { $rate } keys/s
 settings-input-pointer-speed-label = Pointer speed
 settings-input-touchpad-speed-label = Touchpad speed
 settings-input-speed-default = Default
-settings-input-layouts-add = Add a layout…
+settings-input-layouts-search = Search layouts…
+settings-input-layouts-none = No layout matches your search.
+settings-input-layout-add = Add
 settings-input-layouts-add-label = Add a layout
 settings-input-layout-remove = Remove
 settings-input-layout-first = Default
 settings-input-layout-only = Add another layout to switch between them.
 settings-input-layouts-codes = Layout codes
-settings-input-layouts-switch = The first layout in the list is the default.
+settings-input-layout-make-default = Make default
+settings-input-switch = Switch layouts with
+settings-input-compose = Compose key
+settings-input-compose-hint = Press it, then two characters, to type one such as é or œ.
+settings-input-caps = Caps Lock key
+settings-input-key-none = Not set
+settings-input-keys-alt-shift = Alt + Shift
+settings-input-keys-ctrl-shift = Ctrl + Shift
+settings-input-keys-shifts = Both Shift keys
+settings-input-key-right-alt = Right Alt
+settings-input-key-right-ctrl = Right Ctrl
+settings-input-key-right-super = Right Super
+settings-input-key-menu = Menu
+settings-input-caps-unchanged = Caps Lock
+settings-input-caps-also-escape = Escape (Shift for Caps Lock)
+settings-input-caps-swap-escape = Swap with Escape
+settings-input-caps-nothing = Nothing
 settings-a11y-text-size-label = Text size
 settings-a11y-text-size-default = Default ({ $size })
 settings-a11y-cursor-size-label = Cursor size
@@ -241,16 +283,32 @@ settings-a11y-high-contrast-hint = Black and white surfaces with full-strength t
 # $scale is a formatted percentage.
 settings-a11y-reduced-motion = Reduce motion in Canopa and in applications
 settings-a11y-orca-label = Orca screen reader
-settings-a11y-orca-start = Start Orca
-settings-a11y-orca-hint = Reads Settings, the launcher, Files, the bar and notifications aloud. To start it at every login, use Orca’s own preferences.
-settings-a11y-orca-missing = Orca isn’t installed. Install the orca package with your software manager, then reopen this page.
-settings-a11y-orca-started = Orca is starting.
+settings-a11y-orca-hint = Reads Settings, the launcher, Files, the bar and notifications aloud. Starts at every login.
+# $package is a package name.
+settings-a11y-assistant-missing = Not installed. Install the { $package } package with your software manager, then reopen this page.
+settings-a11y-assistant-no-service = Canopa’s user service for it isn’t installed.
+settings-a11y-unsaved-input = Save or reload your Keyboard & pointer edits first.
+settings-a11y-zoom = Zoom
+settings-a11y-zoom-hint = Magnifies the screen around the pointer. Super, Alt and the mouse wheel change it at any time.
+settings-a11y-zoom-off = Off
+settings-a11y-zoom-needs-session = Zoom is available in a Canopa session.
+settings-a11y-typing = Typing
+settings-a11y-typing-needs-session = Sticky, slow and bounce keys are available in a Canopa session.
+settings-a11y-sticky-keys = Sticky keys
+settings-a11y-sticky-keys-hint = Press Shift, Ctrl, Alt or Super before the key, not with it. Press it twice to keep it on.
+settings-a11y-slow-keys = Slow keys
+settings-a11y-slow-keys-hint = A key counts only when held.
+settings-a11y-slow-keys-delay = Hold for
+settings-a11y-bounce-keys = Bounce keys
+settings-a11y-bounce-keys-hint = Ignore quick repeats of the same key.
+settings-a11y-screen-keyboard = On-screen keyboard
+settings-a11y-screen-keyboard-hint = Appears when a text field has the focus.
 # $size is in pixels.
 settings-cursor-size-default = Default ({ $size } px)
 settings-cursor-size-pixels = { $size } px
-settings-cursor-size-needs-session = The cursor size is editable in a Canopa session.
-settings-cursor-size-unsaved-input = Save or reload your Keyboard & pointer edits before changing the cursor size.
-settings-cursor-size-applied = Cursor size applied. New windows use it at once.
+settings-cursor-needs-session = The cursor can be changed in a Canopa session.
+settings-cursor-unsaved-input = Save or reload your Keyboard & pointer edits before changing the cursor.
+settings-cursor-applied = Cursor applied. Applications already open may keep the old one.
 settings-motion-windows-label = Reduce window and workspace animations
 settings-motion-windows-hint = Opening, closing and moving windows, and switching workspaces.
 settings-a11y-reduced-motion-hint = Panels, menus and transitions here and in applications that follow the setting.
@@ -262,7 +320,7 @@ settings-compositor-motion-saved = Compositor motion settings saved.
 
 settings-personal-appearance = Appearance
 settings-personal-lock-screen = Lock screen
-settings-window-layout = Window layout
+settings-window-layout = Layout
 settings-window-layout-saved = Window layout applied.
 settings-window-layout-reset = Use the Canopa layout
 settings-window-gaps = Space around windows
@@ -275,7 +333,7 @@ settings-window-center = Center the focused column
 settings-window-center-never = Never
 settings-window-center-on-overflow = When it does not fit
 settings-window-center-always = Always
-settings-window-width = New window width
+settings-window-width = New windows open at
 settings-window-width-third = One third
 settings-window-width-half = Half
 settings-window-width-two-thirds = Two thirds
@@ -285,6 +343,12 @@ settings-window-bar-detail = The names of the workspace's windows above them. Sh
 settings-window-bar-always = Always shown
 settings-window-bar-on-demand = Shown on demand
 settings-window-bar-off = Off
+settings-window-applications = Applications
+settings-window-applications-add = Add an application
+settings-window-applications-choose = Choose…
+settings-window-applications-note = Windows already open keep their size.
+settings-window-opening-maximized = Maximized
+settings-window-opening-floating = Floating
 settings-personal-light = Light appearance
 settings-personal-accent = Accent color (optional, #RRGGBB)
 settings-personal-wallpaper = Choose wallpaper…
@@ -293,13 +357,37 @@ settings-personal-wallpaper-file-title = Choose a wallpaper picture
 settings-personal-wallpaper-file-filter = Pictures (JPEG, PNG)
 # $folder is a path.
 settings-personal-wallpaper-hint = Preview and set a picture for each monitor.
-settings-personal-clock-format = Clock format
-settings-personal-date-format = Date format
-settings-personal-format-default = Follows Region & language
-# Under the clock and date format fields.
-settings-personal-formats-hint = Leave a format empty to follow Region & language. Formats use strftime patterns, such as %H:%M.
-settings-personal-font = Font family
-settings-personal-avatar = Avatar image (optional absolute path)
+settings-personal-fonts = Fonts
+settings-personal-font-interface = Interface
+settings-personal-font-monospace = Fixed width
+# The choice of no fixed-width font of one's own.
+settings-personal-font-system = System default
+# The choice of no lock screen font of one's own.
+settings-personal-font-same = Same as the interface
+settings-personal-font-search = Search fonts
+settings-personal-font-none = No installed font matches.
+settings-personal-font-more = { $count ->
+    [one] { $count } more font. Type to find it.
+   *[other] { $count } more fonts. Type to find one.
+}
+settings-personal-icons = Icons
+settings-personal-icons-none = No icon theme is installed.
+settings-personal-icons-applied = Icon theme applied.
+settings-personal-themes-loading = Reading the installed themes…
+settings-personal-cursor = Cursor
+settings-personal-cursor-system = System default
+settings-personal-lock-picture = Picture
+settings-personal-lock-picture-account = Same as your account
+settings-personal-lock-picture-own = Only for the lock screen
+settings-personal-lock-clock = Clock
+settings-personal-lock-date = Date
+settings-personal-lock-font = Font
+settings-personal-format-region = Follows Region & language
+settings-personal-format-custom = Custom…
+settings-personal-format-pattern = Format
+# Under a strftime pattern the person typed; $example is what it gives now.
+settings-personal-format-shows = Shows { $example }
+settings-personal-format-invalid = Not a valid strftime pattern, such as %H:%M.
 settings-personal-edit-lock-widgets = Edit lock screen widgets…
 settings-personal-accent-label = Accent color
 settings-personal-accent-custom = Custom color
@@ -312,8 +400,7 @@ settings-accent-red = Red
 settings-accent-orange = Orange
 settings-accent-yellow = Yellow
 settings-accent-teal = Teal
-settings-personal-lock-advanced = Formats, font and picture
-settings-input-advanced = Variants and keyboard options
+settings-input-advanced = Layout codes and other options
 settings-personal-wallpaper-label = Wallpaper
 settings-personal-dimming-label = Background dimming
 settings-personal-lock-widgets-label = Lock screen widgets
@@ -1122,6 +1209,30 @@ settings-about-build = Build
 settings-about-kernel = Kernel
 # The version of an operating system without releases, such as Arch Linux.
 settings-about-rolling = Rolling release
+settings-about-format-drive = Format or encrypt a drive
+settings-about-open-disks = Open Disks
+settings-about-not-installed = Not installed
+
+settings-firmware-up-to-date = Up to date
+settings-firmware-update = Update…
+# $version is the installed version, $update the one that can be installed.
+settings-firmware-available = { $version }, { $update } available
+# $available is settings-firmware-available.
+settings-firmware-restarts = { $available } · restarts the computer
+settings-firmware-shuts-down = { $available } · needs a shutdown
+settings-firmware-waiting-restart = Restart to finish the update
+settings-firmware-waiting-shutdown = Shut down to finish the update
+settings-firmware-confirm = Keep the computer plugged in, and don’t turn it off while the update runs.
+settings-firmware-confirm-button = Update
+settings-firmware-cancel = Cancel
+settings-firmware-look = Look for updates
+settings-firmware-check = Check now
+# $when is relative, such as “2 hours ago”.
+settings-firmware-checked = Last checked { $when }
+settings-firmware-missing = fwupd is not installed.
+settings-firmware-timed-out = fwupd did not answer in time.
+settings-firmware-unexpected = fwupd gave an unexpected answer.
+settings-firmware-failed = fwupd could not do this.
 
 ## Privacy
 
@@ -1137,6 +1248,14 @@ settings-privacy-entry-not-saved = The entry could not be saved.
 settings-privacy-entry-not-saved-because = The entry could not be saved: { $error }
 settings-error-session-bus = The session bus is not reachable.
 settings-privacy-revoke-only = This permission can only be revoked.
+settings-privacy-features = Applications may use
+settings-privacy-features-hint = Applies to applications that ask through the desktop portal.
+settings-privacy-feature-printing = Printing
+settings-privacy-feature-saving = Saving files
+settings-privacy-feature-opening = Opening other applications
+settings-privacy-feature-off = Off for every application
+settings-privacy-feature-managed = Your administrator set this policy, so it can’t be changed here.
+settings-privacy-portal-missing = Canopa’s portal backend is not running.
 settings-privacy-location = Location
 settings-privacy-camera = Camera
 settings-privacy-microphone = Microphone
@@ -1317,13 +1436,16 @@ settings-shortcut-fold-pinned-columns = Fold or unfold pinned columns
 settings-shortcut-toggle-scratchpad = Show or hide the scratchpad
 settings-shortcut-toggle-window-in-scratchpad = Move the window to the scratchpad or back
 settings-shortcut-toggle-window-bar = Show or hide the window bar
+settings-shortcut-zoom-in = Zoom in
+settings-shortcut-zoom-out = Zoom out
+settings-shortcut-toggle-zoom = Turn zoom on or off
 settings-shortcut-focus-workspace = Go to workspace { $number }
 settings-shortcut-move-column-to-workspace = Move column to workspace { $number }
 settings-shortcut-toggle-fullscreen = Toggle fullscreen
 settings-shortcut-toggle-floating-window = Toggle floating window
 settings-shortcut-toggle-overview = Toggle overview
 settings-shortcut-log-out = Log out
-settings-shortcut-select-screenshot-region = Select screenshot region
+settings-shortcut-take-screenshot = Take a screenshot
 settings-shortcut-capture-screen = Capture screen
 settings-shortcut-capture-window = Capture window
 settings-shortcut-raise-volume = Raise volume
@@ -1347,7 +1469,7 @@ settings-shortcuts-select-hint = Select a shortcut, then press the keys you want
 settings-shortcuts-search = Search shortcuts
 settings-shortcuts-migration = Your shortcuts are stored as a full copy of an older set of defaults. Saving keeps only your changes, so new and updated default shortcuts reach you again. A backup of niri.kdl is kept next to it.
 settings-shortcuts-reset = Reset to defaults
-settings-shortcuts-reset-hint = Undo every change you made to the shortcuts above.
+settings-shortcuts-reset-hint = Undo every change to the shortcuts above. Your own stay.
 settings-shortcuts-reset-short = Reset
 settings-shortcuts-list = Desktop shortcuts
 settings-shortcuts-group-session = Apps and session
@@ -1367,6 +1489,18 @@ settings-shortcut-unsupported = That key can’t be used here. Try another, or t
 settings-shortcut-recording = Press keys…
 settings-shortcut-type = Type instead
 settings-shortcut-cancel = Cancel
+settings-shortcut-add = Add shortcut
+settings-shortcuts-group-own = Your shortcuts
+settings-shortcut-new = New shortcut
+settings-shortcut-new-application = Open an application
+settings-shortcut-new-command = Run a command
+settings-shortcut-new-app = Choose an application…
+settings-shortcut-new-keys = Keys
+settings-shortcut-new-add = Add
+settings-shortcut-set = Choose keys…
+settings-shortcut-remove = Remove
+settings-shortcut-command-kind = Command
+settings-shortcut-record-own-hint = Press the keys. Esc goes back.
 settings-key-ctrl = Ctrl
 settings-key-shift = Shift
 settings-key-enter = Enter

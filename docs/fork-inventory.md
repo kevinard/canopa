@@ -26,7 +26,7 @@ exists), **Drop** (no longer needed).
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 16 files, +261/−23 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
-| CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes; drop private runtime while Print is opt-in |
+| CUPS | 2.4.x `be1026cd` (2.4.21 pre-release) | 11 files, +206/−31 | opt-in Print only | Upstream 5 fixes |
 
 Nothing in the repository records an upstream issue or PR for any fork
 (ADR 0001: "No upstream pull request or public fork is published").
@@ -178,6 +178,8 @@ private sockets.
 | `WindowLayout.column_display` and `is_hidden_tab`, with `tabbed` and `hidden_tab` flags in `canopa-niri-v1` | `canopa/column-display-ipc`, on `canopa/shell-protocol` (#34) | The Shell draws tabbed columns as tabs and announces them | No upstream equivalent | **Upstream** the IPC fields; the protocol flags stay private |
 | `Placement.pinned` in `SpawnPlaced` | `canopa/spawn-placement-pin`, on `canopa/window-navigation-base` (#35) | Session restore pins columns again | Not upstream | Goes with `SpawnPlaced` and pinned columns |
 | `Output.path`: the kernel's `PATH` connector property | `canopa/output-path-ipc`, base (#36) | Tells identical monitors behind an MST dock apart ([issue #94](https://github.com/kevinard/canopa/issues/94)) | No upstream equivalent | **Upstream** |
+| `sticky-keys`, `slow-keys` and `bounce-keys` in `input { keyboard }` | `canopa/keyboard-accessibility`, base ([#37](https://github.com/kevinard/niri/pull/37)) | Typing help on the Accessibility page ([issue #46](https://github.com/kevinard/canopa/issues/46)) | No upstream equivalent | **Upstream** |
+| `zoom` and the `zoom-in`, `zoom-out` and `toggle-zoom` actions | `canopa/zoom`, base ([#38](https://github.com/kevinard/niri/pull/38)) | The screen magnifier ([ADR 0185](adr/0185-magnify-the-whole-screen-in-the-compositor.md)) | No upstream equivalent | **Upstream** |
 | Optional `layout { titlebar { … } }` (style, button order and side, title alignment, double-click action), `draw-titlebar` window rule, reserved frame geometry and bounds, pointer/touch controls with hover and pressed states | `canopa/titlebars`, base ([#22](https://github.com/kevinard/niri/pull/22)) | Consistent frames for SSD windows ([ADR 0153](adr/0153-compositor-owned-ssd-titlebars.md), style from appearance per [ADR 0155](adr/0155-titlebar-style-from-appearance.md)) | No upstream submission planned | **Keep**, Canopa presentation |
 | Work-area clipping, a window bar (always, on demand or off) with app icons, a sliding focus fill, overflow counts and window thumbnails, a titlebar layout menu, folding pinned columns and a floating scratchpad | `canopa/window-navigation-preview`, on canopa/window-navigation-base ([#30](https://github.com/kevinard/niri/pull/30)) | Orient users in scrolling layouts and recover hidden floating windows ([ADR 0160](adr/0160-window-bar-and-scrolling-presentation.md)) | Upstream discussion [#4197](https://github.com/niri-wm/niri/discussions/4197) covers offscreen-window navigation | **Keep**, Canopa presentation |
 | `overview { workspace-cards; }`: backdrop layers drawn inside rounded zoomed-out workspaces centred on the working area, a dimmed backdrop, workspace labels, a veiled empty workspace and outlined cards with the current one ringed, window names on the previews, cards that fill the screen and a compact empty workspace | `canopa/overview-workspace-cards`, on window-navigation-preview ([#31](https://github.com/kevinard/niri/pull/31)) | A legible Overview with named workspaces | Upstream draws backdrop layers only in the backdrop | **Discuss upstream** |
@@ -191,9 +193,8 @@ tile sizing/rendering and ScreenCast glue remain the main merge points.
 ## xdg-desktop-portal 1.22.1 frontend
 
 Installed at `/usr/lib/canopa/xdg-desktop-portal`; a systemd drop-in runs it
-only in Canopa sessions. Default descriptor routes ScreenCast, RemoteDesktop
-and Clipboard to Canopa; InputCapture, GlobalShortcuts and Usb need
-`--extra-portals`.
+only in Canopa sessions. The descriptor routes ScreenCast, RemoteDesktop, Clipboard,
+InputCapture, GlobalShortcuts and Usb to Canopa.
 
 | Patch | Change | Why | Upstream main | Verdict |
 | --- | --- | --- | --- | --- |
@@ -208,8 +209,8 @@ Commit `be1026cd` on upstream's 2.4.x branch, after v2.4.20 and before the
 2.4.21 tag. Re-pin to `v2.4.21` when it ships.
 
 Used only by the opt-in Print backend (`--experimental-print`); packaged
-sessions route Print to xdg-desktop-portal-gtk and the system libcups. The
-private `libcups.so.2` is loaded from a sealed memfd by isolated workers
+sessions still route Print to xdg-desktop-portal-gtk. The private `libcups.so.2`,
+installed by the Arch package and the release archive, is loaded from a sealed memfd by isolated workers
 (ADR 0101, 0104). The IPP backend runs only if an administrator configures it.
 The receiver is a test fixture.
 
@@ -227,9 +228,6 @@ The receiver is a test fixture.
 The base contains upstream `950643d9`, which applies `DigestOptions` (DenyMD5
 was silently ignored), so the fork no longer carries that fix. The capability
 marker's version 1 relies on it.
-
-While Print stays opt-in, the release bundle could drop the private runtime and
-keep it as an experimental extra.
 
 ## Suggested order
 

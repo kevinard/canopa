@@ -1,0 +1,17 @@
+# Enabled and disabled by the Accessibility page of Canopa Settings.
+[Unit]
+Description=Squeekboard on-screen keyboard
+After=graphical-session.target
+PartOf=graphical-session.target canopa-session.target
+StartLimitIntervalSec=30
+StartLimitBurst=3
+
+[Service]
+# Squeekboard shows itself only while GNOME's setting is on.
+ExecStartPre=-gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+ExecStart=squeekboard
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=canopa-session.target

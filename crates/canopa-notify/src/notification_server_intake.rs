@@ -60,6 +60,7 @@ impl NotificationServerRequest {
         let input = NotificationInput {
             app_name,
             desktop_entry: desktop_entry_hint(&hints),
+            verified: false,
             replaces_id: None,
             app_icon: NotificationVisualReference::from_sender_reference(&app_icon),
             summary,

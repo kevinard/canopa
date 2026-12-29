@@ -24,6 +24,12 @@ enum Operation {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<std::ffi::OsString>,
     },
+    /// Select a part of the screen, draw on it, then copy or save it.
+    #[command(disable_help_flag = true)]
+    Screenshot {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Wallpaper daemon and live image controls.
     #[command(disable_help_flag = true)]
     Wallpaper {
@@ -57,6 +63,12 @@ enum Operation {
     /// Stasis idle policy, streaming status and secure suspend integration.
     #[command(disable_help_flag = true)]
     Idle {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<std::ffi::OsString>,
+    },
+    /// Warmer display colors: on, off, toggle or status.
+    #[command(disable_help_flag = true)]
+    NightLight {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<std::ffi::OsString>,
     },
@@ -95,12 +107,14 @@ fn localized_command() -> clap::Command {
     Cli::command()
         .about(fl!("cli-about"))
         .mut_subcommand("settings", |c| c.about(fl!("cli-settings-about")))
+        .mut_subcommand("screenshot", |c| c.about(fl!("cli-screenshot-about")))
         .mut_subcommand("wallpaper", |c| c.about(fl!("cli-wallpaper-about")))
         .mut_subcommand("lock", |c| c.about(fl!("cli-lock-about")))
         .mut_subcommand("greeter", |c| c.about(fl!("cli-greeter-about")))
         .mut_subcommand("polkit", |c| c.about(fl!("cli-polkit-about")))
         .mut_subcommand("pinentry", |c| c.about(fl!("cli-pinentry-about")))
         .mut_subcommand("idle", |c| c.about(fl!("cli-idle-about")))
+        .mut_subcommand("night-light", |c| c.about(fl!("cli-night-light-about")))
         .mut_subcommand("config", |c| {
             c.about(fl!("cli-config-about"))
                 .mut_subcommand("check", |c| {
@@ -130,7 +144,9 @@ fn main() {
 fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         Operation::Settings { args } => return companion("canopa-settings", args),
+        Operation::Screenshot { args } => return companion("canopa-screenshot", args),
         Operation::Idle { args } => return companion("canopa-idle", args),
+        Operation::NightLight { args } => return companion("canopa-night-light", args),
         Operation::Wallpaper { args } => return companion("canopa-wallpaper", args),
         Operation::Lock { args } => return companion("canopa-lock", args),
         Operation::Greeter { args } => return companion("canopa-greeter", args),
@@ -211,6 +227,7 @@ fn check(request: &Request, show_source: bool) -> anyhow::Result<bool> {
         Component::Greeter,
         Component::Polkit,
         Component::Pinentry,
+        Component::NightLight,
     ] {
         let result = check_component(request, component, show_source, &mut snapshots);
         match result {
@@ -385,6 +402,7 @@ fn validator(component: Component) -> anyhow::Result<Command> {
             Component::Greeter => "canopa-greeter",
             Component::Polkit => "canopa-polkit",
             Component::Pinentry => "canopa-pinentry",
+            Component::NightLight => "canopa-night-light",
         });
     anyhow::ensure!(sibling.is_file(), fl!("cli-install-all-executables"));
     let mut command = Command::new(sibling);
@@ -395,7 +413,8 @@ fn validator(component: Component) -> anyhow::Result<Command> {
         | Component::Lockscreen
         | Component::Greeter
         | Component::Polkit
-        | Component::Pinentry => "check-config",
+        | Component::Pinentry
+        | Component::NightLight => "check-config",
         Component::Files => "--check-config",
     });
     Ok(command)

@@ -122,6 +122,53 @@ impl ActionHandler for Handler {
         });
     }
 }
+/// Passes requests on only while a screen reader runs. Any program of the user
+/// can reach the accessibility bus, so without one a request is not the user's.
+/// Reading the tree is unaffected.
+pub fn while_screen_reader_runs(
+    send: impl Fn(Request) + Send + 'static,
+) -> impl Fn(Request) + Send + Sync + 'static {
+    let (requests, mut receiver) = tokio::sync::mpsc::unbounded_channel::<Request>();
+    // The bus answers on another thread: accesskit calls from its own.
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("screen reader check runtime");
+        runtime.block_on(async {
+            let mut bus = None;
+            while let Some(request) = receiver.recv().await {
+                if bus.is_none() {
+                    bus = zbus::Connection::session().await.ok();
+                }
+                if let Some(bus) = &bus
+                    && screen_reader_runs(bus).await
+                {
+                    send(request);
+                }
+            }
+        });
+    });
+    move |request| {
+        let _ = requests.send(request);
+    }
+}
+
+/// Orca, the desktop's screen reader, owns this name from 49 on. AT-SPI itself no
+/// longer publishes whether a screen reader is on.
+async fn screen_reader_runs(bus: &zbus::Connection) -> bool {
+    let check = async {
+        zbus::fdo::DBusProxy::new(bus)
+            .await?
+            .name_has_owner("org.gnome.Orca1.Service".try_into()?)
+            .await
+            .map_err(zbus::Error::from)
+    };
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), check).await,
+        Ok(Ok(true))
+    )
+}
 struct Deactivate;
 impl DeactivationHandler for Deactivate {
     fn deactivate_accessibility(&mut self) {}

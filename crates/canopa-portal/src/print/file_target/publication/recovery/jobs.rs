@@ -1,7 +1,9 @@
 //! A bounded printer ledger shares the recovery directory's private IO rules,
 //! but has its own schema and never stores or replays document bodies.
 use super::*;
-use crate::print::printer_jobs::{Intent, MAX_JOBS, Receipt, ReviewItem, ReviewStatus};
+use crate::print::printer_jobs::{
+    Account, Intent, MAX_ACCOUNTS, MAX_JOBS, Receipt, ReviewItem, ReviewStatus,
+};
 
 const LIMIT: u64 = 64 * 1024;
 const NAME: &str = "printer-jobs.json";
@@ -19,6 +21,8 @@ struct Entry {
 #[serde(deny_unknown_fields)]
 struct Jobs {
     entries: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    accounts: Vec<Account>,
 }
 
 impl RecoveryStore {
@@ -83,7 +87,7 @@ impl RecoveryStore {
             Err(error) => return Err(error),
         };
         let mut keys = std::collections::HashSet::new();
-        if jobs.entries.len() > MAX_JOBS {
+        if jobs.entries.len() > MAX_JOBS || jobs.accounts.len() > MAX_ACCOUNTS {
             return Err(invalid());
         }
         for entry in &jobs.entries {
@@ -188,6 +192,34 @@ impl RecoveryStore {
                 return Err(invalid());
             }
             receipt.accepted = true;
+            Ok(())
+        })
+    }
+
+    /// Remember the account a job was accepted for, when it is not the usual one.
+    /// The oldest account gives way to a new one.
+    pub(crate) fn account_add(&self, account: Account) -> io::Result<()> {
+        self.jobs_change(false, |jobs| {
+            jobs.accounts.retain(|known| *known != account);
+            if jobs.accounts.len() == MAX_ACCOUNTS {
+                jobs.accounts.remove(0);
+            }
+            jobs.accounts.push(account);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn accounts(&self) -> io::Result<Vec<Account>> {
+        let Some(directory) = self.open(false)? else {
+            return Ok(vec![]);
+        };
+        Ok(self.jobs_load(&directory)?.accounts)
+    }
+
+    /// Forget accounts that have no jobs left.
+    pub(crate) fn accounts_forget(&self, finished: &[Account]) -> io::Result<()> {
+        self.jobs_change(false, |jobs| {
+            jobs.accounts.retain(|account| !finished.contains(account));
             Ok(())
         })
     }
@@ -559,5 +591,31 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].status, ReviewStatus::Busy);
         assert_eq!(std::fs::read(catalog).unwrap(), b"unreadable file catalog");
+    }
+
+    #[test]
+    fn accounts_are_kept_without_duplicates_until_they_have_no_jobs() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::new(&directory.path().join("state")).unwrap();
+        assert!(store.accounts().unwrap().is_empty());
+        store.printer_begin(&intent(), std::process::id()).unwrap();
+        let account = |number: usize| Account {
+            server: Server {
+                user: format!("alias-{number}").into_bytes(),
+                ..intent().server
+            },
+            queue: "Fixture".into(),
+        };
+        store.account_add(account(1)).unwrap();
+        store.account_add(account(0)).unwrap();
+        store.account_add(account(1)).unwrap();
+        assert_eq!(store.accounts().unwrap(), [account(0), account(1)]);
+        store.accounts_forget(&[account(0)]).unwrap();
+        assert_eq!(store.accounts().unwrap(), [account(1)]);
+        for number in 2..=MAX_ACCOUNTS + 1 {
+            store.account_add(account(number)).unwrap();
+        }
+        let kept = store.accounts().unwrap();
+        assert_eq!((kept.len(), &kept[0]), (MAX_ACCOUNTS, &account(2)));
     }
 }

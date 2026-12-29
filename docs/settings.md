@@ -24,13 +24,13 @@ The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
 
 | # | Page (id) | Group | Changes | Applied by |
 | --- | --- | --- | --- | --- |
-| 1 | [Displays](#displays) (`displays`) | Devices | Test, then keep | Niri |
+| 1 | [Displays](#displays) (`displays`) | Devices | Test, then keep; Night light live | Niri, `canopa-night-light` |
 | 2 | [Keyboard & pointer](#keyboard-and-pointer) (`input`) | Devices | Save | Niri |
 | 3 | [Network](#network) (`network`) | Devices | Live | NetworkManager |
 | 4 | [Bluetooth](#bluetooth) (`bluetooth`) | Devices | Live | BlueZ |
 | 5 | [Printers](#printers) (`printers`) | Devices | Live | CUPS, cups-pk-helper |
 | 6 | [Sound](#sound) (`sound`) | Devices | Live | PipeWire (PulseAudio protocol) |
-| 7 | [Personalization](#personalization) (`personal`) | Appearance | Save | Canopa components, Niri |
+| 7 | [Personalization](#personalization) (`personal`) | Appearance | Save | Canopa components |
 | 8 | [Accessibility](#accessibility) (`accessibility`) | Appearance | Save, some live | Canopa components, Niri |
 | 9 | [Power](#power) (`power`) | System | Live and Save | UPower, power-profiles-daemon, logind, Stasis |
 | 10 | [Date & time](#date-and-time) (`date-time`) | System | Live | systemd-timedated, GeoClue |
@@ -40,9 +40,10 @@ The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
 | 14 | [About](#about) (`about`) | System | Live | systemd-hostnamed |
 | 15 | [Notifications](#notifications) (`notifications`) | Desktop | Live | Canopa Notify |
 | 16 | [Default applications](#default-applications) (`default-apps`) | Desktop | Live | `mimeapps.list`, `xdg-terminals.list` |
-| 17 | [Launcher](#launcher) (`launcher`) | Desktop | Save | Canopa Shell |
-| 18 | [Shortcuts](#shortcuts) (`shortcuts`) | Desktop | Save | Niri |
-| 19 | [Widgets](#widgets) (`widgets`) | Desktop | Save | Canopa Shell, Canopa Lock |
+| 17 | [Windows](#windows) (`windows`) | Desktop | Live | Niri |
+| 18 | [Launcher](#launcher) (`launcher`) | Desktop | Save | Canopa Shell |
+| 19 | [Shortcuts](#shortcuts) (`shortcuts`) | Desktop | Save | Niri |
+| 20 | [Widgets](#widgets) (`widgets`) | Desktop | Save | Canopa Shell, Canopa Lock |
 
 **Live** pages apply each change at once and show its progress, or an error with
 Retry, next to the control. When the service behind the page is not running, the page
@@ -62,8 +63,8 @@ first and names those pages.
 When a page's file can't be read, or is a symbolic link (GNU Stow, Home Manager), the
 page shows the reason and **Retry** in place of its controls and never writes the file.
 
-Pages that write the compositor configuration (Displays, Keyboard & pointer, the
-Niri parts of Personalization, Accessibility, Power and Shortcuts) need the Canopa
+Pages that write the compositor configuration (Displays, Keyboard & pointer, Windows,
+Shortcuts, and the Niri parts of Accessibility and Power) need the Canopa
 session, which runs Niri on `~/.config/canopa/niri.kdl`. In other sessions they say
 so and do not write. Your own Niri configuration is never rewritten.
 
@@ -97,10 +98,13 @@ Dropped, it settles at the nearest place where it touches another display withou
 overlapping one, and a display the move left apart joins the others again. Monitors
 the compositor names "Unknown" (it can miss a monitor plugged in later) are named
 from the EDID they report. For each connected display: on/off, resolution and
-refresh rate, scale (25% steps from 50% to 400%), rotation and, under **Exact
+refresh rate, scale (25% steps from 50% to 400%, or **Automatic**, which Niri
+derives from the display's size and resolution), rotation, **Variable refresh rate**
+where the display supports it and, under **Exact
 position**, its position in logical pixels from the arrangement's top left corner
 at 0, 0. Typed positions that overlap are refused, because Niri would place the
-display elsewhere. At least one display stays on. **Test display changes**
+display elsewhere. With several displays, **Main display** chooses the one the
+session starts on; it takes effect at the next login. At least one display stays on. **Test display changes**
 applies the layout and offers **Keep changes** or **Revert** for 20 seconds (Escape
 reverts). Only Keep writes `~/.config/canopa/niri-displays.kdl`. A separate helper
 process restores the previous layout if the window closes or crashes, the time runs
@@ -111,6 +115,15 @@ With the `canopa-login` package, **Login screen** › **Use on login screen** co
 (not unsaved changes) to `/etc/canopa/greeter-displays.kdl` after administrator
 authentication, so the login screen uses the same modes, scales and positions. See
 [Login screen](greeter.md#display-layout).
+
+### Night light
+
+**Night light** (section id `night-light`) makes the displays warmer in the evening.
+**Turn on** chooses when: from sunset to sunrise, at set times, or only by hand with
+the Quick settings tile. With sunset, the section shows the coming times; the
+computer's location is asked for only then. **Color temperature** shows each value on
+the displays for a moment while you drag it. Changes apply and save at once. See
+[Night light](session-tools.md#night-light).
 
 ### Display profiles
 
@@ -166,11 +179,13 @@ change.
 
 ## Keyboard and pointer
 
-XKB layouts (up to eight, in switching order), listed by name; **Add a layout**
-offers the layouts installed on the computer, and the first one is the default.
-**Variants and keyboard options** shows the layout codes, variants and options as
-text; for example, layouts `us,fr` with option `grp:alt_shift_toggle`. Keymaps are
-compiled before saving. Also key repeat delay and rate, mouse speed, left-handed buttons and natural
+Keyboard layouts (up to eight, in switching order), listed by name; the first one is
+the default. **Add a layout** searches the layouts and variants installed on the
+computer, by words such as "french azerty" or by code. **Switch layouts with**,
+**Compose key** and **Caps Lock key** offer the common choices. **Layout codes and
+other options** shows the XKB layouts, variants and options as text, for everything
+else; a code from there stays listed in the matching choice. Keymaps are compiled
+before saving. Also key repeat delay and rate, mouse speed, left-handed buttons and natural
 scrolling, touchpad speed, tap to click, natural scrolling and disable while typing.
 Saved to `~/.config/canopa/niri-input.kdl`. Put custom device rules in
 `~/.config/canopa/niri-custom.kdl`; a managed file with edits Settings does not
@@ -287,23 +302,32 @@ sounds** and its volume write `notifications { sound enabled=... volume=... }` i
 - **Appearance**: light or dark, and the accent color: one of eight presets or any
   `#RRGGBB` under **Custom color**, written to the `appearance` block of
   `config.kdl`. Text size and reduced motion are on the Accessibility page.
+- **Fonts**: the interface font and the fixed-width font, from the installed fonts
+  that draw Latin text, each with a sample. Written by Save to `appearance {
+  typography { family …; monospace … } }`. The families already listed after the first
+  stay as fallbacks. Settings itself uses a new interface font the next time it opens.
+- **Icons**: the installed icon themes, shown by a folder, a document and a picture.
+  Choosing one writes `gtk-icon-theme-name` to `~/.config/gtk-3.0/settings.ini` and
+  `~/.config/gtk-4.0/settings.ini` at once and keeps their other lines.
+- **Cursor**: the installed cursor themes, or the system's. Choosing one applies at
+  once through `niri-input.kdl`; save or reload pending Keyboard & pointer edits first.
+  The cursor's size is on the Accessibility page.
 - **Choose wallpaper…** opens the [wallpaper picker](session-tools.md#picker) on the
   pictures it finds; **From a file…** asks for a JPEG or PNG picture through the file
   chooser and opens the picker on it, among the pictures of its folder.
-- **Lock screen**: background dimming, and under **Formats, font and picture** the
-  clock and date formats (empty follows Region & language), font and avatar image,
-  written to the `lockscreen` block. **Edit lock screen widgets…** opens Widgets.
-- **Window layout** offers five gap sizes, three ways to center the focused
-  column, four widths for new windows, and when the **Window bar** shows: always,
-  on demand (it slides in when the pointer touches the top edge or with
-  Super+Shift+B) or never. **Use the Canopa layout** restores comfortable spacing
-  (16 logical pixels), opens windows at half width, scrolls only as far as needed,
-  so two windows always fill the screen, and shows the window bar on demand.
+- **Lock screen**: the picture (your account's, or another PNG or JPEG of at most
+  2 MB and 2048 pixels a side), the clock and date formats, the font (the interface's,
+  or another) and background dimming, written by Save to the `lockscreen` block. The
+  formats are listed by what they show now. The first follows Region & language;
+  **Custom…** takes a [strftime pattern](configuration.md) such as `%A %-d %B`. **Edit
+  lock screen widgets…** opens Widgets.
 
 The `config.kdl` fields are written by Save and validated by every owner
 (`canopa config check`); the Shell, Notify and the Settings portal reload them, and
-the lock screen uses them at the next lock. The motion and window layout controls
-apply to Niri at once.
+the lock screen uses them at the next lock. The icon and cursor themes and motion
+apply at once. In the Canopa session, GTK applications follow the fonts, icons and
+cursor too
+([GTK applications](theme-customization.md#gtk-applications)).
 
 ## Accessibility
 
@@ -315,9 +339,28 @@ written by Save. **Cursor size** (24, 32, 48, 64 or 96) applies at once through
 `niri-input.kdl`; save or reload pending Keyboard & pointer edits first. **Reduce
 window and workspace animations** turns Niri's animations off in `niri.kdl` at once,
 and turning it off removes the override.
-Canopa surfaces expose AT-SPI trees for screen readers such as Orca. When Orca is
-installed, **Start Orca** starts it; starting it at every login is an Orca
-preference.
+
+**Zoom** (150–400%) magnifies every display around the pointer, from login on. It
+does not follow the keyboard focus, and screenshots and screencasts are not
+magnified. At any time, also on the lock screen, `Super+Alt` with the mouse wheel,
+`=` or `-` changes it, and `Super+Alt+Z` turns it on or off.
+
+**Typing** has four options:
+
+- **Sticky keys**: press Shift, Ctrl, Alt or Super before the key, not with it.
+  Press the modifier twice to keep it on until you press it again.
+- **Slow keys**: a key counts only when held, for 100 to 1000 ms.
+- **Bounce keys**: quick repeats of the same key are ignored.
+- **On-screen keyboard**: Squeekboard appears when a text field has the focus, also
+  on the lock screen. It shows the first keyboard layout. Install `squeekboard` first.
+
+Zoom and the key options apply at once through `niri-input.kdl`, like Cursor size.
+The key options act on physical keyboards only.
+
+Canopa surfaces expose AT-SPI trees for screen readers. **Orca screen reader** starts
+Orca now and at every login. Install `orca` first. The switches for Orca and the
+on-screen keyboard enable the user services `canopa-screen-reader.service` and
+`canopa-screen-keyboard.service`.
 
 ## Power
 
@@ -381,6 +424,11 @@ login is not offered.
 
 ## Privacy
 
+**Applications may use** turns the camera, location, printing, saving files and opening
+other applications on or off for every application that asks through the desktop
+portal. It shows when Canopa's portal backend runs. A policy set by an administrator
+cannot be changed here. See [Lockdown](portals.md#lockdown).
+
 **Application permissions** lists what the desktop portal's permission store records
 for sandboxed applications: location, camera, microphone, speakers, screenshots,
 background, notifications, and screen-sharing or remote-desktop restore grants.
@@ -394,6 +442,13 @@ Device name, hardware (model, processor, memory, graphics, disk, firmware) and s
 (operating system, kernel, Canopa version). **Rename** sets the device name through
 systemd-hostnamed. Without hostnamed the page still reads `/etc/os-release`, `/proc`
 and `/sys`.
+
+With fwupd installed, **Firmware** lists the devices its catalog knows. **Update…**
+installs a newer version after a confirmation and an authorization prompt; some
+devices finish at the next restart. **Check now** downloads the catalog again.
+
+**Format or encrypt a drive** opens GNOME Disks
+(`gnome-disk-utility`), when it is installed.
 
 ## Notifications
 
@@ -426,6 +481,23 @@ them; other lines are kept. The terminal goes first in
 `~/.config/xdg-terminals.list` (and `canopa-xdg-terminals.list` when it exists), which
 `xdg-terminal-exec` reads. Edits made elsewhere appear within a few seconds.
 
+## Windows
+
+- **Layout** offers five gap sizes, three ways to center the focused column, four
+  widths for new windows, and when the **Window bar** shows: always, on demand (it
+  slides in when the pointer touches the top edge or with Super+Shift+B) or never.
+  **Use the Canopa layout** restores comfortable spacing (16 logical pixels), opens
+  windows at half width, scrolls only as far as needed, so two windows always fill
+  the screen, and shows the window bar on demand.
+- **Applications** lists the applications whose windows open in their own way: at a
+  third, half or two thirds of the screen, maximized or floating. **Add an
+  application** offers those installed; **Remove** returns one to the layout above.
+  Windows already open keep their size.
+
+Niri checks and applies each choice at once. They are written to
+`~/.config/canopa/niri.kdl`; an application rule you edit there becomes your own and
+leaves this list. Rules Settings does not offer go in `niri-custom.kdl`.
+
 ## Launcher
 
 Enable or disable launcher extensions, change their keywords, choose the default search
@@ -440,28 +512,36 @@ default 750) and their memory budget (8–1,024 MiB, default 64 MiB). Browse the
 
 ## Shortcuts
 
+**Add shortcut** opens an application or runs a shell command with keys of your
+choice. Your shortcuts are listed first, and **Remove** deletes one. Applications
+start through the Shell, as from the launcher.
+
 Find packaged actions by name or key. Each shortcut shows its keys as key caps, named
 as keyboards print them (Mod is shown as Super). Select one and press the new keys:
 **Esc** keeps the current shortcut and **Backspace** turns it off. While you press
 keys, Settings asks the compositor to pass its own shortcuts through (the Wayland
 keyboard-shortcuts-inhibit protocol), so combinations Canopa already uses can be
-recorded. **Type instead** edits the combination as text, in Niri's syntax such as
+recorded. A key that types or moves the cursor needs Super, Ctrl or Alt with it.
+**Type instead** edits the combination as text, in Niri's syntax such as
 `Mod+Shift+Space`, for pointer triggers like `Mod+WheelScrollDown`. A shortcut whose
 keys another one also uses says so under its name; saving rejects such duplicates and
 conflicts with included bindings. **Reset to defaults**, at the end of the list,
-stages the shipped keys for review.
+stages the shipped keys for review and keeps your own shortcuts.
 
 Settings stores only your changes, in `~/.config/canopa/shortcuts.kdl`, so unchanged
 shortcuts follow Canopa updates. It generates `niri-shortcuts.kdl` (shipped bindings
 plus your changes) and includes it in `niri.kdl` in place of the shipped defaults;
 this file is regenerated at every login. If an update gives a default to a key you
-use, your binding wins and the new default is shown unassigned. Keep your own extra
-bindings in `niri-custom.kdl`.
+use, your binding wins and the new default is shown unassigned. Bindings with other
+Niri actions that you write in the `binds` block below are listed with yours; those in
+`niri-custom.kdl` are not.
 
 ```kdl
 defaults "/usr/share/canopa/niri-defaults.kdl"
 binds {
     Mod+Shift+Space { spawn "canopa-shell" "--toggle-menu" "Applications"; }
+    Mod+Alt+R repeat=false { spawn-sh "notify-send hello"; }
+    Mod+Alt+F repeat=false { spawn "canopa-shell" "--launch" "org.canopa.Files.desktop"; }
 }
 remove {
     spawn "canopa-shell" "--toggle-menu" "Applications"
@@ -509,7 +589,7 @@ canopa-settings outputs
 
 | Command | Meaning |
 | --- | --- |
-| `[PAGE]`, `--page PAGE` | Open the page with that id (see [Pages](#pages)). A running window switches to it and the command exits. Opening a page never saves. |
+| `[PAGE]`, `--page PAGE` | Open the page with that id (see [Pages](#pages)), or the section `night-light`. A running window switches to it and the command exits. Opening a page never saves. |
 | `--display-profile NAME` | Open Displays with that profile selected. |
 | `init-session [--directory DIR] [--defaults-file FILE]` | Create the Canopa compositor configuration without replacing files: `niri.kdl` (including the shipped defaults, then `niri-input.kdl`, `niri-displays.kdl` and `niri-custom.kdl`), those three files and `stasis.rune`, then regenerate shortcuts and validate with Niri. Prints the path of `niri.kdl`. The session launcher runs it at every login. On a user's first login it also prepares the [setup](#first-login). |
 | `setup` | Show the [setup](#first-login) again. |
@@ -536,7 +616,7 @@ busctl --user call org.canopa.Settings /org/canopa/Settings org.canopa.Settings 
 busctl --user get-property org.canopa.Settings /org/canopa/Settings org.canopa.Settings Pages
 ```
 
-`OpenPage` takes a page id and options; `display-profile` (string) selects a profile
+`OpenPage` takes a page id, or the section id `night-light`, and options; `display-profile` (string) selects a profile
 on `displays`. `Pages` lists the visible page ids. Without a session bus each launch
 opens its own window.
 

@@ -75,10 +75,9 @@ fn danger_button<'a>(id: String, label: String, message: Option<Message>) -> Ele
     treated_button(id, label, message, super::kit::Treatment::Destructive)
 }
 
-/// A person's initials in a round badge, then their name and a detail.
-fn profile<'a>(
+/// A person's picture, or their initials, in a round badge.
+pub(super) fn portrait<'a>(
     name: &str,
-    detail: String,
     size: f32,
     picture: Option<iced::widget::image::Handle>,
 ) -> Element<'a, Message> {
@@ -88,7 +87,7 @@ fn profile<'a>(
         .take(2)
         .flat_map(char::to_uppercase)
         .collect();
-    let badge: Element<'a, Message> = if let Some(picture) = picture {
+    if let Some(picture) = picture {
         iced::widget::image(picture)
             .width(size)
             .height(size)
@@ -114,9 +113,18 @@ fn profile<'a>(
             ..Default::default()
         })
         .into()
-    };
+    }
+}
+
+/// A person's portrait, then their name and a detail.
+fn profile<'a>(
+    name: &str,
+    detail: String,
+    size: f32,
+    picture: Option<iced::widget::image::Handle>,
+) -> Element<'a, Message> {
     direction::row([
-        badge,
+        portrait(name, size, picture),
         column![
             text(name.to_owned())
                 .size(if size > 48.0 { 17 } else { kit::size::BODY })
@@ -204,7 +212,7 @@ pub(super) struct UsersForms {
 }
 
 /// Decode an account picture with the greeter's limits, for display only.
-fn decode_picture(path: &str) -> Option<iced::widget::image::Handle> {
+pub(super) fn decode_picture(path: &std::path::Path) -> Option<iced::widget::image::Handle> {
     use canopa_assets::{
         DecoderAllocation, FileAccess, Formats, RasterBatch, RasterBudget, RasterPolicy,
     };
@@ -226,7 +234,7 @@ fn decode_picture(path: &str) -> Option<iced::widget::image::Handle> {
         },
         &|| false,
     );
-    let raster = batch.load(std::path::Path::new(path))?;
+    let raster = batch.load(path)?;
     Some(iced::widget::image::Handle::from_rgba(
         raster.width,
         raster.height,
@@ -260,7 +268,7 @@ impl State {
             let decode = file.clone();
             Task::perform(
                 async move {
-                    tokio::task::spawn_blocking(move || decode_picture(&decode))
+                    tokio::task::spawn_blocking(move || decode_picture(decode.as_ref()))
                         .await
                         .ok()
                         .flatten()

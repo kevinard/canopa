@@ -1,6 +1,7 @@
 # Installing Canopa
 
-Canopa has two installation layouts:
+The Canopa distribution comes with this desktop already installed. On other systems
+there are two installation layouts:
 
 - **Arch packages** (x86-64): the supported system installation. Binaries live in
   `/usr/bin`, units in `/usr/lib/systemd/user`, and a dedicated **Canopa** login
@@ -19,7 +20,7 @@ before switching to the packages, and do it while logged out of Canopa.
 
 | Package | Contents |
 | --- | --- |
-| `canopa` | All Canopa programs in `/usr/bin` (`canopa`, `canopa-shell`, the Wi-Fi, audio and media providers, `canopa-notify`, `canopa-files`, `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry`, `xdg-desktop-portal-canopa`), the `canopa-session` launcher, user units, the session entry, Niri defaults, portal descriptors and routing, the private portal frontend, the WirePlumber screen-sharing policy, the `canopa-lock` PAM file, desktop entries, the `canopa-notify(1)` man page and the user guides in `/usr/share/canopa/`. |
+| `canopa` | All Canopa programs in `/usr/bin` (`canopa`, `canopa-shell`, the Wi-Fi, audio and media providers, `canopa-notify`, `canopa-files`, `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry`, `canopa-screenshot`, `xdg-desktop-portal-canopa`), the `canopa-session` launcher, user units, the session entry, Niri defaults, portal descriptors and routing, the private portal frontend, the private CUPS client for printing, the WirePlumber screen-sharing policy, the `canopa-lock` PAM file, desktop entries, the `canopa-notify(1)` man page and the user guides in `/usr/share/canopa/`. |
 | `canopa-compositor` | Niri built from the pinned `kevinard/niri` fork, installed privately at `/usr/lib/canopa/niri`, with `/usr/bin/canopa-niri` linking to it (`canopa-niri msg outputs`). It adds the features Canopa uses: window previews, pinned columns, overview typing, spawn placement, screen sharing and input capture. |
 | `canopa-login` | Optional greetd integration: the `canopa-greeter` system account (home `/var/lib/canopa-greeter`), `/etc/canopa/greeter.kdl`, greetd samples at `/usr/share/canopa/greetd/` (`canopa.toml` runs the login screen in the bundled Niri; `canopa-cage.toml` and `canopa-weston.toml` use Cage or Weston, optional dependencies), and the helper and polkit action that let Settings set the login screen's display layout. Depends on `greetd` and `polkit`. |
 | `canopa-oo7` | Optional oo7 Secret Service setup for greetd logins: PAM hooks in `/etc/pam.d/canopa-oo7`, an early-start drop-in for `oo7-daemon.service`, Secret portal routing to `oo7-portal`, and a keyring prompter that uses Canopa's dialog. Depends on `canopa-login`, `oo7` and `gcr`. |
@@ -28,9 +29,11 @@ before switching to the packages, and do it while logged out of Canopa.
 socket and never needs the distribution's `niri` package. Optional dependencies add
 features: `niri` (a separate stock Niri session for recovery), `stasis` (automatic idle policy),
 `networkmanager` or `iwd` (Wi-Fi), `bluez`, `power-profiles-daemon`,
-`xwayland-satellite`, `poppler` (PDF previews in Files), `gnome-keyring`,
-`geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, and the `gvfs-smb`,
-`gvfs-mtp`, `gvfs-gphoto2` and `gvfs-nfs` backends for Files.
+`xwayland-satellite`, `gnome-keyring`,
+`geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, `fwupd` (firmware updates),
+`gnome-disk-utility` (formatting drives), `orca` (screen reader),
+`squeekboard` (on-screen keyboard), and the `gvfs-smb`, `gvfs-mtp`,
+`gvfs-gphoto2` and `gvfs-nfs` backends for Files.
 
 ### Build the packages
 
@@ -88,7 +91,7 @@ Select **Canopa** in your login manager. From a text console, run `canopa-sessio
    and pulls in `canopa-session.target`.
 
 `canopa-session.target` starts `canopa-shell`, `canopa-notify`, `canopa-wallpaper`,
-`canopa-lock`, `canopa-polkit`, `canopa-idle` and `canopa-display-profiles` (which
+`canopa-lock`, `canopa-polkit`, `canopa-idle`, `canopa-night-light` and `canopa-display-profiles` (which
 applies saved display profiles and the lid-close choice, and passes the appearance on
 to GTK applications). Each one restarts independently. The target only starts when `CANOPA_SESSION=1`, so other desktops
 on the same account never start Canopa companions.
@@ -120,7 +123,7 @@ and custom compositor configuration are preserved.
 | File | Purpose |
 | --- | --- |
 | `niri.kdl` | Compositor entry point. Includes `/usr/share/canopa/niri-defaults.kdl` and the three files below. |
-| `niri-input.kdl` | Keyboard, pointer and cursor settings written by Settings. |
+| `niri-input.kdl` | Keyboard, pointer, cursor and zoom settings written by Settings. |
 | `niri-displays.kdl` | Display layout written by Settings. |
 | `niri-custom.kdl` | Your own compositor options and key bindings. |
 | `stasis.rune` | Idle policy for `canopa-idle` (lock, displays off, suspend). |
@@ -144,6 +147,7 @@ Useful default keys:
 | Super+Comma | Canopa Settings |
 | Super+L | Lock the screen |
 | Super+O | Overview |
+| Super+Alt+Z, Super+Alt+= and Super+Alt+- | [Zoom](settings.md#accessibility) on or off, in and out |
 | Super+A | Quick settings |
 | Super+N | Notification Center |
 | Super+B | Hide the bar automatically, or keep it ([Hiding the bar](shell.md#hiding-the-bar)) |
@@ -345,8 +349,9 @@ the installed binaries:
 It installs `canopa`, `canopa-shell`, `canopa-wifi-provider`,
 `canopa-audio-provider`, `canopa-media-provider`, `canopa-notify`, `canopa-files`,
 `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`,
-`canopa-greeter`, `canopa-polkit` and `canopa-pinentry` into `~/.local/bin`. It does
-not install `xdg-desktop-portal-canopa`, units, D-Bus files or descriptors.
+`canopa-night-light`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry` and
+`canopa-screenshot` into `~/.local/bin`. It does not install
+`xdg-desktop-portal-canopa`, units, D-Bus files or descriptors.
 
 The updater:
 
@@ -445,11 +450,13 @@ sudo pacman -R canopa canopa-compositor
 Local companions:
 
 ```sh
-systemctl --user disable --now canopa-session.target
-systemctl --user stop canopa-shell canopa-notify canopa-wallpaper canopa-lock canopa-polkit canopa-idle
+systemctl --user disable --now canopa-session.target canopa-screen-reader canopa-screen-keyboard
+systemctl --user stop canopa-shell canopa-notify canopa-wallpaper canopa-lock canopa-polkit canopa-idle canopa-night-light
 cd ~/.config/systemd/user && rm canopa-session.target canopa-shell.service \
     canopa-notify.service canopa-wallpaper.service canopa-lock.service \
-    canopa-polkit.service canopa-idle.service xdg-desktop-portal-canopa.service
+    canopa-polkit.service canopa-idle.service canopa-night-light.service \
+    canopa-screen-reader.service canopa-screen-keyboard.service \
+    xdg-desktop-portal-canopa.service
 systemctl --user daemon-reload
 ```
 

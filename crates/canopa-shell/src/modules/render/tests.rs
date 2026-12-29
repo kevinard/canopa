@@ -186,22 +186,29 @@ fn fixture(
         "idle-inhibitor" => {
             ModuleState::IdleInhibitor(idle_inhibitor::IdleInhibitorState::Inactive)
         }
-        "media" => ModuleState::Media(canopa_shell::media::Player {
-            id: canopa_shell::media::PlayerId {
-                bus: "player".into(),
-                owner: ":1.2".into(),
-                server: "server".into(),
+        "media" => ModuleState::Media(Box::new(crate::modules::media::MediaState {
+            artwork: None,
+            player: canopa_shell::media::Player {
+                id: canopa_shell::media::PlayerId {
+                    bus: "player".into(),
+                    owner: ":1.2".into(),
+                    server: "server".into(),
+                },
+                name: "Player".into(),
+                title: "Song".into(),
+                artist: "Artist".into(),
+                track: "/Track".into(),
+                status: "Playing".into(),
+                can_play: true,
+                can_pause: true,
+                can_next: true,
+                can_previous: true,
+                position: None,
+                length_ms: 0,
+                can_seek: false,
+                art: None,
             },
-            name: "Player".into(),
-            title: "Song".into(),
-            artist: "Artist".into(),
-            track: "/Track".into(),
-            status: "Playing".into(),
-            can_play: true,
-            can_pause: true,
-            can_next: true,
-            can_previous: true,
-        }),
+        })),
         "keyboard-layout" => ModuleState::KeyboardLayout(keyboard_layout::Layouts::new(
             niri_ipc::KeyboardLayouts {
                 names: vec!["English (US)".into(), "French".into()],

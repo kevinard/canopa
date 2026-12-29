@@ -115,7 +115,7 @@ pub(super) fn calendar_day_label(year: i32, month: u32, day: u32, today: bool) -
 /// The clock's time: the person's Chrono pattern, or the language's format.
 fn format_time(now: &chrono::DateTime<chrono::Local>, pattern: Option<&str>) -> String {
     match pattern {
-        Some(pattern) => now.format(pattern).to_string(),
+        Some(pattern) => canopa_i18n::format::pattern(now, pattern),
         None => canopa_i18n::format::time(now.time()),
     }
 }
@@ -124,7 +124,7 @@ fn format_time(now: &chrono::DateTime<chrono::Local>, pattern: Option<&str>) -> 
 /// month and day ("Wednesday, November 11"; "mercredi 11 novembre").
 fn format_date(now: &chrono::DateTime<chrono::Local>, pattern: Option<&str>) -> String {
     match pattern {
-        Some(pattern) => now.format(pattern).to_string(),
+        Some(pattern) => canopa_i18n::format::pattern(now, pattern),
         None => canopa_i18n::format::weekday_month_day_with(
             now.date_naive(),
             canopa_i18n::format::Length::Long,

@@ -468,6 +468,7 @@ pub(crate) fn embedded_icon(token: &str) -> Option<&'static [u8]> {
         "canopa:search" => include_bytes!("../../assets/search.svg").as_slice(),
         "canopa:overview" => include_bytes!("../../assets/overview.svg").as_slice(),
         "canopa:controls" => include_bytes!("../../assets/controls.svg").as_slice(),
+        "canopa:night-light" => include_bytes!("../../assets/night-light.svg").as_slice(),
         "canopa:bluetooth" => include_bytes!("../../assets/bluetooth.svg").as_slice(),
         "canopa:brightness" => include_bytes!("../../assets/brightness.svg").as_slice(),
         "canopa:power-mode" => include_bytes!("../../assets/power-mode.svg").as_slice(),
@@ -479,6 +480,9 @@ pub(crate) fn embedded_icon(token: &str) -> Option<&'static [u8]> {
         }
         "canopa:suspend" => include_bytes!("../../assets/suspend.svg").as_slice(),
         "canopa:hibernate" => include_bytes!("../../assets/hibernate.svg").as_slice(),
+        "canopa:screen" => include_bytes!("../../assets/screen.svg").as_slice(),
+        "canopa:camera" => include_bytes!("../../assets/camera.svg").as_slice(),
+        "canopa:microphone" => include_bytes!("../../assets/microphone.svg").as_slice(),
         "canopa:bell" => include_bytes!("../../assets/bell.svg").as_slice(),
         "canopa:bell-off" => include_bytes!("../../assets/bell-off.svg").as_slice(),
         "canopa:sound" => include_bytes!("../../assets/sound.svg").as_slice(),
@@ -896,7 +900,26 @@ pub(crate) enum PanelControlEnd {
     Toggle(bool),
     /// A switch alone, its state said by the switch (Airplane mode).
     Switch(bool),
+    /// A switch that is on, with a description of when it turns off.
+    SwitchUntil,
     Status(String),
+}
+
+/// The round "details" mark every row that opens a panel ends with.
+pub(super) fn circled_chevron<'a>() -> Element<'a, Message> {
+    let color = crate::theme::palette().text;
+    container(
+        crate::theme::text(canopa_ui::direction::forward_chevron())
+            .size(18)
+            .color(color),
+    )
+    .center(30)
+    .style(move |_| {
+        container::Style::default()
+            .background(color.scale_alpha(0.08))
+            .border(iced::Border::default().rounded(15))
+    })
+    .into()
 }
 
 pub(crate) fn panel_control<'a>(
@@ -914,6 +937,7 @@ pub(crate) fn panel_control<'a>(
         PanelControlEnd::Toggle(on) | PanelControlEnd::Switch(on) => {
             Node::switch(title.clone(), *on)
         }
+        PanelControlEnd::SwitchUntil => Node::switch(title.clone(), true),
         PanelControlEnd::Navigate
         | PanelControlEnd::NavigateActive
         | PanelControlEnd::NavigateSwitch { .. }
@@ -975,6 +999,7 @@ pub(crate) fn panel_control<'a>(
                 }),
                 *on,
             ),
+            PanelControlEnd::SwitchUntil => (Some(description.clone()), true),
             PanelControlEnd::Status(status) => (Some(status.clone()), false),
             PanelControlEnd::Navigate => (None, false),
             PanelControlEnd::NavigateActive => (None, true),
@@ -997,7 +1022,10 @@ pub(crate) fn panel_control<'a>(
         );
     }
     let palette = crate::theme::palette();
-    let toggle = matches!(end, PanelControlEnd::Toggle(_) | PanelControlEnd::Switch(_));
+    let toggle = matches!(
+        end,
+        PanelControlEnd::Toggle(_) | PanelControlEnd::Switch(_) | PanelControlEnd::SwitchUntil
+    );
     // One meaning for an icon disc everywhere: accent-filled while its
     // feature is on or connected, neutral otherwise.
     let active = matches!(
@@ -1011,21 +1039,6 @@ pub(crate) fn panel_control<'a>(
         (palette.on_accent, palette.accent)
     } else {
         (palette.text, palette.text.scale_alpha(0.09))
-    };
-    // The round "details" mark every row that opens a panel ends with.
-    let circled_chevron = || -> Element<'_, Message> {
-        container(
-            crate::theme::text(canopa_ui::direction::forward_chevron())
-                .size(18)
-                .color(palette.text),
-        )
-        .center(30)
-        .style(move |_| {
-            container::Style::default()
-                .background(palette.text.scale_alpha(0.08))
-                .border(iced::Border::default().rounded(15))
-        })
-        .into()
     };
     let trailing: Element<'_, Message> = match end {
         PanelControlEnd::NavigateSwitch { on, toggle } => {
@@ -1050,6 +1063,7 @@ pub(crate) fn panel_control<'a>(
         }
         PanelControlEnd::Navigate | PanelControlEnd::NavigateActive => circled_chevron(),
         PanelControlEnd::Switch(on) => switch_track(on),
+        PanelControlEnd::SwitchUntil => switch_track(true),
         PanelControlEnd::Status(label) => crate::theme::text(label)
             .size(crate::theme::label_size())
             .style(canopa_ui::muted)

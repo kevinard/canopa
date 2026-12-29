@@ -9,7 +9,8 @@
 //! ```text
 //! org.canopa.Settings
 //!   Activate()                          raise the window
-//!   OpenPage(s page, a{sv} options)     open a page by id, then raise
+//!   OpenPage(s page, a{sv} options)     open a page or a section of one
+//!                                       ("night-light") by id, then raise
 //!     options: "display-profile" s      Displays: select a saved layout
 //!              "network" s              Network: a Wi-Fi network by name
 //!              "security" s             with "network": "open", "personal" or
@@ -48,6 +49,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Request {
     /// `None` only raises the window.
     pub page: Option<Page>,
+    /// The part of the page to show first.
+    pub section: Option<&'static registry::Section>,
     /// A saved display layout to select on Displays.
     pub display_profile: Option<String>,
     /// A Wi-Fi network to show on Network, and how.
@@ -106,7 +109,7 @@ impl Request {
 
     /// The request for `OpenPage(page, options)`.
     pub fn open(page: &str, options: &HashMap<String, OwnedValue>) -> Result<Self, String> {
-        let page = page.parse::<Page>()?;
+        let registry::Target { page, section } = page.parse()?;
         let display_profile = match options.get("display-profile") {
             None => None,
             Some(value) => {
@@ -153,6 +156,7 @@ impl Request {
         };
         Ok(Self {
             page: Some(page),
+            section,
             display_profile,
             network,
         })
@@ -338,7 +342,13 @@ async fn forward(address: Option<&str>, request: &Request) -> Result<()> {
         None => proxy.call_method("Activate", &()).await,
         Some(page) => {
             proxy
-                .call_method("OpenPage", &(page.id(), request.options()))
+                .call_method(
+                    "OpenPage",
+                    &(
+                        request.section.map_or(page.id(), |section| section.id),
+                        request.options(),
+                    ),
+                )
                 .await
         }
     }
@@ -504,6 +514,7 @@ mod tests {
         };
         let second = Request {
             page: Some(Page::Displays),
+            section: registry::SECTIONS.first(),
             display_profile: Some("Desk".into()),
             ..Default::default()
         };

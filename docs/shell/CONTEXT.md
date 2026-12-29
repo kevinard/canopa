@@ -166,6 +166,12 @@ acknowledged state across **Module Instances**. The adapter owns one inhibitor
 per live **Bar Surface** and destroys it with the surface. See [ADR 0017](adr/0017-manual-idle-inhibitor.md).
 _Avoid_: Suspend blocker, idle daemon
 
+### Privacy
+
+**Privacy Module**:
+The built-in `privacy` **Module** showing one icon for each kind of recording in progress: screen, camera, microphone. Its **Module Data Source** also answers the `privacy` provider. See [ADR 0034](adr/0034-show-who-records.md).
+_Avoid_: Sharing indicator, capture module
+
 ### Notifications
 
 **Notification Module**:
@@ -197,9 +203,10 @@ selection and dispatches supported playback controls. Existing players own playb
 _Avoid_: Media player when referring to the shell, audio device
 
 **Media Panel Provider**:
-The built-in `media` **External Panel Provider** showing track information, player
-selection and supported transport controls. It shares the shell's selected player
-through the source-owned session-bus interface. See [ADR 0018](adr/0018-mpris-media-controls.md).
+The built-in `media` **External Panel Provider** showing track information,
+artwork, position, player selection and supported transport controls. It shares the shell's selected player
+through the source-owned session-bus interface. See [ADR 0018](adr/0018-mpris-media-controls.md)
+and [ADR 0035](adr/0035-media-artwork-and-position.md).
 _Avoid_: Playback engine, media daemon
 
 ### Device keys

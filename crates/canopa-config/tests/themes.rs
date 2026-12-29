@@ -13,7 +13,7 @@ fn theme_file_inline_and_kind_overrides_resolve_per_property() {
             background "#112233"; accent "#445566";
             spine "#123456"; accent-surface "#234567"; brand "#345678";
         }
-        typography { family "Inter" "sans-serif"; body-size 18; }
+        typography { family "Inter" "sans-serif"; monospace "Hack"; body-size 18; }
         ui { surface { radius 10; }; panel { padding 20; radius 14; } }
     "##,
     )
@@ -39,6 +39,7 @@ fn theme_file_inline_and_kind_overrides_resolve_per_property() {
         Component::Greeter,
         Component::Polkit,
         Component::Pinentry,
+        Component::NightLight,
     ] {
         let document = Document::load(&Request::common(&config), component, "").unwrap();
         let appearance = document.appearance();
@@ -48,6 +49,7 @@ fn theme_file_inline_and_kind_overrides_resolve_per_property() {
         assert_eq!(appearance.role(ColorRole::AccentSurface), Rgb(35, 69, 103));
         assert_eq!(appearance.role(ColorRole::Brand), Rgb(52, 86, 120));
         assert_eq!(appearance.typography().body_size.px(), 18.0);
+        assert_eq!(appearance.typography().monospace.as_deref(), Some("Hack"));
         let panel = appearance.style(UiKind::Panel);
         assert_eq!(panel.radius[0].px(), 8.0);
         assert_eq!(panel.padding.top.px(), 0.0);
@@ -115,6 +117,7 @@ fn invalid_dimensions_states_and_recursive_themes_have_safe_diagnostics() {
         "ui { panel { background \"#bad\"; }; }",
         "typography { body-size 0; }",
         "typography { family; }",
+        "typography { monospace \"Hack\" \"Inter\"; }",
         "accent \"#112233\"; palette { accent \"#445566\"; }",
     ] {
         let source = format!("schema-version 1\nappearance {{ {option}; }}\n");

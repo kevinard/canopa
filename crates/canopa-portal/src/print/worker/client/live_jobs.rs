@@ -11,7 +11,13 @@ impl Client {
         let expected = destination.clone();
         match self
             .execute(
-                Operation::ListLiveJobs { destination },
+                Operation::ListLiveJobs {
+                    destination,
+                    store: self
+                        .recovery
+                        .as_ref()
+                        .map(|recovery| recovery.store.clone()),
+                },
                 vec![],
                 cancelled,
                 None,
