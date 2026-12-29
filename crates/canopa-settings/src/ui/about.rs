@@ -28,6 +28,10 @@ pub(super) fn message(event: Event<AboutService>) -> Message {
     Message::About(event)
 }
 
+fn muted<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+    text(label).size(13).style(canopa_ui::muted).into()
+}
+
 fn fact<'a>(label: String, value: String) -> Element<'a, Message> {
     direction::row([
         text(label)
