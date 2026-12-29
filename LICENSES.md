@@ -23,7 +23,7 @@ The combined repository preserves the original source licenses:
 - Locale data compiled into the formatting crates (ICU4X with CLDR data) is
   Unicode-3.0, as recorded in `docs/dependency-attributions.md`.
 - Shared workspace tooling and integration documentation: MIT OR Apache-2.0,
-  using the texts in `crates/canopa-notify/`.
+  using `LICENSE-MIT` and `LICENSE-APACHE` at the repository root.
 - Canopa Shell and Canopa Settings link the GPL-3.0-or-later `niri-ipc` crate.
   Their source stays under its MIT or MIT OR Apache-2.0 terms, but distributed
   executables of those two applications are covered by GPL-3.0-or-later as a
@@ -46,8 +46,8 @@ The combined repository preserves the original source licenses:
     `/usr/share/licenses/canopa/xdg-desktop-portal/`. Release bundles with the
     optional desktop-sharing companions carry the Niri, Smithay and portal
     texts under `share/licenses/canopa-desktop-sharing/`.
-  - The optional private CUPS client from kevinard/cups keeps the upstream
-    Apache-2.0 `LICENSE` and CUPS `NOTICE`. Bundles containing it include those
+  - The private CUPS client from kevinard/cups keeps the upstream
+    Apache-2.0 `LICENSE` and CUPS `NOTICE`. Packages containing it include those
     original texts and a `CHANGES.md` naming the fork commit, its upstream base
     and the complete change set under `share/licenses/canopa-print-cups/`. Its
     system dependencies retain their distribution notices.

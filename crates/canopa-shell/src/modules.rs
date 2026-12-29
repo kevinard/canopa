@@ -14,6 +14,7 @@ pub mod media;
 pub mod minimap;
 pub mod network;
 pub mod notifications;
+pub mod privacy;
 pub mod render;
 pub mod script;
 pub mod taskbar;
@@ -206,6 +207,7 @@ pub enum ModuleKind {
     Button,
     Network,
     Notifications,
+    Privacy,
     Volume,
     Clock,
     Script,
@@ -240,6 +242,7 @@ impl ModuleKind {
             ModuleKind::Button => "button",
             ModuleKind::Network => "network",
             ModuleKind::Notifications => "notifications",
+            ModuleKind::Privacy => "privacy",
             ModuleKind::Media => "media",
             ModuleKind::Volume => "volume",
             ModuleKind::Clock => "clock",
@@ -289,6 +292,7 @@ pub enum ModuleState {
     Network(network::NetworkState),
     Airplane(airplane::AirplaneState),
     Notifications(canopa_notify_client::Summary),
+    Privacy(Vec<canopa_shell::privacy::Use>),
     Volume(volume::VolumeState),
     KeyboardLayout(keyboard_layout::Layouts),
     Clock(clock::ClockState),
@@ -439,6 +443,7 @@ macro_rules! config_module_descriptors {
             (ModuleKind::Minimap, "minimap", minimap_ctor, Some(minimap_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_niri: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::SCROLL),
             (ModuleKind::Media, "media", media_ctor, Some(media_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Notifications, "notifications", notifications_ctor, Some(notifications_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY_AND_SECONDARY),
+            (ModuleKind::Privacy, "privacy", privacy_ctor, Some(privacy_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Network, "network", network_ctor, Some(network_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_system_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
             (ModuleKind::Script, "script", script_ctor, None, ModuleCapabilities::NONE, ModuleInteractionProfile::NONE),
             (ModuleKind::Tray, "tray", tray_ctor, Some(tray_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_session_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
@@ -527,6 +532,16 @@ fn media_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module
 
 fn notifications_synthesized_params() -> ModuleParams {
     ModuleParams::Notifications(crate::config::NotificationsConfig::default())
+}
+
+fn privacy_synthesized_params() -> ModuleParams {
+    ModuleParams::Privacy
+}
+
+fn privacy_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
+    Ok(Box::new(privacy::PrivacyModule {
+        id: ModuleId::new(&mc.name),
+    }))
 }
 
 fn airplane_synthesized_params() -> ModuleParams {
@@ -889,6 +904,7 @@ mod tests {
             ModuleKind::FocusedWindow,
             ModuleKind::Network,
             ModuleKind::Notifications,
+            ModuleKind::Privacy,
             ModuleKind::Media,
             ModuleKind::KeyboardLayout,
             ModuleKind::Minimap,

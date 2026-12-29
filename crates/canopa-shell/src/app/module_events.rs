@@ -135,6 +135,10 @@ impl App {
                 let transition = self.data_sources.handle_keyboard_layouts(layouts);
                 self.apply_module_data_source_transition(transition)
             }
+            ModuleRuntimeEvent::Privacy(uses) => {
+                let transition = self.data_sources.handle_privacy_uses(uses);
+                self.apply_module_data_source_transition(transition)
+            }
             ModuleRuntimeEvent::SwitchKeyboardLayout(layout) => {
                 super::niri::run_compositor_action(niri_ipc::Action::SwitchLayout { layout });
                 Task::none()

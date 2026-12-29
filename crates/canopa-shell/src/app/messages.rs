@@ -482,6 +482,7 @@ pub enum ModuleRuntimeEvent {
         canopa_shell::media::Snapshot,
         Option<iced::widget::image::Handle>,
     ),
+    Privacy(Vec<canopa_shell::privacy::Use>),
     /// The keyboard layouts, or `None` while Niri cannot be reached.
     KeyboardLayouts(Option<crate::modules::keyboard_layout::Layouts>),
     SwitchKeyboardLayout(niri_ipc::LayoutSwitchTarget),
@@ -518,6 +519,7 @@ impl ModuleRuntimeEvent {
                 }
             },
             ModuleRuntimeEvent::Media(..) => "Modules::Media",
+            ModuleRuntimeEvent::Privacy(_) => "Modules::Privacy",
             ModuleRuntimeEvent::KeyboardLayouts(_) => "Modules::KeyboardLayouts",
             ModuleRuntimeEvent::SwitchKeyboardLayout(_) => "Modules::SwitchKeyboardLayout",
             ModuleRuntimeEvent::Notifications(_) => "Modules::Notifications",

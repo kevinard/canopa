@@ -79,6 +79,7 @@ the panel shows provider failure content.
 | `media` | `canopa-media-provider --protocol canopa-v5` | `media` module |
 | `bluetooth` | `canopa-shell --hardware-panel bluetooth` | Quick settings `bluetooth` |
 | `power` | `canopa-shell --hardware-panel power` | Quick settings `power-and-brightness` |
+| `privacy` | `canopa-shell --hardware-panel privacy` | `privacy` module |
 | `notifications` | `canopa-notify panel-provider --protocol canopa-v5` | `notifications` module |
 
 Buttons that open `bluetooth` or `power` are hidden while the machine lacks the

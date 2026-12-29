@@ -180,6 +180,7 @@ impl RuntimeResources {
 fn accepted_text_bytes(notification: &AcceptedNotification) -> usize {
     let AcceptedNotification {
         app_identity,
+        verified: _,
         app_name,
         replaces_id: _,
         app_icon,

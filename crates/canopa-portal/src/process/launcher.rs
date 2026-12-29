@@ -5,6 +5,10 @@
 //! can block for good, and the launch with it. The launcher thread therefore has
 //! a descriptor table of its own, empty but for standard I/O. Descriptors meant
 //! for the helper travel over a socket that only the child reads.
+//!
+//! The thread takes no signals: their handlers write to a descriptor of the
+//! process, which this table does not have, so a stop request would be lost.
+//! Helpers start with none blocked.
 use rustix::{
     io::Errno,
     net::{
@@ -54,7 +58,7 @@ fn launcher() -> &'static mpsc::Sender<Launch> {
         std::thread::Builder::new()
             .name("helper-launcher".into())
             .spawn(move || {
-                let separated = separate();
+                let separated = mask_signals(libc::SIG_BLOCK).and_then(|()| separate());
                 for request in requests {
                     let reply = request.reply.clone();
                     let child = separated
@@ -130,6 +134,21 @@ fn transfer(descriptors: &[BorrowedFd<'_>]) -> io::Result<(Vec<RawFd>, OwnedFd)>
     ))
 }
 
+/// Blocks or unblocks every signal for the calling thread. Safe between fork and exec.
+fn mask_signals(how: libc::c_int) -> rustix::io::Result<()> {
+    // SAFETY: `sigfillset` initializes the set, and only this thread's mask changes.
+    let error = unsafe {
+        let mut signals = MaybeUninit::uninit();
+        libc::sigfillset(signals.as_mut_ptr());
+        libc::pthread_sigmask(how, signals.as_ptr(), std::ptr::null_mut())
+    };
+    if error == 0 {
+        Ok(())
+    } else {
+        Err(Errno::from_raw_os_error(error))
+    }
+}
+
 /// Gives this thread its own table without anything the process has open.
 fn separate() -> rustix::io::Result<()> {
     // SAFETY: with UNSHARE this changes only the calling thread's table, and the
@@ -162,6 +181,8 @@ impl Launch {
         if let Some(number) = stdout {
             command.stdout(fetch(number)?);
         }
+        // SAFETY: a direct call that only changes the child's own mask.
+        unsafe { command.pre_exec(|| Ok(mask_signals(libc::SIG_UNBLOCK)?)) };
         if let Some(inherited) = inherited {
             let socket = fetch(inherited.socket)?;
             // SAFETY: this only makes direct system calls. It runs last before

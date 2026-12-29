@@ -51,7 +51,7 @@ image = { workspace = true, optional = true, features = ["gif", "webp"] }
 sha2 = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 base64 = { workspace = true, optional = true }
-pipewire = { version = "0.9.2", optional = true, features = ["v0_3_64"] }
+pipewire = { workspace = true, optional = true }
 reis = { workspace = true, optional = true }
 libc.workspace = true
 libloading = { version = "0.8.9", optional = true }

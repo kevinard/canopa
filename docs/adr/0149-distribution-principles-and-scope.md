@@ -28,8 +28,9 @@ and what the packages install by default.
   packages install.
 - **No default application set.** Canopa ships its own components but does not
   pick a browser, terminal, editor or media player; users choose.
-- **Experimental interfaces stay opt-in until accepted.** Print, InputCapture,
-  GlobalShortcuts and Usb are not advertised by the packaged session.
+- **Experimental interfaces stay opt-in until accepted.** Print is not advertised by
+  the packaged session. InputCapture, GlobalShortcuts and Usb are, marked
+  experimental ([ADR 0179](0179-turn-on-input-capture-shortcuts-and-usb.md)).
 
 ## Consequences
 

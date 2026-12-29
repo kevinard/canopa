@@ -335,7 +335,7 @@ modules {
 
 Types: `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
 `idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
-`notifications`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
+`notifications`, `privacy`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
 
 Keys every module accepts:
 
@@ -389,6 +389,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `minimap` | `size` 8–64 (18); `max-length` (240; 0 is unlimited) | | |
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
 | `notifications` | | `{value}` (count, or `?`), `{state}`, `{label}` | `available`, `dnd`, `unavailable` |
+| `privacy` | none (hidden while nothing records) | | |
 | `script` | `command`; `interval` seconds, at least 1 | `{output}` | |
 | `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |

@@ -358,6 +358,7 @@ impl NotificationThreadRecord {
             id: InternalNotificationId::try_from(self.id()?)?,
             accepted_notification: AcceptedNotification {
                 app_identity: self.app_identity,
+                verified: false,
                 app_name: self.app_name,
                 // Legacy library inputs could retain Some(0), meaning no replacement.
                 replaces_id: self.replaces_id.and_then(InternalNotificationId::new),
@@ -1711,6 +1712,7 @@ mod tests {
     fn accepted_notification(summary: &str) -> AcceptedNotification {
         AcceptedNotification {
             app_identity: "App".to_string(),
+            verified: false,
             app_name: "App".to_string(),
             replaces_id: None,
             app_icon: None,

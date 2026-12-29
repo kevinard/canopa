@@ -24,7 +24,7 @@ beside the rail as between windows). From top to bottom:
 | Zone | Modules |
 | --- | --- |
 | start | **Search** (opens Applications), **Overview** (Niri's overview), workspaces, then the taskbar after a short break |
-| end | tray, network, volume, battery, notifications, clock |
+| end | tray, recordings, network, volume, battery, notifications, clock |
 
 Clicking the empty bar opens Quick settings. Every button has a tooltip and an
 accessible name, and the button whose panel is open is highlighted.
@@ -84,6 +84,7 @@ a module or menu replaces the default with the same name, and the others stay.
 | `battery` | Charge and charging state from UPower; shown only when a battery is present. Turns critical at 15%. The tooltip adds the time until empty or full when UPower has an estimate (see [Low battery](#low-battery)). |
 | `notifications` | Bell with the count of notifications that still need attention. Click opens the Notification Center; right-click toggles Do Not Disturb. `?` means Notify is unreachable. |
 | `clock` | Time, and date in expanded views. Click opens a calendar that starts weeks on the region's first weekday, with the coming week's events from local calendars above the month (see [Calendar agenda](#calendar-agenda)). |
+| `privacy` | Who records right now: an icon each for the screen, a camera and the microphone. Hidden otherwise. The tooltip names the applications; click for the list (see [Recording indicators](#recording-indicators)). |
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
 | `idle-inhibitor` | **Keep awake**: prevents idle actions while on, even with no display connected. Starts off at every login. |
 | `keyboard-layout` | The active keyboard layout as its code (`FR`), with the full name in the tooltip. Click or scroll down for the next layout, scroll up for the previous one. Hidden with a single layout, and on compositors other than Niri. Not on the default bar: add it to a zone when you type with several layouts. |
@@ -92,6 +93,21 @@ a module or menu replaces the default with the same name, and the others stay.
 
 The default network, volume and battery icons form one status group that opens
 Quick settings. Add the `system` button for a separate Quick settings button.
+
+#### Recording indicators
+
+An icon appears within a second when a program starts to record, and leaves when it
+stops. Click it to see which application it is and since when. **Sound…** opens the
+Sound page of Settings. **Stop** ends a screen recording, on Niri.
+
+- The microphone and the camera are seen through PipeWire on every compositor. A
+  camera that a program opens itself, as browsers do, is seen too, for as long as the
+  program holds it open.
+- Level meters, such as the one in Settings, and recordings of what the speakers play
+  don't count.
+- Recordings of the screen that don't go through PipeWire are seen on Niri only. Single
+  screenshots don't count.
+- A program that reads the sound card without PipeWire is not seen.
 
 Text uses 12 logical pixels and icons 20 by default; bar `style` and segment styles
 override them. Icon names starting with `canopa:` (such as `canopa:lock`,
@@ -259,6 +275,7 @@ built-in one.
 | `media` | media module | `canopa-media-provider` |
 | `bluetooth` | Bluetooth tile | `canopa-shell --hardware-panel bluetooth` |
 | `power` | Power & display card | `canopa-shell --hardware-panel power` |
+| `privacy` | privacy module | `canopa-shell --hardware-panel privacy` |
 | `notifications` | notifications module | `canopa-notify panel-provider` |
 
 The provider programs must be installed beside `canopa-shell` or on `PATH`; the

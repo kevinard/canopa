@@ -479,6 +479,9 @@ pub(crate) fn embedded_icon(token: &str) -> Option<&'static [u8]> {
         }
         "canopa:suspend" => include_bytes!("../../assets/suspend.svg").as_slice(),
         "canopa:hibernate" => include_bytes!("../../assets/hibernate.svg").as_slice(),
+        "canopa:screen" => include_bytes!("../../assets/screen.svg").as_slice(),
+        "canopa:camera" => include_bytes!("../../assets/camera.svg").as_slice(),
+        "canopa:microphone" => include_bytes!("../../assets/microphone.svg").as_slice(),
         "canopa:bell" => include_bytes!("../../assets/bell.svg").as_slice(),
         "canopa:bell-off" => include_bytes!("../../assets/bell-off.svg").as_slice(),
         "canopa:sound" => include_bytes!("../../assets/sound.svg").as_slice(),

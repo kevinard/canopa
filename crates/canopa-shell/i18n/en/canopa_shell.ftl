@@ -138,6 +138,24 @@ shell-notifications-unavailable = Notifications unavailable
 shell-notifications-banners-paused = Banners are paused · { $detail }
 shell-notifications-banners-allowed = Banners are allowed
 
+## Privacy module: who records right now
+
+shell-privacy-title = In use now
+shell-privacy-screen = Screen
+shell-privacy-camera = Camera
+shell-privacy-microphone = Microphone
+# Camera: Firefox, OBS Studio
+shell-privacy-used-by = { $kind }: { $applications }
+shell-privacy-unknown-application = Unknown application
+# Beside how long a recording has lasted, such as "One window · 12 min".
+shell-privacy-window = One window
+shell-privacy-just-started = Just started
+shell-privacy-nothing = Nothing is recording
+shell-privacy-stop = Stop
+# Opens the Sound page of Settings.
+shell-privacy-sound = Sound…
+shell-privacy-action-failed = This did not work. Try again.
+
 ## Idle inhibitor module
 
 shell-idle-help-off = Idle inhibitor off · Click to keep awake

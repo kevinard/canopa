@@ -22,6 +22,21 @@ fn file(text: &str, lowest: i32) -> OwnedFd {
     file.rewind().unwrap();
     fcntl_dupfd_cloexec(file, lowest).unwrap()
 }
+fn launcher_task() -> PathBuf {
+    fs::read_dir("/proc/self/task")
+        .unwrap()
+        .map(|task| task.unwrap().path())
+        .find(|task| fs::read(task.join("comm")).unwrap() == b"helper-launcher\n")
+        .unwrap()
+}
+/// The signals blocked according to a `status` file.
+fn blocked(status: &str) -> u64 {
+    let mask = status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigBlk:"))
+        .unwrap();
+    u64::from_str_radix(mask.trim(), 16).unwrap()
+}
 async fn eventually(what: &str, condition: impl Fn() -> bool) {
     tokio::time::timeout(Duration::from_secs(5), async {
         while !condition() {
@@ -59,17 +74,29 @@ async fn helpers_receive_only_their_descriptors_under_the_same_numbers() {
 async fn the_launcher_keeps_no_descriptor_of_the_process() {
     let _file = file("an application's file", 3);
     assert!(shell("true".into()).spawn("--test", None).is_ok());
-    let table = fs::read_dir("/proc/self/task")
-        .unwrap()
-        .map(|task| task.unwrap().path())
-        .find(|task| fs::read(task.join("comm")).unwrap() == b"helper-launcher\n")
-        .map(|task| task.join("fd"))
-        .unwrap();
+    let table = launcher_task().join("fd");
     // Other tests launch helpers at the same time, which opens some briefly.
     eventually("the launcher holds descriptors", || {
         fs::read_dir(&table).unwrap().count() == 3
     })
     .await;
+}
+
+#[tokio::test]
+async fn signals_reach_the_process_and_its_helpers_but_not_the_launcher() {
+    let mut child = shell("exec cat /proc/self/status".into())
+        .spawn("--test", None)
+        .unwrap();
+    let mut status = String::new();
+    let mut pipe = child.stdout.take().unwrap();
+    pipe.read_to_string(&mut status).await.unwrap();
+    assert_eq!(blocked(&status), 0);
+    let stop = [libc::SIGTERM, libc::SIGHUP, libc::SIGINT]
+        .map(|signal| 1 << (signal - 1))
+        .iter()
+        .sum::<u64>();
+    let launcher = fs::read_to_string(launcher_task().join("status")).unwrap();
+    assert_eq!(blocked(&launcher) & stop, stop);
 }
 
 #[tokio::test]

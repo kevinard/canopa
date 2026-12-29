@@ -19,6 +19,7 @@ desktop = [
     "dep:canopa-file",
     "dep:canopa-clipboard",
     "dep:base64",
+    "canopa-services/recording",
     "dep:canopa-notify-client",
     "dep:canopa-config",
     "dep:canopa-theme",
