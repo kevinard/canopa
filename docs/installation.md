@@ -1,6 +1,7 @@
 # Installing Canopa
 
-Canopa has two installation layouts:
+The Canopa distribution comes with this desktop already installed. On other systems
+there are two installation layouts:
 
 - **Arch packages** (x86-64): the supported system installation. Binaries live in
   `/usr/bin`, units in `/usr/lib/systemd/user`, and a dedicated **Canopa** login
