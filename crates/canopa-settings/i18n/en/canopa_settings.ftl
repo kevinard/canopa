@@ -426,6 +426,7 @@ settings-region-keyboard-detail = Login screen: { $system }. Yours: { $mine }.
 settings-region-system-permission = System changes ask for an administrator’s permission.
 # The name of a language Canopa is translated into, written in the current language. $code is its code.
 settings-language-name = { $code ->
+    [ar] Arabic
     [fr] French
    *[en] English
 }

@@ -236,7 +236,7 @@ files-preferences-reloaded = Préférences partagées de Fichiers rechargées.
 
 files-preferences-subtitle = Choisissez l’apparence et le comportement de Fichiers.
 files-preferences-read-only = Les valeurs par défaut intégrées sont en lecture seule. Démarrez Fichiers avec une configuration modifiable pour enregistrer les préférences.
-files-preferences-changed-outside = La configuration a été modifiée en dehors de cet éditeur. Votre brouillon est conservé ; choisissez Annuler les modifications pour charger la nouvelle version avant d’enregistrer.
+files-preferences-changed-outside = La configuration a été modifiée en dehors de cet éditeur. Votre brouillon est conservé ; choisissez Recharger pour charger la nouvelle version avant d’enregistrer.
 files-preferences-discard-question = Abandonner les modifications non enregistrées des préférences ?
 files-preferences-reload-question = Recharger et abandonner les modifications non enregistrées des préférences ?
 files-preferences-keep-editing = Continuer la modification

@@ -619,5 +619,6 @@ crashes and keeps service permissions out of the bar.
 - dconf and KDE icon-theme settings are not read.
 - The Shell and Files use fixed icon source scales rather than per-output scale.
 - The tray ignores a StatusNotifierItem's `IconThemePath`.
-- Only the Gregorian calendar is used for display, and no right-to-left
-  translation is shipped.
+- Only the Gregorian calendar is used for display.
+- In a right-to-left language, parts of the launcher and most of Files keep the
+  left-to-right order.

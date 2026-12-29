@@ -2,6 +2,7 @@
 Name=Canopa
 Comment=Canopa desktop environment
 Comment[fr]=Environnement de bureau Canopa
+Comment[ar]=بيئة سطح المكتب Canopa
 Exec=/usr/bin/canopa-session
 TryExec=/usr/lib/canopa/niri
 Type=Application

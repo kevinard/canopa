@@ -402,7 +402,10 @@ impl State {
                 false,
                 styled_button(
                     direction::row([
-                        text(label).width(Length::Fill).into(),
+                        text(label)
+                            .width(Length::Fill)
+                            .align_x(direction::text_start())
+                            .into(),
                         kit::glyph(
                             // A disclosure points down while closed and up while open;
                             // a right chevron is for going to another page.

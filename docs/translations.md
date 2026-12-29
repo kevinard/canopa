@@ -6,9 +6,9 @@ Dates, times, numbers and sizes are formatted with ICU4X for the person's
 formats locale. The decision record is
 [foundations](architecture/foundations.md).
 
-English is the source language and the fallback for every message. French is
-the first translation; it is machine-assisted and needs review (see
-[Reviewing the French translation](#reviewing-the-french-translation)).
+English is the source language and the fallback for every message. French and
+Arabic are machine-assisted and need review (see
+[Reviewing a translation](#reviewing-a-translation)).
 
 ## Which language a process uses
 
@@ -68,7 +68,7 @@ visible. `canopa_i18n::pseudo::strip` turns it back into English for tests.
    Pass numbers as numbers (for plurals and localized digits) and names as
    strings. Years, ports and other numbers that must not get digit grouping
    are passed as strings.
-3. Add the French message to `i18n/fr/<crate_name>.ftl` (or leave it out:
+3. Add the message to `i18n/fr/` and `i18n/ar/<crate_name>.ftl` (or leave it out:
    English is used until it is translated, but each crate's
    `check_catalog` test then fails, so every shipped language stays complete).
 4. Run the crate's tests and `python3 scripts/check-i18n.py --crate <crate>`.
@@ -160,18 +160,30 @@ not shown to people (a protocol string, a brand name, a debug tool) goes in
 
 ICU4X's compiled CLDR data already covers the formats of every locale.
 
-## Reviewing the French translation
+### Right-to-left languages
 
-Each French file starts with `machine-assisted, needs review`. To review:
+In Arabic, `fl!` isolates every value put into a message, and puts an invisible
+right-to-left mark in front of a line that opens with a Latin name, so the line still
+reads from the right. Do not type such marks in the catalogs. Give the
+Arabic plural forms (`zero`, `one`, `two`, `few`, `many`, `other`) where a count
+changes the word.
 
-1. Read `crates/*/i18n/fr/*.ftl` beside the English files; comments in the
+Settings, the password prompts and the Shell's panels are laid out from the right.
+Parts of the launcher and most of Files still use the left-to-right order
+([issue #47](https://github.com/kevinard/canopa/issues/47)).
+
+## Reviewing a translation
+
+Each French and Arabic file starts with `machine-assisted, needs review`. To review:
+
+1. Read `crates/*/i18n/<tag>/*.ftl` beside the English files; comments in the
    English files give the context of each message.
-2. Run an application in French with `CANOPA_LANGUAGE=fr` (for example
-   `CANOPA_LANGUAGE=fr cargo run -p canopa-settings`), or set French on the
+2. Run an application in the language with `CANOPA_LANGUAGE` (for example
+   `CANOPA_LANGUAGE=ar cargo run -p canopa-settings`), or choose it on the
    Region & language page.
 3. Fix messages in place. Keep the IDs and the `{ $variables }`; the catalog
    tests reject a translation whose variables differ from English.
-4. Typography: a no-break space (U+00A0) before `:` `;` `!` `?` and `»` and
+4. French typography: a no-break space (U+00A0) before `:` `;` `!` `?` and `»` and
    after `«`, the apostrophe `’`, and « guillemets » for quotations. The
    catalog tests reject plain spaces before those marks and straight quotes.
 5. When a file has been read end to end, change its header to

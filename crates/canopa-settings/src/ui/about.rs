@@ -17,10 +17,6 @@ pub(super) fn message(event: Event<AboutService>) -> Message {
     Message::About(event)
 }
 
-fn muted<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(label).size(13).style(canopa_ui::muted).into()
-}
-
 fn fact<'a>(label: String, value: String) -> Element<'a, Message> {
     direction::row([
         text(label)
@@ -62,7 +58,7 @@ impl State {
     fn about_sections<'a>(&'a self, state: &'a AboutState) -> Element<'a, Message> {
         let info = &state.system;
         let name: Element<'_, Message> = match &state.host {
-            None => muted(fl!("settings-about-no-hostnamed-hint")),
+            None => kit::caption(fl!("settings-about-no-hostnamed-hint")),
             Some(host) => {
                 let current = host.pretty_or_static();
                 let typed = self.about_name.as_deref().unwrap_or(current);

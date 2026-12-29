@@ -69,6 +69,7 @@ and the layer-shell crates support it.
 | W6/R3 | Shortcut inhibition and recording adapter | ADR 0068/0069 | W2, W3 | **Keep**; upstream the inhibitor alone |
 | W7 | `try_next` → `try_recv` | futures-channel deprecation under strict Clippy | none | **Drop** at 0.15 (master `8a8d94c0`); the `0.14` branch still calls `try_next` |
 | W8 | Wheel-scrolled `text_input` (kevinard/iced#10) | Read a long path or name by scrolling the field sideways without moving the caret | none | **Upstream** as a horizontal scroll action on master's shared text editing core; master's `text_input` is a new implementation |
+| W9 | Single-line right-to-left text drawn beside its box (kevinard/iced#11) | Arabic labels with an explicit alignment were shifted out of view (#47) | none | **Drop** at 0.15 (master `39d4b226`, cherry-picked) |
 
 Minor: `OpenDialog` on non-Wayland backends opens an unparented window instead
 of returning `None` as documented.

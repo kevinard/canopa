@@ -90,6 +90,7 @@ Each row is one or more tracking PRs in the fork named in the table above.
 | Retired-window configure and close | The input-bound activation keeps a closed source window's role alive until the compositor answers, so a configure or close can arrive for a window winit already retired; upstream aborts with "got configure for dead window." (winit#9). |
 | Optional ordinary-window Wayland drag transport | Files needs exact native input grabs, negotiated Copy/Move, retained offers and asynchronous completion after origin closure. Layer surfaces decline it. An optional drag icon (RGBA on a `wl_shm` surface) follows the pointer (winit#8, iced#9). |
 | Wheel-scrolled text inputs | A long value (a path, a file name) can be read by scrolling the field sideways with a horizontal wheel, touchpad or Shift+wheel, without moving the caret; upstream `text_input` ignores wheel events (iced#10). |
+| Right-to-left text on one line | Text with an explicit alignment was drawn beside its box, so Arabic labels were cut off. Upstream master has the fix; the 0.14 branch does not (iced#11). |
 | Queued input across widget transitions | The ordinary-window adapter preserves the pending input tail until an outdated interface's messages apply and its tree rebuilds. Files form groups use the existing invalidation signal. |
 | Finite EIS server reads | RemoteDesktop needs to observe revocation between bounded reads and bound pending bytes/received FDs. The worker still needs its own frame budget. |
 

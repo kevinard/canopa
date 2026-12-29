@@ -232,7 +232,7 @@ files-preferences-reloaded = Reloaded shared Files preferences.
 
 files-preferences-subtitle = Choose how Files looks and behaves.
 files-preferences-read-only = Built-in defaults are read-only. Start Files with a writable configuration to save preferences.
-files-preferences-changed-outside = Configuration changed outside this editor. Your draft is kept; choose Revert changes to load the new version before saving.
+files-preferences-changed-outside = Configuration changed outside this editor. Your draft is kept; choose Reload to load the new version before saving.
 files-preferences-discard-question = Discard unsaved preference changes?
 files-preferences-reload-question = Reload and discard unsaved preference changes?
 files-preferences-keep-editing = Keep editing
