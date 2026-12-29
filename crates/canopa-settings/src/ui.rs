@@ -193,6 +193,7 @@ enum Message {
     DateTimeForm(date_time::Edit),
     About(crate::live::Event<crate::about::AboutService>),
     AboutForm(about::Edit),
+    Firmware(crate::live::Event<crate::firmware::FirmwareService>),
     Region(crate::live::Event<crate::region::RegionService>),
     Users(crate::live::Event<crate::users::UsersService>),
     UsersForm(users::Edit),
@@ -296,6 +297,9 @@ struct State {
     about: about::AboutPage,
     /// The device name being typed; `None` shows the current one.
     about_name: Option<String>,
+    firmware: about::FirmwarePage,
+    /// The device whose firmware update waits for confirmation.
+    firmware_confirm: Option<String>,
     region: region::RegionPage,
     users: users::UsersPage,
     users_forms: users::UsersForms,
@@ -581,6 +585,8 @@ impl State {
             date_time_forms: Default::default(),
             about: live_page::LivePage::new(Default::default()),
             about_name: None,
+            firmware: live_page::LivePage::new(Default::default()),
+            firmware_confirm: None,
             region: live_page::LivePage::new(Default::default()),
             users: live_page::LivePage::new(Default::default()),
             users_forms: Default::default(),
@@ -1490,6 +1496,7 @@ impl State {
             Message::DateTimeForm(edit) => return self.date_time_edit(edit),
             Message::About(event) => return self.about.update(event, about::message),
             Message::AboutForm(edit) => return self.about_edit(edit),
+            Message::Firmware(event) => return self.firmware.update(event, Message::Firmware),
             Message::Region(event) => return self.region_event(event),
             Message::Users(event) => {
                 let task = self.users.update(event, users::message);
@@ -1772,6 +1779,7 @@ impl State {
             }
             Page::About => {
                 self.about_name = None;
+                self.firmware_confirm = None;
                 self.about
                     .update(crate::live::Event::Reload, about::message)
             }
@@ -1851,6 +1859,7 @@ impl State {
         }
         if self.page == Page::About {
             subscriptions.push(self.about.subscription(Message::About));
+            subscriptions.push(self.firmware.subscription(Message::Firmware));
         }
         if self.page == Page::Region {
             subscriptions.push(self.region.subscription(Message::Region));

@@ -39,9 +39,17 @@ sessions and greeter sessions are refused.
 
 Nothing is shown while idle. A request opens an `org.canopa.Polkit` window titled
 "Authentication required"; the packaged Niri configuration opens it floating. The
-dialog shows the request's description, the account being authenticated and
-"Requested by": the name of the requesting program, taken from its command line and
-matching desktop entry. A program chooses its own name, so treat it as context;
+dialog shows the request's description, the account being authenticated and the
+program that asked: its name, the file it runs from and the package that installed
+it. It warns when the program is not an installed one or cannot be identified, and says so
+when the file was updated or removed since the program started. Python, shells and
+similar programs run any script, so for them check what you started. Cancel a request
+you did not expect.
+
+The dialog is an ordinary window and never covers the screen, so a password manager
+stays usable. Another
+program can imitate it, so be wary of a prompt that appears out of nowhere.
+
 **Request details** lists the request, action ID, account, requesting program with
 its process ID, and policy source; long values scroll. There, **Back** takes the
 place of **Request details** and has keyboard focus.

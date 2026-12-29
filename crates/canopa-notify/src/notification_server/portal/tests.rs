@@ -747,7 +747,11 @@ async fn replacing_a_question_retires_its_expiry_without_expiring_the_replacemen
 #[tokio::test]
 async fn expired_admitted_work_is_discarded_before_receipt() {
     let fixture = Fixture::new("ExpiredAdmission").await;
-    let (service, handle) = PortalServer::start(fixture.daemon.clone(), Registry::default());
+    let (service, handle) = PortalServer::start(
+        fixture.daemon.clone(),
+        Registry::default(),
+        super::super::Sandboxes::for_test("/nonexistent".into()),
+    );
     let mut fields = values_for("Already ended");
     fields.insert(EXPIRY_OPTION.into(), 100u32.into());
     let (reply, result) = tokio::sync::oneshot::channel();
@@ -795,7 +799,11 @@ async fn queued_expiry_cannot_withdraw_a_replacement_binding() {
     let old = binding(Some(Instant::now() + std::time::Duration::from_secs(10)));
     registry.commit(old.clone(), id);
     registry.commit(binding(None), id);
-    let (service, handle) = PortalServer::start(fixture.daemon.clone(), registry);
+    let (service, handle) = PortalServer::start(
+        fixture.daemon.clone(),
+        registry,
+        super::super::Sandboxes::for_test("/nonexistent".into()),
+    );
     service
         .admit(Operation::Expire(id, Arc::downgrade(&old)))
         .unwrap();
@@ -1150,7 +1158,11 @@ async fn exported_and_default_activation_use_standard_application_methods_with_t
 #[tokio::test]
 async fn admitted_add_survives_reply_loss_and_shutdown_drains_before_stopping() {
     let fixture = Fixture::new("Drain").await;
-    let (service, handle) = PortalServer::start(fixture.daemon.clone(), Registry::default());
+    let (service, handle) = PortalServer::start(
+        fixture.daemon.clone(),
+        Registry::default(),
+        super::super::Sandboxes::for_test("/nonexistent".into()),
+    );
     let (reply, result) = tokio::sync::oneshot::channel();
     drop(result);
     service

@@ -60,16 +60,7 @@ def run(args, result):
         assert half.returncode == 2 and 'must be supplied together' in half.stderr, half
         assert not (root / 'no-output').exists()
         passed('release-requires-both-companions-before-staging')
-        extra_only = subprocess.run(['bash', str(ROOT / 'scripts/package-release.sh'),
-                                     str(root / 'no-build'), str(root / 'no-output'), '--extra-portals'],
-                                    cwd=ROOT, capture_output=True, text=True)
-        assert extra_only.returncode == 2 and '--extra-portals requires' in extra_only.stderr, extra_only
-        assert not (root / 'no-output').exists()
-        passed('extra-portals-require-companion-receipts-before-staging')
-
         package.stage(bundle, args.niri_build, args.frontend_build)
-        refused(lambda: package.check(bundle, require_extra_portals=True))
-        passed('base-sharing-package-does-not-claim-extra-portals')
         relocated = root / 'relocated prefix'
         bundle.rename(relocated)
         package.check(relocated, required=True)
@@ -119,21 +110,16 @@ def run(args, result):
         result['manifest'] = json.loads(saved_manifest)
         unpinned = copy.deepcopy(result['manifest']['components'])
         unpinned['niri']['upstream']['commit'] = '0' * 40
-        refused(lambda: package.assets(unpinned, package.INTERFACES + package.EXTRA_INTERFACES))
+        refused(lambda: package.assets(unpinned))
         passed('manifest-refuses-a-compositor-other-than-the-pinned-fork')
-        extra = root / 'extra'
-        package.stage(extra, args.niri_build, args.frontend_build, extra_portals=True)
-        package.check(extra, require_extra_portals=True)
-        manifest = json.loads((extra / package.MANIFEST).read_text())
-        assert manifest['interfaces'] == list(package.INTERFACES + package.EXTRA_INTERFACES)
-        fragment = (extra / package.PROFILE / 'portals.conf.fragment').read_text()
+        fragment = (relocated / package.PROFILE / 'portals.conf.fragment').read_text()
         assert 'default=' not in fragment and 'org.freedesktop.impl.portal.Print=' not in fragment
-        notices = sorted(str(path.relative_to(extra / package.NOTICES)) for path in (extra / package.NOTICES).rglob('*')
-                         if path.is_file())
+        assert all(f'org.freedesktop.impl.portal.{name}=canopa\n' in fragment for name in package.INTERFACES)
+        notices = sorted(str(path.relative_to(relocated / package.NOTICES))
+                         for path in (relocated / package.NOTICES).rglob('*') if path.is_file())
         assert notices == ['frontend/source.json', 'frontend/xdg-desktop-portal/COPYING', 'niri/niri/LICENSE',
                            'niri/smithay/LICENSE.txt', 'niri/source.json'], notices
-        result['extra_manifest'] = manifest
-        passed('all-six-optional-interfaces-explicit-routing-and-fork-notices-verified')
+        passed('explicit-routing-and-fork-notices-verified')
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

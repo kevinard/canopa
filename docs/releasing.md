@@ -1,7 +1,11 @@
 # Releasing and packaging
 
-Canopa ships two ways: Arch Linux packages (the supported system installation)
-and a portable release archive with companion user services. End-user
+Canopa's main target is the Canopa distribution, whose
+[CPS recipes](https://github.com/kevinard/cps-packages-desktop) build this
+repository and whose package repositories sign the result. This repository itself
+produces Arch Linux packages, which are supported, and a portable release archive
+with companion user services. See
+[ADR 0176](adr/0176-release-canopa-first-for-its-own-distribution.md). End-user
 installation is described in [installation](installation.md); this page is for
 maintainers building them.
 
@@ -9,9 +13,17 @@ maintainers building them.
 
 Every crate is at version `0.1.0`; the packages take their version from
 `crates/canopa-settings/Cargo.toml`. A release is a tag
-`vX.Y.Z` on `main`, which triggers the [release workflow](ci.md#release). There is
-no changelog or configuration-compatibility policy yet; see
-[issue #43](https://github.com/kevinard/canopa/issues/43).
+`vX.Y.Z` on `main`, which triggers the [release workflow](ci.md#release).
+
+Versions stay at 0.x until the configuration and D-Bus interfaces are stable. A new
+feature raises `Y`; a release with only fixes raises `Z`.
+
+`config.kdl` keeps working from one release to the next. A change that renames or
+removes a setting also reads the old form, or converts it, with a test that loads a
+file from the release before. Settings may be dropped one release later.
+
+Changes that users notice get a line in [CHANGELOG.md](../CHANGELOG.md) under
+"Unreleased", in the same pull request.
 
 ## Release archive
 
@@ -35,16 +47,14 @@ Optional components:
 | --- | --- |
 | `--cups-runtime RECEIPT` | the private CUPS client used by the opt-in Print portal (`lib/canopa/print/`); see [printing](printing.md) |
 | `--cups-ipp-backend RECEIPT` | the matching IPP backend (requires `--cups-runtime`) |
-| `--desktop-niri RECEIPT --desktop-frontend RECEIPT` | the forked compositor and portal frontend for screen sharing, with the extended portal descriptor, routing fragment and frontend service override; see [desktop sharing](desktop-sharing.md) |
-| `--extra-portals` | with the desktop-sharing companions, also advertise InputCapture, GlobalShortcuts and Usb |
+| `--desktop-niri RECEIPT --desktop-frontend RECEIPT` | the forked compositor and portal frontend for desktop sharing, with the extended portal descriptor, routing fragment and frontend service override; see [desktop sharing](desktop-sharing.md) |
 
 Each `RECEIPT` is the `canopa-build.json` written by the corresponding builder
 (`scripts/build-cups-authentication.py`, `build-print-ipp-backend.py`,
 `build-niri.py`, `build-xdg-portal-compat.py`); packaging accepts only receipts of
 the pinned fork commits. `smoke-release.sh ARCHIVE` checks the archive contents
-and documentation links; add `--require-print-runtime`, `--require-print-backend`,
-`--require-desktop-sharing` or `--require-extra-portals` to require the optional
-parts. It needs `desktop-file-validate`.
+and documentation links; add `--require-print-runtime`, `--require-print-backend` or
+`--require-desktop-sharing` to require the optional parts. It needs `desktop-file-validate`.
 
 The tag workflow builds the archive with the Print runtime and backend; it does
 not include the desktop-sharing companions.
@@ -63,7 +73,7 @@ installing anything or fetching dependencies. The recipe produces four packages:
 
 | Package | Contents |
 | --- | --- |
-| `canopa` | every Canopa program in `/usr/bin`, the session launcher `canopa-session`, user units (without `[Install]` sections; `canopa-session.target` starts them), portal descriptor and routing, the forked portal frontend at `/usr/lib/canopa/xdg-desktop-portal`, PAM file for the lockscreen, documentation |
+| `canopa` | every Canopa program in `/usr/bin`, the session launcher `canopa-session`, user units (without `[Install]` sections; `canopa-session.target` starts them), portal descriptor and routing, the forked portal frontend at `/usr/lib/canopa/xdg-desktop-portal`, the forked CUPS client at `/usr/lib/canopa/print/`, PAM file for the lockscreen, documentation |
 | `canopa-compositor` | the forked Niri at `/usr/lib/canopa/niri`, linked as `/usr/bin/canopa-niri` |
 | `canopa-login` | greetd configuration for Canopa Greeter under the bundled Niri (Cage and Weston samples too), the `canopa-greeter` system user, the login display helper and its polkit action |
 | `canopa-oo7` | optional oo7 secret-service integration for the login keyring |
@@ -86,10 +96,12 @@ keeps them in step. Follow [fork maintenance](vendor-maintenance.md#separately-b
 
 ## Before tagging
 
-1. `bash scripts/check.sh --workspace` and `bash scripts/check.sh --core` pass.
-2. The [desktop acceptance](ci.md#desktop-acceptance) workflow passes against the
+1. In `CHANGELOG.md`, rename "Unreleased" to the version and its date, and start a new
+   "Unreleased" section.
+2. `bash scripts/check.sh --workspace` and `bash scripts/check.sh --core` pass.
+3. The [desktop acceptance](ci.md#desktop-acceptance) workflow passes against the
    compositor you ship.
-3. `docs/dependency-attributions.md` is current (the workspace gate checks it;
+4. `docs/dependency-attributions.md` is current (the workspace gate checks it;
    regenerate with `python3 scripts/dependency-attributions.py --output docs/dependency-attributions.md`).
-4. A local `package-release.sh` + `smoke-release.sh` and `package-arch.py --build`
+5. A local `package-release.sh` + `smoke-release.sh` and `package-arch.py --build`
    succeed.

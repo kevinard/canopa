@@ -10,24 +10,28 @@ makedepends=(rust git pkgconf python clang cmake wayland-protocols meson ninja
     bubblewrap fuse3 gdk-pixbuf2 geoclue glib2-devel json-glib libgudev
     alsa-lib libpulse libxkbcommon wayland pam polkit gtk4 gstreamer
     gst-plugins-base-libs libinput libdisplay-info libpipewire seatd pango
-    cairo gcr libdrm mesa systemd-libs)
+    cairo gcr libdrm mesa systemd-libs libcups gnutls avahi)
 options=(!lto !debug !strip)
 # Separately built programs come from Canopa's GitHub forks, pinned by commit
 # with the archive checksums recorded in packaging/forks.json.
 _niri_commit=f1a11e6fa47915500f985f52f614e9dd255abf44
 _portal_commit=5272cf5b3e0ad62a0f71213f4c87c728bd142720
 _portal_release=1.22.1
+_cups_commit=f72f6fe2734f737e2da0ac78e062d14501a767eb
 source=('canopa-@VERSION@.tar.gz'
     "niri-$_niri_commit.tar.gz::https://codeload.github.com/kevinard/niri/tar.gz/$_niri_commit"
     "xdg-desktop-portal-$_portal_commit.tar.gz::https://codeload.github.com/kevinard/xdg-desktop-portal/tar.gz/$_portal_commit"
-    "https://github.com/flatpak/xdg-desktop-portal/releases/download/$_portal_release/xdg-desktop-portal-$_portal_release.tar.xz")
+    "https://github.com/flatpak/xdg-desktop-portal/releases/download/$_portal_release/xdg-desktop-portal-$_portal_release.tar.xz"
+    "cups-$_cups_commit.tar.gz::https://codeload.github.com/kevinard/cups/tar.gz/$_cups_commit")
 noextract=("niri-$_niri_commit.tar.gz"
     "xdg-desktop-portal-$_portal_commit.tar.gz"
-    "xdg-desktop-portal-$_portal_release.tar.xz")
+    "xdg-desktop-portal-$_portal_release.tar.xz"
+    "cups-$_cups_commit.tar.gz")
 sha256sums=('@SOURCE_SHA256@'
     'd0b04a0a829633abe615458e3295e51dcd7afeeeaddfdfdbf9221e1856c401be'
     '4c12e31e8201706365fb0b84df9e4799ce99b228d06832a7db76030d8ac4f0ce'
-    'd4879ddb3d65ff1a8f19187497e6f13dc5d267bcac404a5d501218be355753d3')
+    'd4879ddb3d65ff1a8f19187497e6f13dc5d267bcac404a5d501218be355753d3'
+    'e477160cce7df31487cbe1fef2726bbdd41d2f869cce652cd99cb8b60dee757a')
 
 # Enter the sources and name the build directories, which every function shares.
 _enter() {
@@ -37,20 +41,24 @@ _enter() {
     # Work directories are per fork commit, so a new pin never reuses old sources.
     _niri_sources="${CANOPA_NIRI_WORK_DIR:-$CARGO_TARGET_DIR/niri-arch-sources-$_niri_commit}"
     _frontend_sources="$CARGO_TARGET_DIR/arch-portal-frontend-$_portal_commit"
+    _cups_sources="$CARGO_TARGET_DIR/arch-cups-client-$_cups_commit"
 }
 
 # Everything that needs the network happens here or in source=().
 prepare() {
     _enter
-    local reuse_niri=() reuse_frontend=()
+    local reuse_niri=() reuse_frontend=() reuse_cups=()
     if [[ -f "$_niri_sources/canopa-build.json" ]]; then reuse_niri=(--reuse); fi
     if [[ -f "$_frontend_sources/canopa-build.json" ]]; then reuse_frontend=(--reuse); fi
+    if [[ -f "$_cups_sources/canopa-build.json" ]]; then reuse_cups=(--reuse); fi
     bash scripts/cargo.sh fetch --locked
     # Cargo fetches Smithay from the kevinard/smithay revision in Niri's lockfile.
     python3 scripts/build-niri.py --archives "$srcdir" --work-dir "$_niri_sources" \
         --release --prepare-only --fetch "${reuse_niri[@]}"
     python3 scripts/build-xdg-portal-compat.py --archives "$srcdir" \
         --work-dir "$_frontend_sources" --release --prepare-only "${reuse_frontend[@]}"
+    python3 scripts/build-cups-authentication.py --archives "$srcdir" \
+        --work-dir "$_cups_sources" --prepare-only "${reuse_cups[@]}"
 }
 
 build() {
@@ -64,6 +72,9 @@ build() {
         --target-dir "$CARGO_TARGET_DIR/niri-compat-release" --release --reuse
     python3 scripts/build-xdg-portal-compat.py --archives "$srcdir" \
         --work-dir "$_frontend_sources" --release --reuse
+    # Only the client library of CUPS, for Canopa's print workers.
+    python3 scripts/build-cups-authentication.py --archives "$srcdir" \
+        --work-dir "$_cups_sources" --reuse
 }
 
 package_canopa() {
@@ -77,25 +88,29 @@ package_canopa() {
         fontconfig ttf-dejavu pipewire-pulse wireplumber upower udisks2
         foot xdg-terminal-exec libqalculate coreutils tzdata xdg-utils
         'xdg-desktop-portal>=1.22.1' xdg-desktop-portal-gtk bubblewrap
-        glib2 json-glib libgudev libpipewire gvfs)
+        glib2 json-glib libgudev libpipewire gvfs
+        libcups ghostscript qpdf librsvg poppler)
     optdepends=('stasis: automatic idle locking, display power and suspend policy'
         'niri: a separate stock Niri session for recovery'
         'networkmanager: Wi-Fi management' 'iwd: Wi-Fi management with networkd'
         'bluez: Bluetooth discovery, pairing and device controls'
         'power-profiles-daemon: system power profile selection'
-        'xwayland-satellite: legacy X11 applications' 'poppler: PDF previews'
+        'xwayland-satellite: legacy X11 applications'
         'gnome-keyring: Secret Service and Secret portal' 'canopa-login: greetd login integration'
         'geoclue: Location portal and automatic time zone'
         'accountsservice: Settings Users page and per-user language'
         'cups-pk-helper: adding and removing printers in Settings'
         'avahi: network printer and server discovery'
+        'fwupd: firmware updates in Settings'
+        'gnome-disk-utility: formatting and encrypting drives from Settings'
         'gvfs-smb: Windows and Samba shares in Files' 'gvfs-mtp: phones in Files'
         'gvfs-gphoto2: cameras in Files' 'gvfs-nfs: NFS shares in Files')
     backup=('etc/pam.d/canopa-lock')
     _enter
     export CARGO_NET_OFFLINE=true
     python3 scripts/install-system.py --destdir "$pkgdir" --build-dir "$CARGO_TARGET_DIR/release" \
-        --portal-frontend-build "$_frontend_sources/canopa-build.json"
+        --portal-frontend-build "$_frontend_sources/canopa-build.json" \
+        --print-client-build "$_cups_sources/canopa-build.json"
     python3 scripts/dependency-attributions.py --output "$pkgdir/usr/share/canopa/dependency-attributions.md" \
         --notices "$pkgdir/usr/share/licenses/canopa/dependencies"
 }

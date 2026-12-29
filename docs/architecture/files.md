@@ -774,8 +774,8 @@ work, and snapshots are bounded and coalesced.
 and activates later launches over a private socket carrying launch intent only.
 Reason: two history writers would break every journal invariant, and a resident
 owner opens new windows quickly. Consequence: the frontend shares the process; there
-is no crash isolation between the UI and running transfers. A separate frontend
-process remains possible if crash isolation justifies the transport.
+is no crash isolation between the UI and running transfers. A split was
+considered and rejected in [ADR 0173](../adr/0173-keep-files-and-its-transfers-in-one-process.md).
 
 **FileManager1 on the owner, opt-in activation.** Reason: other applications'
 "Show in folder" should reach the same owner as CLI launches. Consequence: the name
