@@ -101,6 +101,7 @@ package_canopa() {
         'accountsservice: Settings Users page and per-user language'
         'cups-pk-helper: adding and removing printers in Settings'
         'avahi: network printer and server discovery'
+        'orca: screen reader' 'squeekboard: on-screen keyboard'
         'fwupd: firmware updates in Settings'
         'gnome-disk-utility: formatting and encrypting drives from Settings'
         'gvfs-smb: Windows and Samba shares in Files' 'gvfs-mtp: phones in Files'

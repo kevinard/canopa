@@ -31,8 +31,9 @@ features: `niri` (a separate stock Niri session for recovery), `stasis` (automat
 `networkmanager` or `iwd` (Wi-Fi), `bluez`, `power-profiles-daemon`,
 `xwayland-satellite`, `gnome-keyring`,
 `geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, `fwupd` (firmware updates),
-`gnome-disk-utility` (formatting drives), and the `gvfs-smb`,
-`gvfs-mtp`, `gvfs-gphoto2` and `gvfs-nfs` backends for Files.
+`gnome-disk-utility` (formatting drives), `orca` (screen reader),
+`squeekboard` (on-screen keyboard), and the `gvfs-smb`, `gvfs-mtp`,
+`gvfs-gphoto2` and `gvfs-nfs` backends for Files.
 
 ### Build the packages
 
@@ -118,7 +119,7 @@ and custom compositor configuration are preserved.
 | File | Purpose |
 | --- | --- |
 | `niri.kdl` | Compositor entry point. Includes `/usr/share/canopa/niri-defaults.kdl` and the three files below. |
-| `niri-input.kdl` | Keyboard, pointer and cursor settings written by Settings. |
+| `niri-input.kdl` | Keyboard, pointer, cursor and zoom settings written by Settings. |
 | `niri-displays.kdl` | Display layout written by Settings. |
 | `niri-custom.kdl` | Your own compositor options and key bindings. |
 | `stasis.rune` | Idle policy for `canopa-idle` (lock, displays off, suspend). |
@@ -142,6 +143,7 @@ Useful default keys:
 | Super+Comma | Canopa Settings |
 | Super+L | Lock the screen |
 | Super+O | Overview |
+| Super+Alt+Z, Super+Alt+= and Super+Alt+- | [Zoom](settings.md#accessibility) on or off, in and out |
 | Super+A | Quick settings |
 | Super+N | Notification Center |
 | Super+B | Hide the bar automatically, or keep it ([Hiding the bar](shell.md#hiding-the-bar)) |
@@ -444,11 +446,13 @@ sudo pacman -R canopa canopa-compositor
 Local companions:
 
 ```sh
-systemctl --user disable --now canopa-session.target
+systemctl --user disable --now canopa-session.target canopa-screen-reader canopa-screen-keyboard
 systemctl --user stop canopa-shell canopa-notify canopa-wallpaper canopa-lock canopa-polkit canopa-idle canopa-night-light
 cd ~/.config/systemd/user && rm canopa-session.target canopa-shell.service \
     canopa-notify.service canopa-wallpaper.service canopa-lock.service \
-    canopa-polkit.service canopa-idle.service canopa-night-light.service xdg-desktop-portal-canopa.service
+    canopa-polkit.service canopa-idle.service canopa-night-light.service \
+    canopa-screen-reader.service canopa-screen-keyboard.service \
+    xdg-desktop-portal-canopa.service
 systemctl --user daemon-reload
 ```
 

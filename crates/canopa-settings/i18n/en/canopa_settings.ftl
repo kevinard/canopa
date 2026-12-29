@@ -58,8 +58,8 @@ settings-page-personal-description = Choose how your desktop and lock screen loo
 settings-page-personal-keywords = appearance, theme, dark, light, accent, color, wallpaper, background, lock screen, clock, text size, font, icons, cursor, motion, animation
 
 settings-page-accessibility-title = Accessibility
-settings-page-accessibility-description = High contrast, larger text and cursor, reduced motion and the screen reader.
-settings-page-accessibility-keywords = a11y, contrast, high contrast, text size, larger text, cursor, pointer size, motion, animation, screen reader, orca, vision
+settings-page-accessibility-description = High contrast, zoom, larger text and cursor, reduced motion, typing help and the screen reader.
+settings-page-accessibility-keywords = a11y, contrast, high contrast, text size, larger text, cursor, pointer size, motion, animation, screen reader, orca, vision, zoom, magnifier, sticky keys, slow keys, bounce keys, on-screen keyboard
 
 settings-page-power-title = Power
 settings-page-power-description = Battery, power mode, brightness, the lid and idle timeouts.
@@ -267,10 +267,26 @@ settings-a11y-high-contrast-hint = Black and white surfaces with full-strength t
 # $scale is a formatted percentage.
 settings-a11y-reduced-motion = Reduce motion in Canopa and in applications
 settings-a11y-orca-label = Orca screen reader
-settings-a11y-orca-start = Start Orca
-settings-a11y-orca-hint = Reads Settings, the launcher, Files, the bar and notifications aloud. To start it at every login, use Orca’s own preferences.
-settings-a11y-orca-missing = Orca isn’t installed. Install the orca package with your software manager, then reopen this page.
-settings-a11y-orca-started = Orca is starting.
+settings-a11y-orca-hint = Reads Settings, the launcher, Files, the bar and notifications aloud. Starts at every login.
+# $package is a package name.
+settings-a11y-assistant-missing = Not installed. Install the { $package } package with your software manager, then reopen this page.
+settings-a11y-assistant-no-service = Canopa’s user service for it isn’t installed.
+settings-a11y-unsaved-input = Save or reload your Keyboard & pointer edits first.
+settings-a11y-zoom = Zoom
+settings-a11y-zoom-hint = Magnifies the screen around the pointer. Super, Alt and the mouse wheel change it at any time.
+settings-a11y-zoom-off = Off
+settings-a11y-zoom-needs-session = Zoom is available in a Canopa session.
+settings-a11y-typing = Typing
+settings-a11y-typing-needs-session = Sticky, slow and bounce keys are available in a Canopa session.
+settings-a11y-sticky-keys = Sticky keys
+settings-a11y-sticky-keys-hint = Press Shift, Ctrl, Alt or Super before the key, not with it. Press it twice to keep it on.
+settings-a11y-slow-keys = Slow keys
+settings-a11y-slow-keys-hint = A key counts only when held.
+settings-a11y-slow-keys-delay = Hold for
+settings-a11y-bounce-keys = Bounce keys
+settings-a11y-bounce-keys-hint = Ignore quick repeats of the same key.
+settings-a11y-screen-keyboard = On-screen keyboard
+settings-a11y-screen-keyboard-hint = Appears when a text field has the focus.
 # $size is in pixels.
 settings-cursor-size-default = Default ({ $size } px)
 settings-cursor-size-pixels = { $size } px
@@ -1404,6 +1420,9 @@ settings-shortcut-fold-pinned-columns = Fold or unfold pinned columns
 settings-shortcut-toggle-scratchpad = Show or hide the scratchpad
 settings-shortcut-toggle-window-in-scratchpad = Move the window to the scratchpad or back
 settings-shortcut-toggle-window-bar = Show or hide the window bar
+settings-shortcut-zoom-in = Zoom in
+settings-shortcut-zoom-out = Zoom out
+settings-shortcut-toggle-zoom = Turn zoom on or off
 settings-shortcut-focus-workspace = Go to workspace { $number }
 settings-shortcut-move-column-to-workspace = Move column to workspace { $number }
 settings-shortcut-toggle-fullscreen = Toggle fullscreen

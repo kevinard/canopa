@@ -187,6 +187,10 @@ fn input_round_trips_and_actual_niri_validates_the_generated_include() {
         options: "grp:alt_shift_toggle".into(),
         mouse_speed: -0.4,
         cursor_size: Some(48),
+        sticky_keys: true,
+        slow_keys: Some(300),
+        bounce_keys: Some(150),
+        zoom: 150,
         cursor_theme: Some("Adwaita".into()),
         ..Default::default()
     };

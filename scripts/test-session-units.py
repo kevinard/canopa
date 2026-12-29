@@ -16,6 +16,8 @@ SOURCES = [ROOT / 'packaging/systemd/canopa-session.target',
            ROOT / 'packaging/systemd/canopa-polkit.service',
            ROOT / 'packaging/systemd/canopa-idle.service',
            ROOT / 'packaging/systemd/canopa-night-light.service',
+           ROOT / 'packaging/systemd/canopa-screen-reader.service',
+           ROOT / 'packaging/systemd/canopa-screen-keyboard.service',
            ROOT / 'packaging/systemd/xdg-desktop-portal-canopa.service']
 
 with tempfile.TemporaryDirectory(prefix='canopa-units-') as directory:
@@ -57,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix='canopa-units-') as directory:
                 assert unit['Service']['ExecStart'].endswith('/canopa-lock daemon')
         # Check dependency ordering independent of where release binaries are
         # installed; verify never executes this fixture command.
-        content = re.sub(r'^(Exec(?:Start|Reload))=.*$', lambda m: m[1] + '=/usr/bin/true', content, flags=re.M)
+        content = re.sub(r'^(Exec(?:Start|StartPre|Reload))=.*$', lambda m: m[1] + '=/usr/bin/true', content, flags=re.M)
         (fixture / source.name).write_text(content)
         (wants / source.name).symlink_to(f'../{source.name}')
     env = {**os.environ, 'SYSTEMD_UNIT_PATH': str(fixture), 'XDG_RUNTIME_DIR': str(runtime)}

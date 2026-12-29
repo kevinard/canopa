@@ -1,6 +1,6 @@
 {
   "niri": {
-    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent, canopa-niri-v1 Shell protocol, column display, placement pin and output path changes",
+    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent, canopa-niri-v1 Shell protocol, column display, placement pin, output path, sticky, slow and bounce key, and zoom changes",
     "repository": "https://github.com/kevinard/niri",
     "upstream": "https://github.com/niri-wm/niri",
     "branch": "canopa/main",

@@ -194,7 +194,8 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service`; needs `~/.config/canopa/stasis.rune` (and, on Arch, `/usr/bin/stasis`) |
 | `canopa-night-light.service` | `canopa-night-light run` | Starts after the compositor |
 | `canopa-polkit.service` | `canopa-polkit` | `Type=notify` |
-| `canopa-display-profiles.service` | `canopa-settings watch-display-profiles` | Arch session only; follows display profiles and the lid-close choice, and writes GTK's interface settings (ADR 0170) |
+| `canopa-screen-reader.service`, `canopa-screen-keyboard.service` | `orca`, `squeekboard` | Off until the Accessibility page enables them |
+| `canopa-display-profiles.service` | `canopa-settings watch-display-profiles` | Arch session only; follows display profiles and the lid-close choice, and writes GTK's interface settings (ADR 0170) and the keyboard layouts to GSettings |
 | `xdg-desktop-portal-canopa.service` | `xdg-desktop-portal-canopa` | `Type=dbus`, started on demand; `ExecReload` sends SIGHUP |
 
 ### D-Bus names

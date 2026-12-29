@@ -95,7 +95,8 @@ class SystemInstallTests(unittest.TestCase):
         for path in units.glob('*.service'):
             text = path.read_text()
             self.assertNotIn('%h/.local/bin', text)
-            self.assertNotIn('[Install]', text)
+            # Only the assistive services are for people to enable.
+            self.assertEqual('[Install]' in text, 'canopa-screen-' in path.name)
         self.assertEqual(list(destination.rglob('*.wants')), [])
         self.assertIn('CANOPA_SESSION=1', (units / 'canopa-session.target').read_text())
         self.assertIn('/usr/bin/stasis', (units / 'canopa-idle.service').read_text())

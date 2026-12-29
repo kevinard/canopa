@@ -114,7 +114,10 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
     for source in (ROOT / "packaging/systemd").glob("*.service"):
         target = destination / "usr/lib/systemd/user" / source.name
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = source.read_text().split("[Install]", 1)[0]
+        text = source.read_text()
+        # The session target starts the services. People enable only these two.
+        if source.name not in ("canopa-screen-reader.service", "canopa-screen-keyboard.service"):
+            text = text.split("[Install]", 1)[0]
         text = text.replace("%h/.local/bin/", "/usr/bin/").replace("niri.service", "canopa-compositor.service")
         if source.name == "canopa-idle.service":
             text = text.replace("[Service]", "ConditionFileIsExecutable=/usr/bin/stasis\n\n[Service]")

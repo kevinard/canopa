@@ -208,6 +208,8 @@ The topics that make up the pin, each a tracking PR in the fork:
 | `canopa/spawn-placement` (#16) | `canopa/base` | Window session restore and workspace templates |
 | `canopa/spawn-placement-pin` ([#35](https://github.com/kevinard/niri/pull/35)) | `canopa/window-navigation-base` | A pin side in `SpawnPlaced`, so session restore pins columns again |
 | `canopa/output-path-ipc` ([#36](https://github.com/kevinard/niri/pull/36)) | `canopa/base` | IPC `Output.path`, the port of a monitor behind a DisplayPort MST dock |
+| `canopa/keyboard-accessibility` ([#37](https://github.com/kevinard/niri/pull/37)) | `canopa/base` | Sticky, slow and bounce keys on the Accessibility page |
+| `canopa/zoom` ([#38](https://github.com/kevinard/niri/pull/38)) | `canopa/base` | The screen magnifier ([ADR 0185](adr/0185-magnify-the-whole-screen-in-the-compositor.md)) |
 | `canopa/touch-gestures` (#18) | `canopa/remote-input-touch` | Touchscreen strip and overview gestures |
 | `canopa/window-preview` (#19) | `canopa/base` | Taskbar tooltip thumbnails (`org.canopa.Niri.WindowPreview1`) |
 | `canopa/pinned-columns` (#20) | `canopa/base` | Pinned columns in the minimap, workspace hover cards and `Mod+P` defaults |
