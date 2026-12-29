@@ -81,7 +81,7 @@ Every member of the root `Cargo.toml` workspace:
 | `canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider` | canopa-shell (`src/bin/`) | The Shell, when a panel opens |
 | `canopa-notify` | canopa-notify | `canopa-notify.service`, or D-Bus activation of the Notification portal name |
 | `canopa-files` | canopa-files | The user, the Shell, or `org.freedesktop.FileManager1` activation when installed |
-| `canopa-settings` | canopa-settings | The user, `org.canopa.Settings` activation, `canopa-session` (`init-session`), `canopa-display-profiles.service` |
+| `canopa-settings` | canopa-settings | The user, `org.canopa.Settings` activation, `canopa-session` (`init-session`), `canopa-setup.service`, `canopa-display-profiles.service` |
 | `xdg-desktop-portal-canopa` | canopa-portal | D-Bus activation from the portal frontend |
 | `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light` | canopa-session | `canopa-wallpaper.service`, `canopa-lock.service`, `canopa-idle.service`, `canopa-night-light.service` |
 | `canopa-greeter` | canopa-greeter | greetd |
@@ -187,6 +187,7 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | --- | --- | --- |
 | `canopa-compositor.service` | `/usr/lib/canopa/niri --session` | Arch session only; `Type=notify` |
 | `canopa-session.target` | — | Wants the companions below |
+| `canopa-setup.service` | `canopa-settings setup` | `Type=oneshot`, only on a user's first login; the Shell, Notify, the locker and `graphical-session.target` wait for it (ADR 0186) |
 | `canopa-shell.service` | `canopa-shell` | Restarts on failure |
 | `canopa-notify.service` | `canopa-notify daemon --service --socket %t/canopa-notify/control.sock` | Also the activation unit for `org.freedesktop.Notifications` and the Notification portal name |
 | `canopa-wallpaper.service` | `canopa-wallpaper daemon` | |

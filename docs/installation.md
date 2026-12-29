@@ -96,6 +96,10 @@ applies saved display profiles and the lid-close choice, and passes the appearan
 to GTK applications). Each one restarts independently. The target only starts when `CANOPA_SESSION=1`, so other desktops
 on the same account never start Canopa companions.
 
+On a user's first login, `canopa-setup.service` shows the
+[setup](settings.md#first-login) before the desktop. It appears when `niri.kdl` does
+not exist yet, so an account that already used Canopa goes straight to the desktop.
+
 When the compositor exits, or `canopa-session` receives SIGINT, SIGTERM or SIGHUP,
 it starts `canopa-shutdown.target` to stop the session and clears the imported
 variables. `canopa-session --print-command` prints the environment and command

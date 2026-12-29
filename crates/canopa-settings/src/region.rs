@@ -220,6 +220,19 @@ pub fn read_user(text: &str) -> UserLocale {
     }
 }
 
+/// The person's language and formats as `NAME=value`, for a session that is
+/// already running.
+pub fn user_environment(config_home: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(config_home.join(USER_FILE)).unwrap_or_default();
+    assignments(&text)
+        .into_iter()
+        .filter(|(name, value)| {
+            locale::VARIABLES.contains(&name.as_str()) && locale::valid_locale(value)
+        })
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect()
+}
+
 /// `text` with these variables set; comments and other lines are kept.
 pub fn with_user_values(text: &str, values: &[(&str, &str)]) -> String {
     let mut lines: Vec<String> = text

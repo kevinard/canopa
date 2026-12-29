@@ -127,7 +127,9 @@ setup:
 `niri.kdl` (including `/usr/share/canopa/niri-defaults.kdl`, then `niri-input.kdl`,
 `niri-displays.kdl` and `niri-custom.kdl`), those includes and `stasis.rune`. It then
 regenerates `niri-shortcuts.kdl` and validates with Niri; a failure there does not
-block login. See [Settings architecture](settings.md).
+block login. On a user's first login it also asks for `canopa-setup.service`, which
+shows the setup before the Shell, Notify, the locker and `graphical-session.target`
+start (ADR 0186). See [Settings architecture](settings.md).
 
 The system user units are the files in `packaging/systemd/` with `[Install]` removed,
 `%h/.local/bin/` replaced by `/usr/bin/` and `niri.service` by

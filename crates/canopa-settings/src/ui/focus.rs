@@ -16,6 +16,7 @@ pub fn group<'a>(
     context: String,
     default_focus: String,
     blocked: bool,
+    sidebar: bool,
 ) -> Element<'a, Message> {
     Element::new(Frame {
         content: content.into(),
@@ -28,6 +29,7 @@ pub fn group<'a>(
         context,
         default_focus: Some(Id::from(default_focus)),
         blocked,
+        sidebar,
         preserve_disabled: false,
     })
 }
@@ -50,6 +52,7 @@ pub fn control<'a>(
         context: String::new(),
         default_focus: None,
         blocked: false,
+        sidebar: false,
         preserve_disabled,
     })
 }
@@ -88,6 +91,8 @@ struct Frame<'a> {
     context: String,
     default_focus: Option<Id>,
     blocked: bool,
+    /// Whether the sidebar's search (Ctrl+F) and page (Ctrl+1–9) keys work.
+    sidebar: bool,
     preserve_disabled: bool,
 }
 impl Frame<'_> {
@@ -260,8 +265,10 @@ impl Widget<Message, Theme, Renderer> for Frame<'_> {
                         .filter(|number| (1..=9).contains(number))
                         .and_then(|number| registry::navigation().get(number - 1).copied()),
                     _ => None,
-                };
-                if modifiers.control()
+                }
+                .filter(|_| self.sidebar);
+                if self.sidebar
+                    && modifiers.control()
                     && !modifiers.shift()
                     && !modifiers.alt()
                     && key.as_ref() == keyboard::Key::Character("f")

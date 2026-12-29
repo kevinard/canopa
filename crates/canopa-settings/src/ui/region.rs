@@ -62,10 +62,12 @@ impl State {
                 (RegionAction::UserFormats(name), Some(state)) => {
                     let language = state.language();
                     canopa_i18n::select_locale(&language, Some(name));
-                    self.notice = fl!(
-                        "settings-region-formats-applied",
-                        formats = state.label(name)
-                    );
+                    if self.setup.is_none() {
+                        self.notice = fl!(
+                            "settings-region-formats-applied",
+                            formats = state.label(name)
+                        );
+                    }
                 }
                 _ => {}
             }
@@ -85,7 +87,10 @@ impl State {
         let shown = selected.language().clone();
         let translated =
             canopa_i18n::language_of(name).is_some_and(|wanted| wanted.language == shown.language);
-        self.notice = if translated {
+        self.notice = if translated && self.setup.is_some() {
+            // Nothing that would need a restart runs yet.
+            String::new()
+        } else if translated {
             fl!(
                 "settings-region-language-applied",
                 language = language_name(&shown)
@@ -268,6 +273,10 @@ impl State {
                 Some(fl!("settings-region-only-c")),
             ));
         }
+        let applies = self
+            .setup
+            .is_none()
+            .then(|| kit::footnote(fl!("settings-region-applies")));
         let yours = yours
             .push(
                 iced::widget::container(personal)
@@ -275,7 +284,7 @@ impl State {
                     .width(Length::Fill)
                     .style(kit::card),
             )
-            .push(kit::footnote(fl!("settings-region-applies")));
+            .push(applies);
         let mut sections = column![yours].spacing(28);
         if let Some(examples) = examples {
             sections = sections.push(settings_group(fl!("settings-region-examples"), examples));

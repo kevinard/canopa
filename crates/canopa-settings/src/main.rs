@@ -79,6 +79,9 @@ enum Operation {
         #[arg(long)]
         file: PathBuf,
     },
+    /// Show the first session's setup: language, keyboard, network, time zone,
+    /// privacy and appearance.
+    Setup,
     #[command(hide = true)]
     DisplayGuard {
         #[arg(long)]
@@ -162,10 +165,17 @@ fn run() -> Result<()> {
             directory,
             defaults_file,
         }) => {
-            let paths = directory
-                .map(|directory| Paths { directory })
-                .map(Ok)
-                .unwrap_or_else(Paths::discover)?;
+            let paths = match directory {
+                Some(directory) => Paths { directory },
+                None => {
+                    let paths = Paths::discover()?;
+                    // The setup must never prevent logging in.
+                    if let Err(error) = canopa_settings::setup::prepare(&paths) {
+                        eprintln!("canopa-settings: the setup was not prepared: {error:#}");
+                    }
+                    paths
+                }
+            };
             paths.initialize(defaults_file.as_deref())?;
             // Shortcut changes must never prevent logging in: keep the last
             // valid files and report why they were not updated.
@@ -226,6 +236,15 @@ fn run() -> Result<()> {
             }
         }
         Some(Operation::WatchDisplayProfiles) => canopa_settings::profile_watch::run()?,
+        Some(Operation::Setup) => {
+            #[cfg(feature = "desktop")]
+            {
+                canopa_settings::ui::run_setup()?;
+                canopa_settings::setup::finish()?;
+            }
+            #[cfg(not(feature = "desktop"))]
+            anyhow::bail!("this build does not include the desktop interface");
+        }
         Some(Operation::IdentifyDisplays) => {
             #[cfg(feature = "desktop")]
             canopa_settings::identify::run()?;

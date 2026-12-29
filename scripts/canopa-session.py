@@ -95,7 +95,7 @@ def main():
         # Discard frontend and backend instances carrying the previous desktop environment.
         subprocess.run(["systemctl", "--user", "stop", "xdg-desktop-portal.service",
                         "xdg-desktop-portal-canopa.service"], check=True)
-        units = ["canopa-compositor.service", "canopa-session.target", *[f"canopa-{name}.service" for name in ("shell", "notify", "wallpaper", "lock", "polkit", "idle", "display-profiles")]]
+        units = ["canopa-compositor.service", "canopa-session.target", *[f"canopa-{name}.service" for name in ("setup", "shell", "notify", "wallpaper", "lock", "polkit", "idle", "display-profiles")]]
         # A fresh user manager has not loaded these units and refuses to reset them.
         failed = subprocess.check_output(
             ["systemctl", "--user", "list-units", "--state=failed", "--plain",
