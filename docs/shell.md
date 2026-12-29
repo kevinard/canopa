@@ -73,7 +73,7 @@ a module or menu replaces the default with the same name, and the others stay.
 
 | Module | What it shows and does |
 | --- | --- |
-| `workspaces` | One pill per Niri workspace: accent for the focused one, filled when occupied, outlined when empty. Click or scroll to switch; right-click for **Rename…** (a prompt; **Use the numbered name** clears it) and **Move up** / **Move down**. A named workspace stays, even when empty, until Niri restarts; a name another workspace already has is ignored. Name workspaces in Niri's configuration to keep them across restarts. Labels and icons per workspace with `workspace N { label; icon; }`. Hover a pill for its card (see [Workspace cards](#workspace-cards)). |
+| `workspaces` | One pill per Niri workspace: accent for the focused one, filled when occupied, faint when empty, and tinted and outlined in the warning color while one of its windows asks for attention. Click or scroll to switch; right-click for **Rename…** (a prompt; **Use the numbered name** clears it) and **Move up** / **Move down**. A named workspace stays, even when empty, until Niri restarts; a name another workspace already has is ignored. Name workspaces in Niri's configuration to keep them across restarts. Labels and icons per workspace with `workspace N { label; icon; }`. Hover a pill for its card (see [Workspace cards](#workspace-cards)). |
 | `taskbar` | Pinned applications, then, after a short divider, the other running ones in screen order (see [Taskbar](#taskbar)). |
 | `minimap` | Optional map of the active workspace's scrolling strip, drawn like the workspace cards. Each column is divided into its stacked windows. The focused window uses the accent, the viewport is outlined when part of the strip lies offscreen, and pinned columns sit apart in an accent-tinted tray with a rail along the edge they are pinned to. Click a window to focus it, or scroll over the map to move between columns. |
 | `focused-window` | Icon and title of the focused window, shortened in the middle to 50 characters (`max-length`). The tooltip has the full title. |
@@ -86,6 +86,7 @@ a module or menu replaces the default with the same name, and the others stay.
 | `clock` | Time, and date in expanded views. Click opens a calendar that starts weeks on the region's first weekday, with the coming week's events from local calendars above the month (see [Calendar agenda](#calendar-agenda)). |
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
 | `idle-inhibitor` | **Keep awake**: prevents idle actions while on, even with no display connected. Starts off at every login. |
+| `keyboard-layout` | The active keyboard layout as its code (`FR`), with the full name in the tooltip. Click or scroll down for the next layout, scroll up for the previous one. Hidden with a single layout, and on compositors other than Niri. Not on the default bar: add it to a zone when you type with several layouts. |
 | `script` | The output of a command, rerun every `interval` seconds. |
 | `button` | A label or icon with your own actions. |
 

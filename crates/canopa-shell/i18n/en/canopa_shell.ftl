@@ -235,6 +235,7 @@ shell-a11y-battery-discharging = discharging
 shell-a11y-battery-critical = critical
 shell-a11y-battery-low = low
 shell-a11y-network = Network
+shell-a11y-keyboard-layout = Keyboard layout
 shell-show-password = Show password
 shell-hide-password = Hide password
 shell-a11y-secured = secured

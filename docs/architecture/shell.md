@@ -157,12 +157,13 @@ Wayland, not Niri, decides which outputs exist
 
 A bar has `start`, `center` and `end` zones of module names. Module kinds
 (`src/modules.rs`): `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
-`idle-inhibitor`, `media`, `minimap`, `network`, `notifications`, `script`,
-`taskbar`, `tray`, `volume` and `workspaces`. A module named after a kind infers
-that kind.
+`idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
+`notifications`, `script`, `taskbar`, `tray`, `volume` and `workspaces`. A module
+named after a kind infers that kind.
 
-- **Module Data Sources** own one subscription per source (Niri, UPower, Pulse,
-  MPRIS, Notify summary, Stasis, ...) shared by every instance of that kind.
+- **Module Data Sources** own one subscription per source (Niri's keyboard
+  layouts, UPower, Pulse, MPRIS, Notify summary, Stasis, ...) shared by every
+  instance of that kind.
 - **Dynamic modules** (workspace buttons, tray items) are children with a
   structural identity separate from configured names
   ([Shell ADR 0019](../shell/adr/0019-structural-module-identities.md)).

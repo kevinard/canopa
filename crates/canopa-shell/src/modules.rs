@@ -9,6 +9,7 @@ pub mod dynamic;
 pub mod focused_window;
 pub mod idle_inhibitor;
 pub mod interaction;
+pub mod keyboard_layout;
 pub mod media;
 pub mod minimap;
 pub mod network;
@@ -201,6 +202,7 @@ pub enum ModuleKind {
     Media,
     IdleInhibitor,
     Battery,
+    KeyboardLayout,
     Button,
     Network,
     Notifications,
@@ -234,6 +236,7 @@ impl ModuleKind {
             ModuleKind::AirplaneMode => "airplane-mode",
             ModuleKind::IdleInhibitor => "idle-inhibitor",
             ModuleKind::Battery => "battery",
+            ModuleKind::KeyboardLayout => "keyboard-layout",
             ModuleKind::Button => "button",
             ModuleKind::Network => "network",
             ModuleKind::Notifications => "notifications",
@@ -287,6 +290,7 @@ pub enum ModuleState {
     Airplane(airplane::AirplaneState),
     Notifications(canopa_notify_client::Summary),
     Volume(volume::VolumeState),
+    KeyboardLayout(keyboard_layout::Layouts),
     Clock(clock::ClockState),
     Script(script::ScriptState),
     Button(button::ButtonState),
@@ -339,6 +343,12 @@ impl ModuleInteractionProfile {
         primary_activation: true,
         secondary_activation: true,
         scroll: false,
+    };
+
+    pub(crate) const PRIMARY_AND_SCROLL: Self = Self {
+        primary_activation: true,
+        secondary_activation: false,
+        scroll: true,
     };
 
     pub(crate) const SCROLL: Self = Self {
@@ -425,6 +435,7 @@ macro_rules! config_module_descriptors {
             (ModuleKind::Button, "button", button_ctor, None, ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Clock, "clock", clock_ctor, Some(clock_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::NONE),
             (ModuleKind::FocusedWindow, "focused-window", focused_window_ctor, Some(focused_window_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_niri: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
+            (ModuleKind::KeyboardLayout, "keyboard-layout", keyboard_layout_ctor, Some(keyboard_layout_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_niri: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::PRIMARY_AND_SCROLL),
             (ModuleKind::Minimap, "minimap", minimap_ctor, Some(minimap_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_niri: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::SCROLL),
             (ModuleKind::Media, "media", media_ctor, Some(media_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Notifications, "notifications", notifications_ctor, Some(notifications_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY_AND_SECONDARY),
@@ -549,6 +560,21 @@ fn notifications_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dy
         _ => crate::config::NotificationsConfig::default(),
     };
     Ok(Box::new(notifications::NotificationsModule {
+        id: ModuleId::new(&mc.name),
+        config,
+    }))
+}
+
+fn keyboard_layout_synthesized_params() -> ModuleParams {
+    ModuleParams::KeyboardLayout(crate::config::KeyboardLayoutConfig::default())
+}
+
+fn keyboard_layout_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
+    let config = match &mc.params {
+        ModuleParams::KeyboardLayout(config) => config.clone(),
+        _ => crate::config::KeyboardLayoutConfig::default(),
+    };
+    Ok(Box::new(keyboard_layout::KeyboardLayoutModule {
         id: ModuleId::new(&mc.name),
         config,
     }))
@@ -796,6 +822,7 @@ mod tests {
             (ModuleKind::Button, "button"),
             (ModuleKind::Clock, "clock"),
             (ModuleKind::FocusedWindow, "focused-window"),
+            (ModuleKind::KeyboardLayout, "keyboard-layout"),
             (ModuleKind::Minimap, "minimap"),
             (ModuleKind::Notifications, "notifications"),
             (ModuleKind::Network, "network"),
@@ -863,6 +890,7 @@ mod tests {
             ModuleKind::Network,
             ModuleKind::Notifications,
             ModuleKind::Media,
+            ModuleKind::KeyboardLayout,
             ModuleKind::Minimap,
             ModuleKind::Script,
             ModuleKind::Taskbar,

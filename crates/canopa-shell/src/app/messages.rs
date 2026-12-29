@@ -478,6 +478,9 @@ pub enum ModuleRuntimeEvent {
     Volume(crate::modules::volume::VolumeEvent),
     Notifications(Option<canopa_notify_client::Summary>),
     Media(canopa_shell::media::Snapshot),
+    /// The keyboard layouts, or `None` while Niri cannot be reached.
+    KeyboardLayouts(Option<crate::modules::keyboard_layout::Layouts>),
+    SwitchKeyboardLayout(niri_ipc::LayoutSwitchTarget),
 }
 
 impl ModuleRuntimeEvent {
@@ -511,6 +514,8 @@ impl ModuleRuntimeEvent {
                 }
             },
             ModuleRuntimeEvent::Media(_) => "Modules::Media",
+            ModuleRuntimeEvent::KeyboardLayouts(_) => "Modules::KeyboardLayouts",
+            ModuleRuntimeEvent::SwitchKeyboardLayout(_) => "Modules::SwitchKeyboardLayout",
             ModuleRuntimeEvent::Notifications(_) => "Modules::Notifications",
             ModuleRuntimeEvent::Volume(event) => match event {
                 crate::modules::volume::VolumeEvent::StateChanged { .. } => {

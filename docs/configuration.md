@@ -334,8 +334,8 @@ modules {
 ```
 
 Types: `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
-`idle-inhibitor`, `media`, `minimap`, `network`, `notifications`, `script`,
-`taskbar`, `tray`, `volume`, `workspaces`.
+`idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
+`notifications`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
 
 Keys every module accepts:
 
@@ -384,6 +384,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `clock` | `time-format`, `date-format` (see [clock formats](#clock-formats)) | `{time}`, `{date}` | |
 | `focused-window` | `fallback-icon`; `max-length` (50; 0 disables) | `{title}`, `{app-id}` | |
 | `idle-inhibitor` | `backend "wayland"` (default) or `"stasis"`; `icons` | `{state}`, `{label}` | `active`, `inactive`, `pending`, `unavailable` |
+| `keyboard-layout` | | `{value}` (`FR`), `{label}` (`French`) | |
 | `media` | | `{label}`, `{title}`, `{artist}`, `{player}`, `{state}` | `playing`, `paused`, `stopped` |
 | `minimap` | `size` 8–64 (18); `max-length` (240; 0 is unlimited) | | |
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
@@ -392,7 +393,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |
 | `volume` | `step` 1–100 (5); `states`; `icons` | `{percent}`, `{state}` | `muted`, `unmuted` |
-| `workspaces` | `workspace N { label "…"; icon "…"; }` | `{index}`, `{name}`, `{label}`, `{state}` | `focused`, `active`, `inactive` |
+| `workspaces` | `workspace N { label "…"; icon "…"; }` | `{index}`, `{name}`, `{label}`, `{state}` | `focused`, `active`, `inactive`, `urgent` (not focused, and a window asks for attention) |
 
 `states` thresholds are upper bounds: the active state is the one with the smallest
 threshold at or above the value. Entries with a built-in name replace it. In `icons`,
