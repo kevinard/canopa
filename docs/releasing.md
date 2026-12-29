@@ -68,11 +68,14 @@ installing anything or fetching dependencies. The recipe produces four packages:
 | `canopa-login` | greetd configuration for Canopa Greeter under the bundled Niri (Cage and Weston samples too), the `canopa-greeter` system user, the login display helper and its polkit action |
 | `canopa-oo7` | optional oo7 secret-service integration for the login keyring |
 
-`build()` honours `CARGO_BUILD_JOBS` (default 1), `CANOPA_PACKAGE_TARGET_DIR`
-(default `$PWD/target`) and `CANOPA_NIRI_WORK_DIR`. The file layout is staged by
+Only `source` and `prepare()` use the network: `prepare()` fetches the locked Rust
+crates of Canopa and Niri, and the build and packaging steps run offline.
+`CARGO_BUILD_JOBS` (default 1), `CANOPA_PACKAGE_TARGET_DIR`
+(default `$PWD/target`) and `CANOPA_NIRI_WORK_DIR` are honoured. The file layout is staged by
 `scripts/install-system.py --destdir DIR --component desktop|compositor|login|oo7`,
 which refuses to write to `/` and records fork provenance under
-`/usr/share/canopa/`.
+`/usr/share/canopa/`. `--family debian` installs the Debian and Ubuntu PAM file for
+the lock screen; there is no Debian package yet.
 
 ## Moving a fork pin
 

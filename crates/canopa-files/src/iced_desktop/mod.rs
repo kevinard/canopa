@@ -558,7 +558,7 @@ impl Desktop {
             recent_list: if cfg!(test) {
                 None
             } else {
-                crate::recent::default_path()
+                canopa_file::recent::default_path()
             },
             personal_folders,
             theme,

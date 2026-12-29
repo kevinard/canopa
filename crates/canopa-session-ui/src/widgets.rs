@@ -155,6 +155,7 @@ pub fn start(
                                             percentage,
                                             power_state,
                                             present,
+                                            ..Default::default()
                                         }
                                     })
                                     .unwrap_or_default();

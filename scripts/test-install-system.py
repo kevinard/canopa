@@ -144,15 +144,30 @@ class SystemInstallTests(unittest.TestCase):
         for path in (destination / 'usr/share/applications').glob('*.desktop'):
             subprocess.run(['desktop-file-validate', str(path)], check=True)
 
+    def test_debian_staging_uses_its_pam_stack(self):
+        for family, include in (('arch', 'auth include system-auth'), ('debian', '@include common-auth')):
+            destination = self.root / family
+            install.stage(destination, self.bin, frontend=self.frontend, family=family)
+            self.assertIn(include, (destination / 'etc/pam.d/canopa-lock').read_text())
+        with self.assertRaisesRegex(ValueError, 'Arch only'):
+            install.stage(self.root / 'oo7', self.bin, component='oo7', family='debian')
+
     def test_frontend_dispatch_requires_the_canopa_session(self):
         stock = self.bin / 'stock'
         private = self.bin / 'private'
         for binary in (stock, private):
             binary.write_text(f'#!/bin/sh\nprintf "%s\\n" {binary.name} "$XDG_CURRENT_DESKTOP" "$@"\n')
             binary.chmod(0o755)
-        wrapper = (ROOT / 'packaging/system/canopa-portal-frontend').read_text().replace(
-            '/usr/lib/canopa/xdg-desktop-portal', str(private)).replace(
-            '/usr/lib/xdg-desktop-portal', str(stock))
+        script = (ROOT / 'packaging/system/canopa-portal-frontend').read_text().replace(
+            '/usr/lib/canopa/xdg-desktop-portal', str(private))
+        arch, debian = '/usr/lib/xdg-desktop-portal', '/usr/libexec/xdg-desktop-portal'
+        missing = str(self.bin / 'missing')
+        wrapper = script.replace(debian, missing).replace(arch, str(stock))
+        on_debian = script.replace(debian, str(stock)).replace(arch, missing)
+        self.assertEqual(subprocess.check_output(
+            ['sh', '-c', on_debian, 'portal-frontend'], text=True,
+            env={**os.environ, 'CANOPA_SESSION': '', 'XDG_CURRENT_DESKTOP': 'gnome'}).splitlines(),
+            ['stock', 'gnome'])
         for active, session_desktop, desktop, selected, portal_desktop in [
                 ('1', 'canopa', 'niri', 'private', 'canopa:niri'),
                 ('1', 'canopa', 'canopa:niri', 'private', 'canopa:niri'),

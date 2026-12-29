@@ -3163,6 +3163,13 @@ mod tests {
                 ModuleState::Button(crate::modules::button::ButtonState),
             );
         }
+        // The hardware is there; only the providers fail below.
+        for event in [
+            super::super::quick_toggles::Event::bluetooth_adapters(1),
+            super::super::quick_toggles::Event::PowerProfiles(true),
+        ] {
+            let _ = app.update(Message::QuickToggles(event));
+        }
         let origin = PanelOrigin::Module(ModuleId::new("system"));
         let anchor = Some(iced::Rectangle {
             x: 10.0,

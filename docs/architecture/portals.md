@@ -352,14 +352,12 @@ Swaylock as an inherited descriptor). See [shell.md](shell.md).
 [`screenshot.rs`](../../crates/canopa-portal/src/screenshot.rs) implements
 version 3. Capture is owned by the request, not by Shell or a shared service.
 
-- **Screen and Area** ([`capture.rs`](../../crates/canopa-portal/src/capture.rs),
-  [`capture/wayland.rs`](../../crates/canopa-portal/src/capture/wayland.rs)):
-  a fresh Wayland connection per capture, binding `zwlr_screencopy_manager_v1`
-  v3 and `zxdg_output_manager_v1` v2 or later. Up to 16 outputs, 16,384 px per
-  side, 64 Mi pixels; 32-bit RGB/BGR shared-memory formats only. A 10 s
-  deadline, reads polled in 50 ms steps, and layout changes during capture
-  fail the request. Pixels are copied into private upright RGBA. Niri's
-  screenshot IPC is never used because it writes the clipboard.
+- **Screen and Area** ([`capture.rs`](../../crates/canopa-portal/src/capture.rs)):
+  a fresh Wayland connection per capture, read by
+  [`canopa-capture`](foundations.md#output-capture) into private upright RGBA.
+  The portal admits the request, connects, and stops the capture after 10 s or
+  when the request is cancelled. Niri's screenshot IPC is never used because it
+  writes the clipboard.
 - **Window and ActiveWindow** ([`capture/window.rs`](../../crates/canopa-portal/src/capture/window.rs)):
   one frame through a temporary ScreenCast recorder lease from the Canopa
   Niri build's capture owner, cursor hidden. The PipeWire producer's process must be the pinned compositor.
@@ -528,7 +526,7 @@ replaced. After Apply, Shell's admitted operation completes even if the caller
 leaves; nothing is rolled back or retried.
 
 **Screenshot capture is request-owned and clipboard-free.** A per-request
-Wayland client reads screencopy frames directly. Niri's screenshot IPC writes the
+Wayland client reads output frames directly. Niri's screenshot IPC writes the
 clipboard and replies before encoding finishes, so it is not used. Pixels are
 frozen before review so the result is what the user saw, and the backend, not
 the helper, computes the PNG or color. Window images come from the window's own

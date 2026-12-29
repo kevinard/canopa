@@ -721,7 +721,7 @@ _Avoid_: Unavailable module, runtime failure
 - When NetworkManager is unavailable, systemd-networkd may provide **Network Status Integration** and iwd may provide **Wi-Fi Control Integration**.
 - When no **Wi-Fi Control Integration** is available, the network **Module** remains status-only.
 - **Network Status Integration** distinguishes unknown connectivity, captive portals and confirmed Internet access. networkd's online state means connected links, not measured Internet access; its label lists usable online links and refreshes on link changes.
-- Battery readings retain UPower presence and power state. An absent display battery maps to **Empty Module**, while charging, full and pending states remain distinct for formatting.
+- Battery readings retain UPower presence and power state. An absent display battery maps to **Empty Module**, while charging, full and pending states remain distinct for formatting. UPower's warning level drives one low and one critical notice per discharge, whatever thresholds a **Module** uses for its colour.
 - Audio observation and adjustment use the same PulseAudio protocol server, including PipeWire's compatibility server. Losing the default sink invalidates its reading without requiring the audio server to disconnect.
 - The volume **Module** opens the **Audio Panel Provider** by default. Existing
   module `open-panel` bindings resolve to Sound; other explicit actions take

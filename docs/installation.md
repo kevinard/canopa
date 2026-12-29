@@ -49,10 +49,11 @@ the `makedepends` listed in the generated `PKGBUILD` with pacman first. Without
 
 `makepkg` downloads the pinned `kevinard/niri` and `kevinard/xdg-desktop-portal`
 fork archives and checks them against the recorded checksums. Cargo fetches locked
-Rust sources. The build reuses the checkout's `target/` directory; prepared fork
-sources stay there, one directory per fork commit, so later builds reuse them.
-Cargo uses one job unless `CARGO_BUILD_JOBS` is set. See [building](building.md)
-for the disk-space reserves.
+Rust sources before the build, which then runs offline. The build reuses the
+checkout's `target/` directory; prepared fork sources stay there, one directory
+per fork commit, so later builds reuse them. Cargo uses one job unless
+`CARGO_BUILD_JOBS` is set. See [building](building.md) for the disk-space
+reserves.
 
 ### Install
 

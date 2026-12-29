@@ -244,22 +244,21 @@ Gtk.main()
         panel_click(148, 34)
         session.wait_for(lambda: (session.output / "shell.log").read_text().count('content="bar-panel"') == 3, "back from Sound")
         panel_visible("back-from-sound.png")
-        # The fixture has no hardware system bus. These built-in panels should
-        # remain reachable and return to the same Bar Panel.
-        for steps, name in [(5, "bluetooth"), (6, "power")]:
-            panel_click(260, 28)
-            session.run(["wtype", *["-k", "Tab"] * steps, "-k", "Return"])
+        # The fixture has no hardware system bus, so Quick settings leaves out
+        # Bluetooth and Power & display. Their panels still open by name.
+        for name in ["bluetooth", "power"]:
+            session.run([str(binary), "--toggle-provider", name])
             def hardware_provider_running():
                 children = subprocess.run(["ps", "--ppid", str(shell_process.pid), "-o", "args="],
                                           env=session.env, capture_output=True, text=True, timeout=5)
                 return f"--hardware-panel {name}" in children.stdout
             session.wait_for(hardware_provider_running, f"built-in {name} provider")
             panel_visible(f"{name}.png")
-            bar_count = (session.output / "shell.log").read_text().count('content="bar-panel"')
-            panel_click(148, 34)
-            session.wait_for(lambda: (session.output / "shell.log").read_text().count('content="bar-panel"') == bar_count + 1,
-                             f"back from {name}")
-            panel_visible(f"back-from-{name}.png")
+        session.run([str(binary), "--toggle-provider", "power"])
+        session.wait_for_layers(1)
+        click(44, height - 98)
+        session.wait_for_layers(2)
+        panel_visible("back-from-hardware.png")
     if session_actions:
         def press_keys(*keys):
             session.run(["wtype", *[arg for key in keys for arg in ("-k", key)]])

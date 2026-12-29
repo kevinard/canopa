@@ -85,6 +85,7 @@ fn main() -> anyhow::Result<()> {
             percentage: 82.,
             power_state: Default::default(),
             present: true,
+            ..Default::default()
         });
         c.refresh(&config);
         Ok(c)

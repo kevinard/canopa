@@ -25,6 +25,7 @@ const MAX_ATTEMPTS: u32 = 6;
 pub(crate) enum NoticeSlot {
     Configuration,
     Session,
+    Battery,
     /// An application that did not start.
     Launch,
 }
