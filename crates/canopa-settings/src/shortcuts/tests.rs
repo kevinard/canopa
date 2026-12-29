@@ -658,8 +658,8 @@ fn added_shortcuts_are_saved_moved_removed_and_survive_new_defaults() {
 
     // Defaults that later use an added key leave it to the user.
     let updated = DEFAULTS.replace(
-        "    Print { screenshot; }\n",
-        "    Print { screenshot; }\n    Mod+Alt+F { spawn \"later-default\"; }\n",
+        "    Ctrl+Print { screenshot-screen; }\n",
+        "    Ctrl+Print { screenshot-screen; }\n    Mod+Alt+F { spawn \"later-default\"; }\n",
     );
     std::fs::write(&defaults, updated).unwrap();
     assert_eq!(refresh(&paths, Some(&defaults), check).unwrap(), None);
