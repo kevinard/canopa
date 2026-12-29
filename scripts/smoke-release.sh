@@ -173,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix='canopa-release-files-config-') as direc
     checked = subprocess.run([sys.argv[4], 'config', 'check', '--file', str(config)],
                              capture_output=True, text=True, timeout=15, check=True)
     reports = [json.loads(line) for line in checked.stdout.splitlines()]
-    assert {report['component'] for report in reports} == {'shell', 'notifications', 'files', 'wallpaper', 'lockscreen', 'greeter', 'polkit', 'pinentry'}
+    assert {report['component'] for report in reports} == {'shell', 'notifications', 'files', 'wallpaper', 'lockscreen', 'greeter', 'polkit', 'pinentry', 'night-light'}
     assert all('source' in report for report in reports), checked.stdout
 
 magic = b'NIRIBAR_EXTERNAL_PANEL_JSON_V1\n'
