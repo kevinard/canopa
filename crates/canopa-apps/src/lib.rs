@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 pub mod mime_apps;
 mod open_at;
-pub use open_at::{Position, open_at_command};
+pub use open_at::{Position, open_at_command, terminal_command};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopApplication {

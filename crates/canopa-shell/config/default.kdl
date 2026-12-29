@@ -146,6 +146,8 @@ bar "main" {
         // The tray shows one icon per StatusNotifierItem application. Network,
         // volume and battery are compact icons that hide while their service
         // (or the battery itself) is absent.
+        // Add "keyboard-layout" to see and switch the active keyboard layout;
+        // it hides with a single layout.
         // Network, volume and battery form one status group that opens Quick
         // settings; add "system" for a separate Quick settings button.
         end "tray" "network" "volume" "battery" "notifications" "clock"

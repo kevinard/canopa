@@ -65,6 +65,10 @@ pub fn network_default() -> Option<FormatTemplate> {
     Some(template("{label}", &["icon", "value", "label", "state"]))
 }
 
+pub fn keyboard_layout_default() -> Option<FormatTemplate> {
+    Some(template("{label}", &["icon", "value", "label"]))
+}
+
 pub fn focused_window_default() -> Option<FormatTemplate> {
     Some(template("{title}", &["icon", "value", "title"]))
 }

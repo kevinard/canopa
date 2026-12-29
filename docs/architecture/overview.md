@@ -61,6 +61,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-i18n`](../../crates/canopa-i18n/) | library | Fluent translations, language negotiation, ICU4X formatting |
 | [`canopa-assets`](../../crates/canopa-assets/) | library | Icon-theme lookup, bounded raster/SVG preparation, the freedesktop thumbnail cache |
 | [`canopa-clipboard`](../../crates/canopa-clipboard/) | library | The Wayland data-control clipboard worker shared by Shell history, Files and the portal |
+| [`canopa-capture`](../../crates/canopa-capture/) | library | Still images of every output through `ext-image-copy-capture` or `wlr-screencopy` |
 | [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, private state files, path watching, upgrade-safe executable paths |
 | [`canopa-apps`](../../crates/canopa-apps/) | library | Desktop-entry discovery and metadata, launch checks, MIME application associations |
 | [`canopa-services`](../../crates/canopa-services/) | library | Clients for NetworkManager, BlueZ, audio, UPower, logind and other system services |
@@ -129,6 +130,7 @@ flowchart TB
     shell --> clipboard[canopa-clipboard]
     files --> clipboard
     portal --> clipboard
+    portal --> capture[canopa-capture]
     shell --> protocol[canopa-panel-protocol]
     notify --> protocol
     shell --> services[canopa-services]

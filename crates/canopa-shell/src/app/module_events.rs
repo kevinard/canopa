@@ -131,6 +131,14 @@ impl App {
                 let transition = self.data_sources.handle_media_event(snapshot);
                 self.apply_module_data_source_transition(transition)
             }
+            ModuleRuntimeEvent::KeyboardLayouts(layouts) => {
+                let transition = self.data_sources.handle_keyboard_layouts(layouts);
+                self.apply_module_data_source_transition(transition)
+            }
+            ModuleRuntimeEvent::SwitchKeyboardLayout(layout) => {
+                super::niri::run_compositor_action(niri_ipc::Action::SwitchLayout { layout });
+                Task::none()
+            }
             ModuleRuntimeEvent::Notifications(summary) => {
                 tracing::debug!(target: "canopa_shell::notifications", available = summary.is_some(),
                     requires_attention = summary.map_or(0, |s| s.requires_attention),

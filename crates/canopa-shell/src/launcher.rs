@@ -5,6 +5,7 @@ pub(crate) mod bundled;
 mod calculator;
 pub(crate) mod characters;
 pub(crate) mod clipboard;
+pub(crate) mod commands;
 pub(crate) mod controls;
 pub(crate) mod files;
 pub(crate) mod history;
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 use std::{path::PathBuf, sync::Arc};
 
-pub(crate) use files::{FileIndex, build_index, search_files};
+pub(crate) use files::{FileIndex, build_index, search_files, search_recent};
 pub(crate) use process::{calculate, query_extension};
 
 pub(crate) const RESULT_LIMIT: usize = 20;
@@ -169,7 +170,11 @@ pub(crate) enum Scope {
     All,
     Apps,
     Files,
+    /// Recently used files.
+    Recent,
     Calculator,
+    /// `>`: run the text as a command.
+    Command,
     Windows,
     Settings,
     Clipboard,
@@ -184,6 +189,7 @@ pub(crate) enum Scope {
 enum Keyword {
     Apps,
     Files,
+    Recent,
     Windows,
     Settings,
     Clipboard,
@@ -197,6 +203,7 @@ impl Keyword {
         match self {
             Self::Apps => Scope::Apps,
             Self::Files => Scope::Files,
+            Self::Recent => Scope::Recent,
             Self::Windows => Scope::Windows,
             Self::Settings => Scope::Settings,
             Self::Clipboard => Scope::Clipboard,
@@ -221,13 +228,14 @@ fn translated_keywords() -> Vec<(String, Keyword)> {
     {
         return keywords.clone();
     }
-    const ENGLISH: [&str; 8] = [
-        "apps", "files", "windows", "settings", "clip", "snip", "emoji", "symbol",
+    const ENGLISH: [&str; 9] = [
+        "apps", "files", "recent", "windows", "settings", "clip", "snip", "emoji", "symbol",
     ];
     let mut keywords = Vec::new();
     for (text, keyword) in [
         (fl!("shell-keyword-apps"), Keyword::Apps),
         (fl!("shell-keyword-files"), Keyword::Files),
+        (fl!("shell-keyword-recent"), Keyword::Recent),
         (fl!("shell-keyword-windows"), Keyword::Windows),
         (fl!("shell-keyword-settings"), Keyword::Settings),
         (fl!("shell-keyword-clipboard"), Keyword::Clipboard),
@@ -294,6 +302,16 @@ fn english_scope<'a>(query: &'a str, config: &Config) -> (Scope, &'a str) {
     let (keyword, rest) = trimmed
         .split_once(char::is_whitespace)
         .unwrap_or((trimmed, ""));
+    let extension = config
+        .extensions
+        .iter()
+        .position(|extension| extension.keyword == keyword);
+    // An extension configured with such a keyword before `>` existed keeps it.
+    if extension.is_none()
+        && let Some(command) = trimmed.strip_prefix('>')
+    {
+        return (Scope::Command, command.trim());
+    }
     match keyword {
         "clip" => return (Scope::Clipboard, rest.trim()),
         "snip" => return (Scope::Snippets, rest.trim()),
@@ -303,12 +321,10 @@ fn english_scope<'a>(query: &'a str, config: &Config) -> (Scope, &'a str) {
         let scope = match keyword {
             "apps" => Scope::Apps,
             "files" => Scope::Files,
-            _ => config
-                .extensions
-                .iter()
-                .position(|extension| extension.keyword == keyword)
+            _ => extension
                 .map(Scope::Extension)
                 .unwrap_or_else(|| match keyword {
+                    "recent" => Scope::Recent,
                     "windows" => Scope::Windows,
                     "settings" => Scope::Settings,
                     _ => Scope::All,
@@ -324,10 +340,7 @@ fn english_scope<'a>(query: &'a str, config: &Config) -> (Scope, &'a str) {
         _ => None,
     };
     if let Some(kind) = kind
-        && !config
-            .extensions
-            .iter()
-            .any(|extension| extension.keyword == keyword)
+        && extension.is_none()
     {
         return (Scope::Characters(kind), rest.trim());
     }

@@ -304,6 +304,10 @@ pub(super) fn module_summary(
             };
             (fl!("shell-idle-keep-awake"), parts)
         }
+        ModuleKind::KeyboardLayout => (
+            fl!("shell-a11y-keyboard-layout"),
+            get("label").map(str::to_owned).into_iter().collect(),
+        ),
         ModuleKind::Media => (
             fl!("shell-media-title"),
             [get("label"), get("state")]
