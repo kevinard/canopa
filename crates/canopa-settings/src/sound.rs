@@ -203,24 +203,51 @@ impl LiveService for SoundService {
     }
 }
 
-/// Whether Notify plays notification sounds (`notifications { sound
-/// enabled=… }` in `config.kdl`; on by default).
-pub fn alert_sounds(text: &str) -> Result<bool> {
+/// How Notify plays notification sounds: `notifications { sound enabled=…
+/// volume=… }` in `config.kdl`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AlertSounds {
+    pub enabled: bool,
+    /// Percent, 0 to 100.
+    pub volume: u8,
+}
+impl Default for AlertSounds {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            volume: 100,
+        }
+    }
+}
+
+pub fn alert_sounds(text: &str) -> Result<AlertSounds> {
+    let defaults = AlertSounds::default();
     if text.trim().is_empty() {
-        return Ok(true);
+        return Ok(defaults);
     }
     let document: kdl::KdlDocument = text.parse()?;
-    Ok(document
+    let Some(sound) = document
         .get("notifications")
         .and_then(kdl::KdlNode::children)
         .and_then(|children| children.get("sound"))
-        .and_then(|sound| sound.get("enabled"))
-        .and_then(kdl::KdlValue::as_bool)
-        .unwrap_or(true))
+    else {
+        return Ok(defaults);
+    };
+    Ok(AlertSounds {
+        enabled: sound
+            .get("enabled")
+            .and_then(kdl::KdlValue::as_bool)
+            .unwrap_or(defaults.enabled),
+        volume: sound
+            .get("volume")
+            .and_then(kdl::KdlValue::as_integer)
+            .and_then(|volume| u8::try_from(volume).ok())
+            .unwrap_or(defaults.volume),
+    })
 }
 
-/// `text` with the notification sound switch set, keeping everything else.
-pub fn with_alert_sounds(text: &str, enabled: bool) -> Result<String> {
+/// `text` with these notification sound settings, keeping everything else.
+pub fn with_alert_sounds(text: &str, alerts: AlertSounds) -> Result<String> {
     let mut document: kdl::KdlDocument = if text.trim().is_empty() {
         "schema-version 1\n".parse()?
     } else {
@@ -233,16 +260,19 @@ pub fn with_alert_sounds(text: &str, enabled: bool) -> Result<String> {
     let sound = notifications
         .get_mut("sound")
         .context("missing sound node")?;
-    sound.insert("enabled", enabled);
+    sound.insert("enabled", alerts.enabled);
+    if alerts.volume != AlertSounds::default().volume || sound.get("volume").is_some() {
+        sound.insert("volume", i128::from(alerts.volume));
+    }
     Ok(document.to_string())
 }
 
-/// Turn notification sounds on or off: validate and save `config.kdl`, then
+/// Change the notification sounds: validate and save `config.kdl`, then
 /// ask Notify to reload. Returns the replaced and the saved versions, for the
 /// pages that share the file.
-pub fn set_alert_sounds(paths: &Paths, enabled: bool) -> Result<(Snapshot, Snapshot)> {
+pub fn set_alert_sounds(paths: &Paths, alerts: AlertSounds) -> Result<(Snapshot, Snapshot)> {
     let source = Snapshot::load(paths.common())?;
-    let text = with_alert_sounds(&source.text, enabled)?;
+    let text = with_alert_sounds(&source.text, alerts)?;
     let saved = crate::preferences::save_common(&source, &text)?;
     let _ = crate::storage::command(
         crate::storage::companion("canopa-notify"),
@@ -257,20 +287,25 @@ mod tests {
     use canopa_services::{audio::DeviceKind, testing::audio::AudioServer};
 
     #[test]
-    fn the_notification_sound_switch_keeps_the_rest_of_the_file() {
-        assert!(alert_sounds("").unwrap());
+    fn the_notification_sound_settings_keep_the_rest_of_the_file() {
+        let sounds = |enabled, volume| AlertSounds { enabled, volume };
+        assert_eq!(alert_sounds("").unwrap(), sounds(true, 100));
         let text = "schema-version 1\n// keep\nnotifications {\n    sound theme=\"freedesktop\"\n    rule \"x\" app=\"a\" outcome=\"silenced\"\n}\n";
-        assert!(alert_sounds(text).unwrap());
-        let off = with_alert_sounds(text, false).unwrap();
-        assert!(!alert_sounds(&off).unwrap());
+        assert_eq!(alert_sounds(text).unwrap(), sounds(true, 100));
+        let off = with_alert_sounds(text, sounds(false, 100)).unwrap();
+        assert_eq!(alert_sounds(&off).unwrap(), sounds(false, 100));
         assert!(
             off.contains("// keep")
                 && off.contains("theme=\"freedesktop\"")
                 && off.contains("rule \"x\"")
+                && !off.contains("volume")
         );
-        assert!(alert_sounds(&with_alert_sounds(&off, true).unwrap()).unwrap());
-        let created = with_alert_sounds("schema-version 1\n", false).unwrap();
-        assert!(!alert_sounds(&created).unwrap());
+        let quiet = with_alert_sounds(&off, sounds(true, 40)).unwrap();
+        assert_eq!(alert_sounds(&quiet).unwrap(), sounds(true, 40));
+        let full = with_alert_sounds(&quiet, sounds(true, 100)).unwrap();
+        assert_eq!(alert_sounds(&full).unwrap(), sounds(true, 100));
+        let created = with_alert_sounds("schema-version 1\n", sounds(false, 100)).unwrap();
+        assert_eq!(alert_sounds(&created).unwrap(), sounds(false, 100));
         // Personalization and Widgets keep their sections, so they rebase.
         assert_eq!(
             crate::preferences::common_sections(text).unwrap(),
