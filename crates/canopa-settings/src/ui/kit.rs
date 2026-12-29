@@ -99,6 +99,21 @@ pub(super) fn sidebar_background(theme: &Theme) -> Color {
         blend(p.background, p.surface, 0.35)
     }
 }
+/// The bar of actions under a page.
+pub(super) fn footer<'a>(actions: iced::widget::Row<'a, Message>) -> Element<'a, Message> {
+    container(actions.padding([12, 24]))
+        .width(Length::Fill)
+        .style(|theme| container::Style {
+            background: Some(sidebar_background(theme).into()),
+            border: Border {
+                color: hairline(theme),
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..Default::default()
+        })
+        .into()
+}
 /// The accent washed into a surface: selected rows and segments.
 pub(super) fn selection(theme: &Theme) -> Color {
     let p = colors(theme);

@@ -5,6 +5,19 @@ or run `canopa settings` (`canopa-settings`). The window uses the shared Canopa
 appearance. Settings shows and edits preferences; the program or system service that
 owns each one applies it. Nothing keeps running after you close the window.
 
+## First login
+
+A new user's first Canopa session starts with a setup over the whole screen, before
+the desktop appears. Its steps are Settings pages: language, keyboard, network, time
+zone, privacy and appearance.
+
+- **Next** saves the step and goes on. **Skip** goes on without the unsaved changes.
+  Everything can be changed later in Settings.
+- The keyboard starts with the layout set for the computer (`localectl status`).
+- After the last step, the desktop starts in the chosen language.
+- Closing the setup window ends the setup. To see it again, run
+  `canopa-settings setup`.
+
 ## Pages
 
 The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
@@ -498,7 +511,8 @@ canopa-settings outputs
 | --- | --- |
 | `[PAGE]`, `--page PAGE` | Open the page with that id (see [Pages](#pages)). A running window switches to it and the command exits. Opening a page never saves. |
 | `--display-profile NAME` | Open Displays with that profile selected. |
-| `init-session [--directory DIR] [--defaults-file FILE]` | Create the Canopa compositor configuration without replacing files: `niri.kdl` (including the shipped defaults, then `niri-input.kdl`, `niri-displays.kdl` and `niri-custom.kdl`), those three files and `stasis.rune`, then regenerate shortcuts and validate with Niri. Prints the path of `niri.kdl`. The session launcher runs it at every login. |
+| `init-session [--directory DIR] [--defaults-file FILE]` | Create the Canopa compositor configuration without replacing files: `niri.kdl` (including the shipped defaults, then `niri-input.kdl`, `niri-displays.kdl` and `niri-custom.kdl`), those three files and `stasis.rune`, then regenerate shortcuts and validate with Niri. Prints the path of `niri.kdl`. The session launcher runs it at every login. On a user's first login it also prepares the [setup](#first-login). |
+| `setup` | Show the [setup](#first-login) again. |
 | `check [--directory DIR]` | Validate `niri.kdl` with Niri without changing the session. |
 | `outputs` | Print connected monitors as JSON. |
 | `pages` | Print the visible pages (id, title, description, icon, keywords) as JSON, in sidebar order. |

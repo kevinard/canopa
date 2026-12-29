@@ -124,6 +124,20 @@ settings-activate-busy = Terminez la modification en cours, puis ouvrez { $page 
 settings-session-required-title = Ces modifications nécessitent une session Canopa
 settings-session-required = Connectez-vous au bureau Canopa pour enregistrer les paramètres d’affichage et de saisie.
 
+## Configuration initiale, affichée une fois avant le premier bureau
+
+settings-setup-title = Configurer Canopa
+settings-setup-language = Langue
+settings-setup-keyboard = Clavier
+settings-setup-network = Réseau
+settings-setup-time-zone = Fuseau horaire
+settings-setup-privacy = Confidentialité
+settings-setup-appearance = Apparence
+settings-setup-back = Retour
+settings-setup-skip = Passer
+settings-setup-next = Suivant
+settings-setup-finish = Commencer à utiliser Canopa
+
 ## Displays
 
 settings-displays-arrangement = Disposition

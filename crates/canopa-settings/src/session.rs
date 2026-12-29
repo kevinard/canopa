@@ -185,7 +185,7 @@ fn refresh_built_in_defaults(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn create(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn create(path: &Path, text: &str) -> Result<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     match std::fs::OpenOptions::new()
         .write(true)

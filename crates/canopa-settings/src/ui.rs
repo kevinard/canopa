@@ -19,6 +19,7 @@ mod printers;
 mod privacy;
 mod profiles;
 mod region;
+mod setup;
 mod shortcuts;
 mod sound;
 mod users;
@@ -216,6 +217,8 @@ enum Message {
     LiveExample(crate::live::Event<crate::live::fake::Service>),
     #[cfg(debug_assertions)]
     Simulate(live_example::Simulate),
+    /// Move through the first session's setup.
+    Setup(setup::Action),
     Accessibility(accessibility::Event<Message>),
 }
 impl accessibility::Message for Message {
@@ -223,6 +226,8 @@ impl accessibility::Message for Message {
         Self::Accessibility(event)
     }
 }
+/// Scroll id of the page's content.
+const PAGE_SCROLL: &str = "settings-page-scroll";
 /// The accessibility root's key; it names the window among AT-SPI windows.
 const ACCESSIBILITY_ROOT: &str = "settings";
 struct State {
@@ -310,6 +315,8 @@ struct State {
     idle_available: bool,
     /// The window was asked to close while pages hold unsaved edits.
     closing: bool,
+    /// Set while the window is the first session's setup.
+    setup: Option<setup::Setup>,
     trial: Option<TrialHandle>,
     remaining: u64,
     #[cfg(debug_assertions)]
@@ -593,6 +600,7 @@ impl State {
             idle_status: fl!("settings-idle-connecting"),
             idle_available: false,
             closing: false,
+            setup: None,
             trial: None,
             remaining: 0,
             #[cfg(debug_assertions)]
@@ -822,6 +830,14 @@ impl State {
                     return self.update(Message::Page(entry.page));
                 }
             }
+            Message::Setup(action) => return self.setup_action(action),
+            Message::StepPage(offset) if self.setup.is_some() => {
+                return self.setup_action(if offset > 0 {
+                    setup::Action::Next
+                } else {
+                    setup::Action::Back
+                });
+            }
             Message::StepPage(offset) => {
                 return self.update(Message::Page(registry::step(self.page, offset)));
             }
@@ -829,7 +845,13 @@ impl State {
                 let changed = page != self.page;
                 let opened = self.open_page(page);
                 return if changed {
-                    Task::batch([opened, navigation::reveal(page)])
+                    // A page opens at its top, not where the last one stood.
+                    let top = scrollable::RelativeOffset::START;
+                    Task::batch([
+                        opened,
+                        navigation::reveal(page),
+                        iced::widget::operation::snap_to(PAGE_SCROLL, top),
+                    ])
                 } else {
                     opened
                 };
@@ -1282,6 +1304,7 @@ impl State {
             }
             Message::Stored(result) => {
                 self.busy = false;
+                let succeeded = result.is_ok();
                 match result {
                     Ok((page, saved)) => {
                         self.notice = saved
@@ -1292,6 +1315,7 @@ impl State {
                     }
                     Err(error) => self.notice = error,
                 }
+                return self.setup_saved(succeeded);
             }
             Message::TrialStarted(result) => {
                 self.busy = false;
@@ -1979,7 +2003,6 @@ impl State {
         Task::none()
     }
     fn view(&self) -> Element<'_, Message> {
-        let navigation = self.navigation();
         let entry = self.page.entry();
         let page_title = entry.title();
         let title = column![
@@ -2106,7 +2129,7 @@ impl State {
                         left: 36.0,
                     })
                 )
-                .id("settings-page-scroll")
+                .id(PAGE_SCROLL)
                 .style(canopa_ui::scrollbar)
                 .height(Length::Fill)
             )
@@ -2115,6 +2138,7 @@ impl State {
         // Live pages apply each change at once and have no footer; file
         // pages show theirs only while they hold edits to save or discard.
         let content = match self.file_footer() {
+            _ if self.setup.is_some() => content.push(self.setup_footer()),
             Some(footer) if self.page_dirty() || self.busy || self.trial.is_some() => {
                 content.push(footer)
             }
@@ -2134,7 +2158,11 @@ impl State {
         let window = focus::group(
             // The sidebar leads: on the right in right-to-left languages.
             direction::row([
-                navigation,
+                if self.setup.is_some() {
+                    self.setup_steps()
+                } else {
+                    self.navigation()
+                },
                 rule::vertical(1).style(kit::divider).into(),
                 content.into(),
             ]),
@@ -2164,19 +2192,29 @@ impl State {
                 "settings-button-revert".into()
             } else if !network_focus.1.is_empty() {
                 network_focus.1
+            } else if self.setup.is_some() {
+                setup::NEXT.into()
             } else {
                 navigation::link_id(entry)
             },
             self.busy,
+            self.setup.is_none(),
         );
         semantic(
-            Node::window(ACCESSIBILITY_ROOT, fl!("settings-window-title")).busy(self.busy),
+            Node::window(ACCESSIBILITY_ROOT, self.window_title()).busy(self.busy),
             // Include the background in the layer diff for reused software buffers.
             container(window)
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .style(|theme| container::background(canopa_ui::colors(theme).background)),
         )
+    }
+    fn window_title(&self) -> String {
+        if self.setup.is_some() {
+            fl!("settings-setup-title")
+        } else {
+            fl!("settings-window-title")
+        }
     }
     /// Closing would lose the drafts of these pages; ask first.
     fn close_question(&self) -> Element<'_, Message> {
@@ -2260,7 +2298,7 @@ impl State {
         };
         Some(semantic(
             Node::toolbar(fl!("settings-footer-label")).key("settings-footer"),
-            container(
+            kit::footer(
                 // Actions sit at the trailing edge, the primary one last.
                 direction::row([
                     {
@@ -2324,19 +2362,8 @@ impl State {
                     ),
                 ])
                 .align_y(Alignment::Center)
-                .spacing(10)
-                .padding([12, 24]),
-            )
-            .width(Length::Fill)
-            .style(|theme| container::Style {
-                background: Some(kit::sidebar_background(theme).into()),
-                border: iced::Border {
-                    color: kit::hairline(theme),
-                    width: 1.0,
-                    radius: 0.0.into(),
-                },
-                ..Default::default()
-            }),
+                .spacing(10),
+            ),
         ))
     }
     /// The enabled displays in logical pixels, where the position fields put
@@ -3261,12 +3288,13 @@ impl State {
                 fl!("settings-personal-wallpaper-label"),
                 Some(fl!("settings-personal-wallpaper-hint")),
                 row![
-                    self.action(
+                    // The desktop portal starts once the setup is over.
+                    self.setup.is_none().then(|| self.action(
                         "settings-button-wallpaper-file",
                         fl!("settings-personal-wallpaper-file"),
                         Some(Message::WallpaperFile),
                         false,
-                    ),
+                    )),
                     self.action(
                         "settings-button-choose-wallpaper",
                         fl!("settings-personal-wallpaper"),
@@ -3277,74 +3305,81 @@ impl State {
                 .spacing(8),
             ),
         ]);
-        let lockscreen = kit::rows([
-            kit::slider_row(
-                fl!("settings-personal-dimming-label"),
-                canopa_i18n::format::percent(f64::from(values.lock.dim)),
-                adjust(
-                    "lock-dim",
-                    0.0..=100.,
-                    f64::from(values.lock.dim),
-                    1.,
-                    Message::Dim,
-                ),
-            ),
-            kit::row(
-                fl!("settings-personal-lock-widgets-label"),
-                Some(fl!("settings-personal-lock-widgets-hint")),
-                self.action(
-                    "settings-button-edit-lock-screen-widgets",
-                    fl!("settings-personal-edit-lock-widgets"),
-                    Some(Message::OpenLockWidgetEditor),
-                    false,
-                ),
-            ),
-            self.disclosure(
-                "personal-lock",
-                fl!("settings-personal-lock-advanced"),
-                || {
-                    column![
-                        row![
-                            hinted_field(
-                                "settings-field-clock-format",
-                                fl!("settings-personal-clock-format"),
-                                &fl!("settings-personal-format-default"),
-                                &values.lock.clock_format,
-                                |v| { Message::PersonalText(1, v) }
+        let lockscreen = kit::rows(
+            [
+                Some(kit::slider_row(
+                    fl!("settings-personal-dimming-label"),
+                    canopa_i18n::format::percent(f64::from(values.lock.dim)),
+                    adjust(
+                        "lock-dim",
+                        0.0..=100.,
+                        f64::from(values.lock.dim),
+                        1.,
+                        Message::Dim,
+                    ),
+                )),
+                // Another page's editor: the setup shows its own steps only.
+                self.setup.is_none().then(|| {
+                    kit::row(
+                        fl!("settings-personal-lock-widgets-label"),
+                        Some(fl!("settings-personal-lock-widgets-hint")),
+                        self.action(
+                            "settings-button-edit-lock-screen-widgets",
+                            fl!("settings-personal-edit-lock-widgets"),
+                            Some(Message::OpenLockWidgetEditor),
+                            false,
+                        ),
+                    )
+                }),
+                Some(self.disclosure(
+                    "personal-lock",
+                    fl!("settings-personal-lock-advanced"),
+                    || {
+                        column![
+                            row![
+                                hinted_field(
+                                    "settings-field-clock-format",
+                                    fl!("settings-personal-clock-format"),
+                                    &fl!("settings-personal-format-default"),
+                                    &values.lock.clock_format,
+                                    |v| { Message::PersonalText(1, v) }
+                                ),
+                                hinted_field(
+                                    "settings-field-date-format",
+                                    fl!("settings-personal-date-format"),
+                                    &fl!("settings-personal-format-default"),
+                                    &values.lock.date_format,
+                                    |v| { Message::PersonalText(2, v) }
+                                ),
+                            ]
+                            .spacing(16),
+                            kit::caption(fl!("settings-personal-formats-hint")),
+                            field(
+                                "settings-field-font-family",
+                                fl!("settings-personal-font"),
+                                &values.lock.font,
+                                |v| Message::PersonalText(3, v),
                             ),
-                            hinted_field(
-                                "settings-field-date-format",
-                                fl!("settings-personal-date-format"),
-                                &fl!("settings-personal-format-default"),
-                                &values.lock.date_format,
-                                |v| { Message::PersonalText(2, v) }
+                            field(
+                                "settings-field-avatar-image-optional-absolute-path",
+                                fl!("settings-personal-avatar"),
+                                &values
+                                    .lock
+                                    .avatar
+                                    .as_ref()
+                                    .map(|p| p.to_string_lossy().into_owned())
+                                    .unwrap_or_default(),
+                                |v| Message::PersonalText(4, v),
                             ),
                         ]
-                        .spacing(16),
-                        kit::caption(fl!("settings-personal-formats-hint")),
-                        field(
-                            "settings-field-font-family",
-                            fl!("settings-personal-font"),
-                            &values.lock.font,
-                            |v| Message::PersonalText(3, v),
-                        ),
-                        field(
-                            "settings-field-avatar-image-optional-absolute-path",
-                            fl!("settings-personal-avatar"),
-                            &values
-                                .lock
-                                .avatar
-                                .as_ref()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default(),
-                            |v| Message::PersonalText(4, v),
-                        ),
-                    ]
-                    .spacing(12)
-                    .into()
-                },
-            ),
-        ]);
+                        .spacing(12)
+                        .into()
+                    },
+                )),
+            ]
+            .into_iter()
+            .flatten(),
+        );
         let personal = match self.personal.problem() {
             Some(problem) => self.read_only(problem),
             None => column![
@@ -4341,6 +4376,23 @@ fn raise() -> Task<Message> {
 
 /// Run the window at `request`; with `instance`, also serve later requests.
 pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
+    run_as(Mode::Settings(request, instance))
+}
+/// Run the first session's setup over the whole screen until it is finished
+/// or closed.
+pub fn run_setup() -> Result<()> {
+    run_as(Mode::Setup)
+}
+enum Mode {
+    Settings(Request, Option<Instance>),
+    Setup,
+}
+fn run_as(mode: Mode) -> Result<()> {
+    let setup = matches!(mode, Mode::Setup);
+    let (request, instance) = match mode {
+        Mode::Settings(request, instance) => (request, instance),
+        Mode::Setup => Default::default(),
+    };
     // Without a configuration home there is nothing to show or save: report it
     // before opening a window instead of panicking inside it.
     let paths = Paths::discover()?;
@@ -4360,10 +4412,19 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
             state.activations = activations.clone();
             state.identify = true;
             let mut bridge = accessibility::Bridge::new("canopa-settings");
-            bridge.open(ACCESSIBILITY_ROOT, &fl!("settings-window-title"), None);
+            let title = if setup {
+                fl!("settings-setup-title")
+            } else {
+                fl!("settings-window-title")
+            };
+            bridge.open(ACCESSIBILITY_ROOT, &title, None);
             // A new ordinary window normally has focus; compositor events correct it.
             bridge.set_window_focused(ACCESSIBILITY_ROOT, true);
             state.accessibility = Some(bridge);
+            if setup {
+                let first = state.start_setup();
+                return (state, Task::batch([task, first]));
+            }
             let page = request.page.unwrap_or(Page::Displays);
             state
                 .display_profiles
@@ -4382,7 +4443,7 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
         State::update,
         State::view,
     )
-    .title(|_: &State| fl!("settings-window-title"))
+    .title(State::window_title)
     .theme(|state: &State| canopa_ui::theme(state.personal.value.values.appearance.clone()))
     .scale_factor(|state: &State| {
         f32::from(state.personal.value.values.appearance.text_scale()) / 100.0
@@ -4395,6 +4456,7 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
     })
     .window(iced::window::Settings {
         size: iced::Size::new(1000., 780.),
+        fullscreen: setup,
         // Unsaved edits are asked about first (`Message::CloseRequested`).
         exit_on_close_request: false,
         // The navigation and page body scroll independently above the actions.

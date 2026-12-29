@@ -30,6 +30,7 @@ pub mod region;
 pub mod registry;
 pub mod service_text;
 pub mod session;
+pub mod setup;
 pub mod shortcuts;
 pub mod sound;
 pub mod storage;

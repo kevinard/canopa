@@ -7,7 +7,7 @@
 //! from [`crate::network::model`].
 mod details;
 
-use super::{Message, State, focus, kit, live_page::LivePage, pick, toggle};
+use super::{Message, PAGE_SCROLL, State, focus, kit, live_page::LivePage, pick, toggle};
 use crate::{
     live::{Event, LiveAction},
     network::{
@@ -2619,8 +2619,6 @@ fn landing(state: &NetworkState, route: &model::Route) -> Landing {
 
 /// The shown QR code's container (see `details::share_code`).
 pub(super) const QR_CODE: &str = "network-qr-code";
-/// The page's scrollable (see `ui::view`).
-const PAGE_SCROLL: &str = "settings-page-scroll";
 /// How far below the top of the page a revealed field sits, so what leads
 /// to it stays readable and the form under it fits.
 const REVEAL_MARGIN: f32 = 120.0;

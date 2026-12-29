@@ -14,6 +14,9 @@ the git history at commit cb300936 under docs/adr/.
 
 - Default feature `desktop` (Iced, `canopa-ui`). Without it, only the subcommands
   (`init-session`, `check`, `outputs`, `pages`, `apply-input`) are built.
+- `setup` runs the first session's setup: the same window state and pages with the
+  steps and footer of `src/ui/setup.rs` around them, fullscreen and without claiming
+  the D-Bus name (ADR 0186).
 - Desktop entry `packaging/applications/org.canopa.Settings.desktop`; D-Bus activation
   file `packaging/settings/org.canopa.Settings.service`, installed in the public
   session service directory.
@@ -205,6 +208,12 @@ copied shortcut block if one is found, regenerates the compositor appearance in
 `niri-custom.kdl` to sessions created earlier), validates with Niri and prints the
 path of `niri.kdl`. A shortcut or compositor appearance failure keeps the last valid files
 and does not block login.
+
+When `niri.kdl` is missing, `src/setup.rs` first writes the keyboard localed reports
+to `niri-input.kdl` and leaves `$XDG_STATE_HOME/canopa/setup-pending` for
+`canopa-setup.service`. `canopa-settings setup` removes that file when its window
+closes and passes the chosen language and formats to the user manager and D-Bus
+activation. With `--directory`, neither happens.
 
 ## Design decisions
 

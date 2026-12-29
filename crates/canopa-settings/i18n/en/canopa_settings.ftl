@@ -134,6 +134,22 @@ settings-activate-busy = Finish the current change, then open { $page }.
 settings-session-required-title = Changes require a Canopa session
 settings-session-required = Sign in to the Canopa desktop to save display and input settings.
 
+## Setup, shown once before a new user's first desktop
+
+# Also the window's title.
+settings-setup-title = Set up Canopa
+settings-setup-language = Language
+settings-setup-keyboard = Keyboard
+settings-setup-network = Network
+settings-setup-time-zone = Time zone
+settings-setup-privacy = Privacy
+settings-setup-appearance = Appearance
+settings-setup-back = Back
+# Goes on without changing anything in this step.
+settings-setup-skip = Skip
+settings-setup-next = Next
+settings-setup-finish = Start using Canopa
+
 ## Displays
 
 settings-displays-arrangement = Arrangement
