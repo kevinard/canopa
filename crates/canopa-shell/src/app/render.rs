@@ -351,6 +351,7 @@ impl App {
                     Some(ModuleKind::Notifications) => fl!("shell-panel-notifications"),
                     Some(ModuleKind::IdleInhibitor) => fl!("shell-panel-idle-inhibitor"),
                     Some(ModuleKind::Battery) => fl!("shell-panel-battery"),
+                    Some(ModuleKind::Privacy) => fl!("shell-privacy-title"),
                     Some(ModuleKind::Workspaces | ModuleKind::WorkspaceItem) => {
                         fl!("shell-panel-workspaces")
                     }

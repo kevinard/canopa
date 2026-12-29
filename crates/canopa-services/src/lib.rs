@@ -24,6 +24,7 @@
 //! | [`cups_pk_helper`] | cups-pk-helper (CUPS administration through polkit) | – | – | add, remove, default printer, cancel any job |
 //! | [`geoclue`] | GeoClue | [`geoclue::Place`] | – | [`geoclue::locate`] (once, city accuracy) |
 //! | [`mpris`] | MPRIS 2 players | [`mpris::Player`] | [`mpris::Registry`] building blocks | [`mpris::control`] |
+//! | `recording` (feature `recording`) | PipeWire's graph, `/dev/video*` | `recording::Recording` (microphone, camera, screen) | `recording::watch`, `recording::watch_camera_devices` | – |
 //!
 //! Observers yield [`ServiceState`]: a missing service is `Unavailable`, not an
 //! error, and streams recover by themselves. Commands return [`Error`] or a
@@ -52,6 +53,8 @@ pub mod network;
 pub mod permission_store;
 pub mod power_profiles;
 pub mod power_switches;
+#[cfg(feature = "recording")]
+pub mod recording;
 pub mod rfkill;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;

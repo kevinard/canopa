@@ -14,6 +14,7 @@ pub mod external_panel {
 }
 
 pub mod app_launch;
+pub mod niri_events;
 
 pub mod wifi_provider;
 
@@ -29,3 +30,5 @@ mod provider_io;
 
 #[cfg(feature = "desktop")]
 pub mod hardware_panel;
+#[cfg(feature = "desktop")]
+pub mod privacy;

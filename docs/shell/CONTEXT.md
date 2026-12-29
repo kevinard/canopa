@@ -166,6 +166,12 @@ acknowledged state across **Module Instances**. The adapter owns one inhibitor
 per live **Bar Surface** and destroys it with the surface. See [ADR 0017](adr/0017-manual-idle-inhibitor.md).
 _Avoid_: Suspend blocker, idle daemon
 
+### Privacy
+
+**Privacy Module**:
+The built-in `privacy` **Module** showing one icon for each kind of recording in progress: screen, camera, microphone. Its **Module Data Source** also answers the `privacy` provider. See [ADR 0034](adr/0034-show-who-records.md).
+_Avoid_: Sharing indicator, capture module
+
 ### Notifications
 
 **Notification Module**:

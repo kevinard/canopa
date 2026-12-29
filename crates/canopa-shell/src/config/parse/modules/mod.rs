@@ -43,6 +43,13 @@ pub(super) fn dispatch(
             }
             Ok(ModuleParams::AirplaneMode)
         }
+        ModuleKind::Privacy => {
+            if let Some(children) = node.children() {
+                let fields = &["type", "actions"];
+                ctx.validate_child_schema(children, fields, fields)?;
+            }
+            Ok(ModuleParams::Privacy)
+        }
         ModuleKind::IdleInhibitor => {
             idle_inhibitor::parse_ctx(node, ctx).map(ModuleParams::IdleInhibitor)
         }
@@ -92,6 +99,7 @@ mod tests {
             ModuleKind::Battery
                 | ModuleKind::AirplaneMode
                 | ModuleKind::IdleInhibitor
+                | ModuleKind::Privacy
                 | ModuleKind::Clock
                 | ModuleKind::Notifications
                 | ModuleKind::KeyboardLayout

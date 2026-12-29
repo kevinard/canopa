@@ -201,6 +201,7 @@ Session-bus names Canopa processes own:
 | `org.freedesktop.impl.portal.desktop.canopa` | xdg-desktop-portal-canopa | All other portal backend interfaces, at `/org/freedesktop/portal/desktop` |
 | `org.canopa.Shell.Wallpaper` | canopa-shell | Durable wallpaper selection (`org.canopa.Shell.Wallpaper1`) |
 | `org.canopa.Shell.Media` | canopa-shell | The selected MPRIS player, read by media keys and the lock screen |
+| `org.canopa.Shell.Privacy` | canopa-shell | Who records the screen, a camera or the microphone, read by the indicators' panel |
 | `org.kde.StatusNotifierWatcher` | canopa-shell | Tray host, while a tray module is placed |
 | `org.canopa.Settings` | canopa-settings | Single Settings window: `Activate`, `OpenPage` |
 | `org.freedesktop.FileManager1` | canopa-files | File manager interface (activation file installed opt-in on Arch) |
@@ -231,7 +232,7 @@ separate **provider** processes that the Shell starts when a panel opens and
 closes when it closes. They speak the panel protocol over stdin/stdout; see
 [panel-protocol.md](panel-protocol.md). Built-in providers are
 `canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider`,
-`canopa-shell --hardware-panel bluetooth|power`, and
+`canopa-shell --hardware-panel bluetooth|power|privacy`, and
 `canopa-notify panel-provider` for the Notification Center. The Shell looks for
 each beside its own executable first, then on `PATH`.
 

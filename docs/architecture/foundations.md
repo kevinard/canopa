@@ -452,7 +452,8 @@ Crate: [`canopa-services`](../../crates/canopa-services/src/lib.rs); its crate
 documentation has the module table.
 
 Toolkit-free clients for NetworkManager (with systemd-networkd and iwd), BlueZ,
-audio (PulseAudio protocol, feature `audio`), UPower, power-profiles-daemon,
+audio (PulseAudio protocol, feature `audio`), recordings (PipeWire and camera
+devices, feature `recording`), UPower, power-profiles-daemon,
 logind (capabilities, inhibitors, session actions, brightness), backlights,
 timedated, hostnamed, localed, AccountsService, the portal permission store,
 cups-pk-helper, GeoClue, MPRIS and the kernel's rfkill device (airplane mode).

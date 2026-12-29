@@ -976,6 +976,7 @@ impl App {
             // Each window on the strip is its own target; the strip has no tooltip.
             // Airplane mode lives in Quick settings, where its tile says it all.
             ModuleParams::Minimap(_) | ModuleParams::AirplaneMode => return None,
+            ModuleParams::Privacy => return td::privacy_default(),
             #[cfg(test)]
             ModuleParams::None => return None,
         };

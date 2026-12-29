@@ -7,6 +7,7 @@ use tokio::io::{AsyncBufRead, AsyncWrite};
 
 mod bluetooth;
 mod power;
+mod privacy;
 
 /// How long a hardware provider waits for its service before publishing its
 /// first frame; the Shell keeps the panel closed until that frame arrives.
@@ -21,6 +22,7 @@ pub async fn run(
     match name {
         "bluetooth" => bluetooth::run(input, &mut output).await,
         "power" => power::run(input, &mut output).await,
+        "privacy" => privacy::run(input, &mut output).await,
         _ => anyhow::bail!("unknown hardware panel"),
     }
 }
