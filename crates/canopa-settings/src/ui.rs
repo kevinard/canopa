@@ -26,8 +26,9 @@ mod shortcuts;
 mod sound;
 mod users;
 mod widget_layouts;
+mod windows;
 use crate::{
-    display::{Monitor, TrialHandle},
+    display::{Monitor, TrialHandle, Vrr},
     file_page::{FileDraft, FileModel},
     input::Input,
     instance::{Instance, Request},
@@ -130,7 +131,11 @@ enum Message {
     Enabled(MonitorSlot, bool),
     /// A display's mode, by its index in the display's mode list.
     Mode(MonitorSlot, usize),
-    Scale(MonitorSlot, f64),
+    /// A fixed scale, or `None` for the one Niri chooses.
+    Scale(MonitorSlot, Option<f64>),
+    VariableRefresh(MonitorSlot, bool),
+    /// Start the session on this display, and so on no other.
+    MainDisplay(MonitorSlot, bool),
     Rotation(MonitorSlot, Transform),
     Position(MonitorSlot, bool, String),
     InputText(u8, String),
@@ -166,6 +171,7 @@ enum Message {
     /// the shipped layout).
     WindowLayout(Option<crate::niri::WindowLayout>),
     WindowLayoutStored(Result<Option<crate::niri::WindowLayout>, String>),
+    Windows(windows::Edit),
     Dim(f64),
     IdleTime(bool, usize, String),
     IdleAction(&'static str),
@@ -275,6 +281,7 @@ struct State {
     compositor_motion: Option<bool>,
     /// `None` outside the Canopa session; an error when the block was edited.
     window_layout: Option<Result<Option<crate::niri::WindowLayout>, String>>,
+    windows: windows::Applications,
     page: Page,
     search: String,
     notice: String,
@@ -580,6 +587,7 @@ impl State {
             expanded: Default::default(),
             compositor_motion,
             window_layout,
+            windows: Default::default(),
             page: Page::Displays,
             search: String::new(),
             notice: String::new(),
@@ -683,6 +691,8 @@ impl State {
                 Message::Enabled(..)
                     | Message::Mode(..)
                     | Message::Scale(..)
+                    | Message::VariableRefresh(..)
+                    | Message::MainDisplay(..)
                     | Message::Rotation(..)
                     | Message::Position(..)
                     | Message::InputText(..)
@@ -1003,9 +1013,10 @@ impl State {
                             let mut names: Vec<_> = self.outputs.keys().cloned().collect();
                             names.sort();
                             self.display_generation += 1;
+                            let saved = crate::display::Saved::load(&self.paths);
                             self.monitors = names
                                 .iter()
-                                .map(|name| Monitor::from_output(&self.outputs[name]))
+                                .map(|name| Monitor::read(&self.outputs[name], &saved))
                                 .collect();
                             // Positions read from 0, 0, wherever the
                             // compositor put the arrangement's corner.
@@ -1038,12 +1049,33 @@ impl State {
                     monitor.custom_mode = outputs
                         .get(&monitor.name)
                         .is_some_and(|o| o.is_custom_mode && o.current_mode == monitor.mode);
+                    // Niri chooses again for another mode.
+                    if monitor.automatic_scale {
+                        monitor.scale = suggested_scale(outputs, monitor);
+                    }
                     self.display_dirty = true;
                 }
             }
             Message::Scale(slot, scale) => {
+                let outputs = &self.outputs;
+                if let Some(index) = self.monitor_index(slot) {
+                    let monitor = &mut self.monitors[index];
+                    monitor.automatic_scale = scale.is_none();
+                    monitor.scale = scale.unwrap_or_else(|| suggested_scale(outputs, monitor));
+                    self.display_dirty = true;
+                }
+            }
+            Message::VariableRefresh(slot, on) => {
                 if let Some(monitor) = self.monitor_mut(slot) {
-                    monitor.scale = scale;
+                    monitor.vrr = Some(if on { Vrr::On } else { Vrr::Off });
+                    self.display_dirty = true;
+                }
+            }
+            Message::MainDisplay(slot, on) => {
+                if let Some(index) = self.monitor_index(slot) {
+                    for (other, monitor) in self.monitors.iter_mut().enumerate() {
+                        monitor.main = Some(on && other == index);
+                    }
                     self.display_dirty = true;
                 }
             }
@@ -1182,18 +1214,19 @@ impl State {
                     Ok(layout) => {
                         self.window_layout = Some(Ok(layout));
                         self.notice = fl!("settings-window-layout-saved");
-                        self.document_saved(Page::Personal, Document::Niri, None);
+                        self.document_saved(Page::Windows, Document::Niri, None);
                     }
                     Err(error) => self.notice = error,
                 }
             }
+            Message::Windows(edit) => return self.windows_edit(edit),
             Message::CompositorMotionStored(result) => {
                 self.busy = false;
                 match result {
                     Ok(enabled) => {
                         self.compositor_motion = Some(enabled);
                         self.notice = fl!("settings-compositor-motion-saved");
-                        self.document_saved(Page::Personal, Document::Niri, None);
+                        self.document_saved(Page::Accessibility, Document::Niri, None);
                     }
                     Err(error) => self.notice = error,
                 }
@@ -1273,6 +1306,7 @@ impl State {
                     | Page::Bluetooth
                     | Page::Notifications
                     | Page::DefaultApps
+                    | Page::Windows
                     | Page::DateTime
                     | Page::About
                     | Page::Region
@@ -1740,9 +1774,8 @@ impl State {
                 }
                 // Shortcuts reload from the new file when next opened.
                 (Page::Shortcuts, Document::Niri, _) => self.shortcuts = None,
-                (Page::Personal, Document::Niri, _) => {
+                (Page::Accessibility, Document::Niri, _) => {
                     self.compositor_motion = Self::load_motion(&self.paths);
-                    self.window_layout = Self::load_window_layout(&self.paths);
                 }
                 _ => {}
             }
@@ -1769,7 +1802,6 @@ impl State {
             Page::Personal | Page::Accessibility => {
                 self.personal.reload(&paths);
                 self.compositor_motion = Self::load_motion(&paths);
-                self.window_layout = Self::load_window_layout(&paths);
                 self.personal_forms.reset();
                 if self.page == Page::Accessibility {
                     self.input.reload(&paths);
@@ -1825,6 +1857,7 @@ impl State {
             Page::DefaultApps => self
                 .default_apps
                 .update(crate::live::Event::Reload, default_apps::message),
+            Page::Windows => self.windows_opened(),
             Page::Region => self
                 .region
                 .update(crate::live::Event::Reload, region::message),
@@ -1972,7 +2005,6 @@ impl State {
                     self.input.reload(&paths);
                 }
                 self.compositor_motion = Self::load_motion(&paths);
-                self.window_layout = Self::load_window_layout(&paths);
             }
             Page::Power => {
                 self.idle.reload(&paths);
@@ -2042,6 +2074,9 @@ impl State {
         }
         if page == Page::DateTime {
             self.date_time_opened();
+        }
+        if page == Page::Windows {
+            return self.windows_opened();
         }
         if page == Page::Personal {
             return self.personal_opened();
@@ -2159,6 +2194,7 @@ impl State {
             Page::Bluetooth => self.bluetooth_view(),
             Page::Notifications => self.notifications_view(),
             Page::DefaultApps => self.default_apps_view(),
+            Page::Windows => self.windows_view(),
             Page::DateTime => self.date_time_view(),
             Page::About => self.about_view(),
             Page::Region => self.region_view(),
@@ -2749,19 +2785,6 @@ impl State {
                     ),
                 ),
                 kit::row(
-                    fl!("settings-display-rotation"),
-                    None,
-                    pick(
-                        format!("display-rotation-{index}"),
-                        transforms()
-                            .into_iter()
-                            .map(|v| (v, transform_label(v)))
-                            .collect(),
-                        Some(monitor.transform),
-                        move |v| Message::Rotation(slot, v),
-                    ),
-                ),
-                kit::row(
                     fl!("settings-display-scale-label"),
                     None,
                     pick(
@@ -2777,16 +2800,59 @@ impl State {
                                 scales.push(monitor.scale);
                                 scales.sort_by(f64::total_cmp);
                             }
-                            scales
-                                .into_iter()
-                                .map(|scale| (scale, canopa_i18n::format::percent(scale * 100.)))
-                                .collect()
+                            let percent = |scale: f64| canopa_i18n::format::percent(scale * 100.);
+                            let suggested = suggested_scale(&self.outputs, monitor);
+                            std::iter::once((
+                                None,
+                                fl!(
+                                    "settings-display-scale-automatic",
+                                    scale = percent(suggested)
+                                ),
+                            ))
+                            .chain(
+                                scales
+                                    .into_iter()
+                                    .map(|scale| (Some(scale), percent(scale))),
+                            )
+                            .collect()
                         },
-                        Some(monitor.scale),
+                        Some((!monitor.automatic_scale).then_some(monitor.scale)),
                         move |v| Message::Scale(slot, v),
                     ),
                 ),
+                kit::row(
+                    fl!("settings-display-rotation"),
+                    None,
+                    pick(
+                        format!("display-rotation-{index}"),
+                        transforms()
+                            .into_iter()
+                            .map(|v| (v, transform_label(v)))
+                            .collect(),
+                        Some(monitor.transform),
+                        move |v| Message::Rotation(slot, v),
+                    ),
+                ),
             ];
+            if let Some(vrr) = monitor.vrr {
+                let on = vrr != Vrr::Off;
+                rows.push(toggle(
+                    format!("display-vrr-{index}"),
+                    fl!("settings-display-vrr"),
+                    on,
+                    Message::VariableRefresh(slot, !on),
+                ));
+            }
+            if several && monitor.enabled {
+                let main = monitor.main == Some(true);
+                rows.push(described_toggle(
+                    format!("display-main-{index}"),
+                    fl!("settings-display-main"),
+                    Some(fl!("settings-display-main-hint")),
+                    main,
+                    Message::MainDisplay(slot, !main),
+                ));
+            }
             // Typed positions for exact placement; dragging does the rest.
             // A lone display has nowhere else to be.
             if several {
@@ -3337,7 +3403,7 @@ impl State {
             ),
         ];
         let lockscreen = kit::rows(self.lock_rows().into_iter().chain(lockscreen));
-        let personal = match self.personal.problem() {
+        match self.personal.problem() {
             Some(problem) => self.read_only(problem),
             None => column![
                 settings_group(fl!("settings-personal-appearance"), appearance),
@@ -3348,130 +3414,9 @@ impl State {
             ]
             .spacing(28)
             .into(),
-        };
-        column![
-            personal,
-            settings_group(fl!("settings-window-layout"), self.window_layout_view()),
-        ]
-        .spacing(28)
-        .into()
-    }
-}
-impl State {
-    /// Gaps, centering and the width of new columns, applied to Niri at once.
-    fn window_layout_view(&self) -> Element<'_, Message> {
-        use crate::niri::{CenterColumn, ColumnWidth, WindowBar, WindowLayout};
-        let layout = match &self.window_layout {
-            None => {
-                return text(fl!("settings-motion-needs-session"))
-                    .size(13)
-                    .style(canopa_ui::muted)
-                    .into();
-            }
-            Some(Err(error)) => {
-                return text(error.clone()).size(13).style(canopa_ui::muted).into();
-            }
-            Some(Ok(layout)) => *layout,
-        };
-        let current = layout.unwrap_or(WindowLayout::SHIPPED);
-        let gaps = WindowLayout::GAPS
-            .into_iter()
-            .map(|gaps| {
-                let label = match gaps {
-                    0 => fl!("settings-window-gaps-none"),
-                    6 => fl!("settings-window-gaps-small"),
-                    12 => fl!("settings-window-gaps-medium"),
-                    16 => fl!("settings-window-gaps-comfortable"),
-                    _ => fl!("settings-window-gaps-large"),
-                };
-                (gaps, label)
-            })
-            .collect();
-        let center = CenterColumn::ALL
-            .into_iter()
-            .map(|center| {
-                let label = match center {
-                    CenterColumn::Never => fl!("settings-window-center-never"),
-                    CenterColumn::OnOverflow => fl!("settings-window-center-on-overflow"),
-                    CenterColumn::Always => fl!("settings-window-center-always"),
-                };
-                (center, label)
-            })
-            .collect();
-        let width = ColumnWidth::ALL
-            .into_iter()
-            .map(|width| {
-                let label = match width {
-                    ColumnWidth::Third => fl!("settings-window-width-third"),
-                    ColumnWidth::Half => fl!("settings-window-width-half"),
-                    ColumnWidth::TwoThirds => fl!("settings-window-width-two-thirds"),
-                    ColumnWidth::Full => fl!("settings-window-width-full"),
-                };
-                (width, label)
-            })
-            .collect();
-        let bar = WindowBar::ALL
-            .into_iter()
-            .map(|bar| {
-                let label = match bar {
-                    WindowBar::Always => fl!("settings-window-bar-always"),
-                    WindowBar::OnDemand => fl!("settings-window-bar-on-demand"),
-                    WindowBar::Off => fl!("settings-window-bar-off"),
-                };
-                (bar, label)
-            })
-            .collect();
-        // Niri takes these at once, unlike the rest of the page.
-        let labelled =
-            |label: String, control: Element<'static, Message>| kit::row(label, None, control);
-        let mut content = vec![
-            labelled(
-                fl!("settings-window-gaps"),
-                pick(
-                    "settings-window-gaps",
-                    gaps,
-                    Some(current.gaps),
-                    move |gaps| Message::WindowLayout(Some(WindowLayout { gaps, ..current })),
-                ),
-            ),
-            labelled(
-                fl!("settings-window-center"),
-                pick(
-                    "settings-window-center",
-                    center,
-                    Some(current.center),
-                    move |center| Message::WindowLayout(Some(WindowLayout { center, ..current })),
-                ),
-            ),
-            labelled(
-                fl!("settings-window-width"),
-                pick(
-                    "settings-window-width",
-                    width,
-                    Some(current.width),
-                    move |width| Message::WindowLayout(Some(WindowLayout { width, ..current })),
-                ),
-            ),
-            kit::row(
-                fl!("settings-window-bar"),
-                Some(fl!("settings-window-bar-detail")),
-                pick("settings-window-bar", bar, Some(current.bar), move |bar| {
-                    Message::WindowLayout(Some(WindowLayout { bar, ..current }))
-                }),
-            ),
-        ];
-        if layout.is_some() {
-            content.push(self.action(
-                "settings-button-window-layout-reset",
-                fl!("settings-window-layout-reset"),
-                Some(Message::WindowLayout(None)),
-                false,
-            ));
         }
-        kit::rows(content)
     }
 }
-
 /// A labelled text field. `key` is its focus and accessibility identity.
 fn field<'a>(
     key: impl Into<String>,
@@ -4148,6 +4093,16 @@ fn any_pick<'a, V: Clone + PartialEq + 'a>(
         change(value)
     })
 }
+/// The scale Niri would choose for the monitor in its selected mode.
+fn suggested_scale(outputs: &HashMap<String, Output>, monitor: &Monitor) -> f64 {
+    monitor
+        .mode
+        .and_then(|index| monitor.modes.get(index))
+        .zip(outputs.get(&monitor.name))
+        .map_or(1., |(mode, output)| {
+            crate::display::automatic_scale(output, mode)
+        })
+}
 fn mode_label(mode: &niri_ipc::Mode) -> String {
     // Pixel counts are passed as text: no digit grouping.
     fl!(
@@ -4465,9 +4420,12 @@ mod tests {
             modes: Vec::new(),
             custom_mode: false,
             scale: 1.,
+            automatic_scale: false,
             transform: Transform::Normal,
             x: 0,
             y: 0,
+            vrr: None,
+            main: None,
         };
         state.monitors = vec![monitor];
         state.positions = vec![("0".into(), "0".into())];
@@ -4475,12 +4433,12 @@ mod tests {
             generation: state.display_generation,
             index: 0,
         };
-        let _ = state.update(Message::Scale(current, 2.));
+        let _ = state.update(Message::Scale(current, Some(2.)));
         assert_eq!(state.monitors[0].scale, 2.);
         // Hotplug replaced the list: an older click changes nothing and never
         // indexes past the end.
         state.display_generation += 1;
-        let _ = state.update(Message::Scale(current, 3.));
+        let _ = state.update(Message::Scale(current, Some(3.)));
         let _ = state.update(Message::Enabled(current, false));
         let beyond = MonitorSlot {
             generation: state.display_generation,
@@ -4489,6 +4447,60 @@ mod tests {
         let _ = state.update(Message::Position(beyond, true, "10".into()));
         assert_eq!(state.monitors[0].scale, 2.);
         assert!(state.monitors[0].enabled);
+    }
+
+    #[test]
+    fn one_display_at_most_is_the_main_one_and_a_new_mode_gets_its_own_automatic_scale() {
+        let (_root, mut state) = fresh();
+        let mode = |width, height| niri_ipc::Mode {
+            width,
+            height,
+            refresh_rate: 60_000,
+            is_preferred: false,
+        };
+        let output = |name: &str| Output {
+            name: name.into(),
+            make: String::new(),
+            model: String::new(),
+            serial: None,
+            physical_size: Some((598, 336)),
+            modes: vec![mode(3840, 2160), mode(1920, 1080)],
+            current_mode: Some(0),
+            is_custom_mode: false,
+            vrr_supported: true,
+            vrr_enabled: false,
+            logical: Some(niri_ipc::LogicalOutput {
+                x: 0,
+                y: 0,
+                width: 2560,
+                height: 1440,
+                scale: 1.5,
+                transform: Transform::Normal,
+            }),
+            max_bpc: None,
+            path: None,
+        };
+        let outputs = ["DP-1", "DP-2"].map(|name| (name.to_owned(), output(name)));
+        let _ = state.update(Message::Outputs(Ok(HashMap::from(outputs))));
+        let slot = |index| MonitorSlot {
+            generation: state.display_generation,
+            index,
+        };
+        let (first, second) = (slot(0), slot(1));
+        assert!(state.monitors[0].automatic_scale);
+        let _ = state.update(Message::Mode(first, 1));
+        assert_eq!(state.monitors[0].scale, 1.);
+        let _ = state.update(Message::Scale(first, Some(1.25)));
+        let _ = state.update(Message::Mode(first, 0));
+        assert_eq!(state.monitors[0].scale, 1.25);
+
+        let _ = state.update(Message::MainDisplay(first, true));
+        let _ = state.update(Message::MainDisplay(second, true));
+        let main: Vec<_> = state.monitors.iter().map(|m| m.main).collect();
+        assert_eq!(main, [Some(false), Some(true)]);
+        let _ = state.update(Message::VariableRefresh(second, true));
+        assert_eq!(state.monitors[1].vrr, Some(Vrr::On));
+        drop(state.view());
     }
 
     #[test]
@@ -4509,9 +4521,12 @@ mod tests {
             }],
             custom_mode: false,
             scale: 1.,
+            automatic_scale: false,
             transform: Transform::Normal,
             x,
             y: 0,
+            vrr: None,
+            main: None,
         };
         state.monitors = vec![display("DP-1", 0), display("DP-2", 1000)];
         state.positions = vec![("0".into(), "0".into()), ("1000".into(), "0".into())];

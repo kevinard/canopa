@@ -17,7 +17,7 @@ The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
 | 4 | [Bluetooth](#bluetooth) (`bluetooth`) | Devices | Live | BlueZ |
 | 5 | [Printers](#printers) (`printers`) | Devices | Live | CUPS, cups-pk-helper |
 | 6 | [Sound](#sound) (`sound`) | Devices | Live | PipeWire (PulseAudio protocol) |
-| 7 | [Personalization](#personalization) (`personal`) | Appearance | Save | Canopa components, Niri |
+| 7 | [Personalization](#personalization) (`personal`) | Appearance | Save | Canopa components |
 | 8 | [Accessibility](#accessibility) (`accessibility`) | Appearance | Save, some live | Canopa components, Niri |
 | 9 | [Power](#power) (`power`) | System | Live and Save | UPower, power-profiles-daemon, logind, Stasis |
 | 10 | [Date & time](#date-and-time) (`date-time`) | System | Live | systemd-timedated, GeoClue |
@@ -27,9 +27,10 @@ The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
 | 14 | [About](#about) (`about`) | System | Live | systemd-hostnamed |
 | 15 | [Notifications](#notifications) (`notifications`) | Desktop | Live | Canopa Notify |
 | 16 | [Default applications](#default-applications) (`default-apps`) | Desktop | Live | `mimeapps.list`, `xdg-terminals.list` |
-| 17 | [Launcher](#launcher) (`launcher`) | Desktop | Save | Canopa Shell |
-| 18 | [Shortcuts](#shortcuts) (`shortcuts`) | Desktop | Save | Niri |
-| 19 | [Widgets](#widgets) (`widgets`) | Desktop | Save | Canopa Shell, Canopa Lock |
+| 17 | [Windows](#windows) (`windows`) | Desktop | Live | Niri |
+| 18 | [Launcher](#launcher) (`launcher`) | Desktop | Save | Canopa Shell |
+| 19 | [Shortcuts](#shortcuts) (`shortcuts`) | Desktop | Save | Niri |
+| 20 | [Widgets](#widgets) (`widgets`) | Desktop | Save | Canopa Shell, Canopa Lock |
 
 **Live** pages apply each change at once and show its progress, or an error with
 Retry, next to the control. When the service behind the page is not running, the page
@@ -49,8 +50,8 @@ first and names those pages.
 When a page's file can't be read, or is a symbolic link (GNU Stow, Home Manager), the
 page shows the reason and **Retry** in place of its controls and never writes the file.
 
-Pages that write the compositor configuration (Displays, Keyboard & pointer, the
-Niri parts of Personalization, Accessibility, Power and Shortcuts) need the Canopa
+Pages that write the compositor configuration (Displays, Keyboard & pointer, Windows,
+Shortcuts, and the Niri parts of Accessibility and Power) need the Canopa
 session, which runs Niri on `~/.config/canopa/niri.kdl`. In other sessions they say
 so and do not write. Your own Niri configuration is never rewritten.
 
@@ -84,10 +85,13 @@ Dropped, it settles at the nearest place where it touches another display withou
 overlapping one, and a display the move left apart joins the others again. Monitors
 the compositor names "Unknown" (it can miss a monitor plugged in later) are named
 from the EDID they report. For each connected display: on/off, resolution and
-refresh rate, scale (25% steps from 50% to 400%), rotation and, under **Exact
+refresh rate, scale (25% steps from 50% to 400%, or **Automatic**, which Niri
+derives from the display's size and resolution), rotation, **Variable refresh rate**
+where the display supports it and, under **Exact
 position**, its position in logical pixels from the arrangement's top left corner
 at 0, 0. Typed positions that overlap are refused, because Niri would place the
-display elsewhere. At least one display stays on. **Test display changes**
+display elsewhere. With several displays, **Main display** chooses the one the
+session starts on; it takes effect at the next login. At least one display stays on. **Test display changes**
 applies the layout and offers **Keep changes** or **Revert** for 20 seconds (Escape
 reverts). Only Keep writes `~/.config/canopa/niri-displays.kdl`. A separate helper
 process restores the previous layout if the window closes or crashes, the time runs
@@ -304,18 +308,12 @@ sounds** and its volume write `notifications { sound enabled=... volume=... }` i
   formats are listed by what they show now. The first follows Region & language;
   **Custom…** takes a [strftime pattern](configuration.md) such as `%A %-d %B`. **Edit
   lock screen widgets…** opens Widgets.
-- **Window layout** offers five gap sizes, three ways to center the focused
-  column, four widths for new windows, and when the **Window bar** shows: always,
-  on demand (it slides in when the pointer touches the top edge or with
-  Super+Shift+B) or never. **Use the Canopa layout** restores comfortable spacing
-  (16 logical pixels), opens windows at half width, scrolls only as far as needed,
-  so two windows always fill the screen, and shows the window bar on demand.
 
 The `config.kdl` fields are written by Save and validated by every owner
 (`canopa config check`); the Shell, Notify and the Settings portal reload them, and
-the lock screen uses them at the next lock. The icon and cursor themes, motion and
-window layout controls apply at once. In the Canopa session, GTK applications follow
-the fonts, icons and cursor too
+the lock screen uses them at the next lock. The icon and cursor themes and motion
+apply at once. In the Canopa session, GTK applications follow the fonts, icons and
+cursor too
 ([GTK applications](theme-customization.md#gtk-applications)).
 
 ## Accessibility
@@ -450,6 +448,23 @@ MIME type (`application/pdf`) or an extension (`pdf`). Choices are written at on
 them; other lines are kept. The terminal goes first in
 `~/.config/xdg-terminals.list` (and `canopa-xdg-terminals.list` when it exists), which
 `xdg-terminal-exec` reads. Edits made elsewhere appear within a few seconds.
+
+## Windows
+
+- **Layout** offers five gap sizes, three ways to center the focused column, four
+  widths for new windows, and when the **Window bar** shows: always, on demand (it
+  slides in when the pointer touches the top edge or with Super+Shift+B) or never.
+  **Use the Canopa layout** restores comfortable spacing (16 logical pixels), opens
+  windows at half width, scrolls only as far as needed, so two windows always fill
+  the screen, and shows the window bar on demand.
+- **Applications** lists the applications whose windows open in their own way: at a
+  third, half or two thirds of the screen, maximized or floating. **Add an
+  application** offers those installed; **Remove** returns one to the layout above.
+  Windows already open keep their size.
+
+Niri checks and applies each choice at once. They are written to
+`~/.config/canopa/niri.kdl`; an application rule you edit there becomes your own and
+leaves this list. Rules Settings does not offer go in `niri-custom.kdl`.
 
 ## Launcher
 
