@@ -248,7 +248,12 @@ async fn night_light_follows_its_switch_the_configuration_and_a_restart() {
     })
     .await;
     write("schedule \"times\"\nfrom \"00:00\"\nto \"23:59\"");
-    until(&client, "on by the clock", |state| state.active).await;
+    // After sunset it was on already: wait for the new schedule itself.
+    until(&client, "on by the clock", |state| {
+        let hours = state.period.map(|(start, end)| (end - start) / 3600);
+        state.active && hours == Some(23)
+    })
+    .await;
     night_light::set_active(&client, false).await.unwrap();
     until(&client, "off until the schedule changes", |state| {
         !state.active && state.period.is_some()
