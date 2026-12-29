@@ -112,12 +112,9 @@ for portal clients. It is not a fallback.
 
 ## Opt-in interfaces
 
-The backend always serves InputCapture, GlobalShortcuts and Usb on the bus, but
-the frontend routes an interface only when the descriptor advertises it. The Arch
-packages do not advertise these three. A release archive advertises them when it
-is built with `scripts/package-release.sh ... --desktop-niri RECEIPT
---desktop-frontend RECEIPT --extra-portals`. See
-[Desktop sharing](desktop-sharing.md).
+The interfaces that need Canopa's compositor (screen sharing, remote input, input
+capture, global shortcuts, USB) are on in the Arch packages. A release archive has
+them only with its [desktop-sharing component](desktop-sharing.md#portable-installs).
 
 Print is served only when the backend runs with `--experimental-print`, and it
 is not in the shipped descriptor. See [Printing](printing.md) for the full setup.
