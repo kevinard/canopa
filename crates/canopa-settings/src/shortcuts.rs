@@ -16,7 +16,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use kdl::{KdlDocument, KdlEntry, KdlNode};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io::Write,
     path::{Path, PathBuf},
 };
@@ -35,7 +35,7 @@ const DEFAULTS_HEADER: &str = "// Canopa compositor defaults.";
 /// Shipped actions that a later release replaced: (old action, new action).
 /// Changes that still name an old action follow it to its replacement (see
 /// [`retire`]). The device keys moved from `wpctl` to Canopa Shell commands
-/// (Shell ADR 0025).
+/// (Shell ADR 0025), and Print from Niri's screenshot screen to Canopa's (ADR 0182).
 const RETIRED_ACTIONS: &[(&str, &str)] = &[
     (
         r#"spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%+""#,
@@ -53,6 +53,7 @@ const RETIRED_ACTIONS: &[(&str, &str)] = &[
         r#"spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle""#,
         r#"spawn "canopa-shell" "microphone" "mute""#,
     ),
+    ("screenshot", r#"spawn "canopa-screenshot""#),
 ];
 const MAX_INCLUDES: usize = 32;
 fn legacy_read_only() -> String {
@@ -68,6 +69,65 @@ pub struct Shortcut {
     /// The shipped binding this row edits.
     shipped: KdlNode,
     /// The delta binding that currently carries this row's action, if any.
+    claim: Option<usize>,
+}
+
+/// What an added shortcut does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Runs {
+    /// Opens the application with this desktop file ID.
+    Application(String),
+    /// Runs a shell command.
+    Command(String),
+    /// Another compositor action, written by hand; its description.
+    Other(String),
+}
+
+impl Runs {
+    fn read(bind: &KdlNode) -> Result<Self> {
+        let action = action(bind)?;
+        let words = action
+            .entries()
+            .iter()
+            .filter(|entry| entry.name().is_none())
+            .map(|entry| entry.value().as_string())
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+        Ok(match (action.name().value(), words.as_slice()) {
+            ("spawn", ["canopa-shell", "--launch", id]) => Self::Application((*id).to_owned()),
+            ("spawn-sh", [command]) => Self::Command((*command).to_owned()),
+            ("spawn", [_, ..]) => Self::Command(words.join(" ")),
+            _ => Self::Other(action_label(action)),
+        })
+    }
+
+    /// The desktop file ID, command or description.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Application(text) | Self::Command(text) | Self::Other(text) => text,
+        }
+    }
+
+    /// The binding that runs this on `key`. Holding the keys runs it once.
+    fn bind(&self, key: &str) -> Result<KdlNode> {
+        let action = match self {
+            Self::Application(id) => format!("spawn \"canopa-shell\" \"--launch\" {}", quote(id)),
+            Self::Command(command) => format!("spawn-sh {}", quote(command)),
+            Self::Other(_) => bail!("only applications and commands can be added"),
+        };
+        let document = KdlDocument::parse_v1(&format!("bind repeat=false {{ {action}; }}\n"))?;
+        let mut node = document.nodes()[0].clone();
+        node.set_name(key);
+        Ok(node)
+    }
+}
+
+/// A binding the person added. Removing it from [`Editor::own`] removes the binding.
+#[derive(Clone, Debug)]
+pub struct Own {
+    pub runs: Runs,
+    pub key: String,
+    /// The delta binding this was read from; `None` until it is saved.
     claim: Option<usize>,
 }
 
@@ -523,6 +583,8 @@ pub struct Editor {
     includes: Vec<Include>,
     external_keys: HashSet<String>,
     pub rows: Vec<Shortcut>,
+    /// Added bindings, in the order of `shortcuts.kdl`.
+    pub own: Vec<Own>,
 }
 
 impl Editor {
@@ -640,6 +702,7 @@ impl Editor {
         let shipped_binds = shipped.binds()?;
         retire(&mut delta, &shipped_binds)?;
         let rows = rows(&shipped_binds, &delta)?;
+        let own = own(&rows, &delta)?;
         Ok(Self {
             main,
             document,
@@ -651,6 +714,7 @@ impl Editor {
             includes,
             external_keys,
             rows,
+            own,
         })
     }
 
@@ -675,18 +739,39 @@ impl Editor {
                 fl!("settings-error-shortcut-duplicate", key = key.to_string())
             );
         }
+        for own in &self.own {
+            let key = own.key.trim();
+            let changed = own
+                .claim
+                .is_none_or(|index| delta.binds[index].name().value() != key);
+            // A key written by hand may be one that Settings cannot read.
+            if changed {
+                ensure!(
+                    normalize(key).is_some(),
+                    "{}",
+                    fl!(
+                        "settings-error-shortcut-invalid",
+                        action = own.runs.text().to_owned()
+                    )
+                );
+                self.free(key)?;
+            }
+            ensure!(
+                keys.insert(key_id_of(key)),
+                "{}",
+                fl!("settings-error-shortcut-duplicate", key = key.to_string())
+            );
+        }
+        let kept = self
+            .own
+            .iter()
+            .filter_map(|own| Some((own.claim?, own.key.trim())))
+            .collect::<HashMap<_, _>>();
         let claimed = self
             .rows
             .iter()
             .filter_map(|row| row.claim)
             .collect::<HashSet<_>>();
-        for (index, bind) in delta.binds.iter().enumerate() {
-            ensure!(
-                claimed.contains(&index) || !keys.contains(&key_id(bind)),
-                "{} is already assigned in {DELTA}.",
-                bind.name().value()
-            );
-        }
         let changed = self
             .rows
             .iter()
@@ -701,17 +786,26 @@ impl Editor {
             .iter()
             .enumerate()
             .filter(|(index, _)| !released.contains(index))
-            .map(|(_, node)| node.clone())
+            .filter_map(|(index, node)| {
+                let mut node = node.clone();
+                if !claimed.contains(&index) {
+                    // Added: gone from the list, or on its current key.
+                    let key = kept.get(&index)?;
+                    if node.name().value() != *key {
+                        node.set_name(*key);
+                    }
+                }
+                Some(node)
+            })
             .collect();
+        for own in self.own.iter().filter(|own| own.claim.is_none()) {
+            delta.binds.push(own.runs.bind(own.key.trim())?);
+        }
         for row in changed {
             let key = row.key.trim();
             let action = action_id(&row.shipped)?;
             if !key.is_empty() && normalize(key) != normalize(&row.saved_key) {
-                ensure!(
-                    !self.external_keys.contains(&key_id_of(key)),
-                    "{}",
-                    fl!("settings-error-shortcut-in-include", key = key.to_string())
-                );
+                self.free(key)?;
             }
             delta.removed.retain(|node| plain(node) != action);
             if normalize(key).is_some() && normalize(key) == normalize(&row.default_key) {
@@ -730,6 +824,25 @@ impl Editor {
             }
         }
         Ok(delta)
+    }
+
+    /// Refuse a key that one of the user's own Niri files binds.
+    fn free(&self, key: &str) -> Result<()> {
+        ensure!(
+            !self.external_keys.contains(&key_id_of(key)),
+            "{}",
+            fl!("settings-error-shortcut-in-include", key = key.to_string())
+        );
+        Ok(())
+    }
+
+    /// Add a binding to the draft.
+    pub fn add(&mut self, runs: Runs, key: &str) {
+        self.own.push(Own {
+            runs,
+            key: key.to_owned(),
+            claim: None,
+        });
     }
 
     fn plan(&self, delta: &Delta) -> Result<Plan> {
@@ -911,7 +1024,18 @@ impl Editor {
     }
 
     pub fn dirty(&self) -> bool {
-        self.rows.iter().any(|row| row.key.trim() != row.saved_key)
+        let saved = self
+            .own
+            .iter()
+            .filter(|own| {
+                own.claim
+                    .is_some_and(|index| self.delta.binds[index].name().value() == own.key.trim())
+            })
+            .count();
+        let claimed = self.rows.iter().filter(|row| row.claim.is_some()).count();
+        saved != self.own.len()
+            || saved + claimed != self.delta.binds.len()
+            || self.rows.iter().any(|row| row.key.trim() != row.saved_key)
     }
 
     /// Whether `niri.kdl` still holds a full copy of the legacy bindings.
@@ -1016,6 +1140,27 @@ fn rows(shipped: &[KdlNode], delta: &Delta) -> Result<Vec<Shortcut>> {
         });
     }
     Ok(rows)
+}
+
+/// The bindings that belong to no shipped shortcut.
+fn own(rows: &[Shortcut], delta: &Delta) -> Result<Vec<Own>> {
+    let claimed = rows
+        .iter()
+        .filter_map(|row| row.claim)
+        .collect::<HashSet<_>>();
+    delta
+        .binds
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !claimed.contains(index))
+        .map(|(index, bind)| {
+            Ok(Own {
+                runs: Runs::read(bind)?,
+                key: bind.name().value().to_owned(),
+                claim: Some(index),
+            })
+        })
+        .collect()
 }
 
 fn backup(main: &Snapshot) -> Result<PathBuf> {
@@ -1168,11 +1313,14 @@ fn label(node: &KdlNode) -> Result<String> {
         "Mod+Grave" => fl!("settings-shortcut-toggle-scratchpad"),
         "Mod+Shift+Grave" => fl!("settings-shortcut-toggle-window-in-scratchpad"),
         "Mod+Shift+B" => fl!("settings-shortcut-toggle-window-bar"),
+        "Mod+Alt+Equal" | "Mod+Alt+WheelScrollUp" => fl!("settings-shortcut-zoom-in"),
+        "Mod+Alt+Minus" | "Mod+Alt+WheelScrollDown" => fl!("settings-shortcut-zoom-out"),
+        "Mod+Alt+Z" => fl!("settings-shortcut-toggle-zoom"),
         "Mod+Shift+F" => fl!("settings-shortcut-toggle-fullscreen"),
         "Mod+V" => fl!("settings-shortcut-toggle-floating-window"),
         "Mod+O" => fl!("settings-shortcut-toggle-overview"),
         "Mod+Shift+E" => fl!("settings-shortcut-log-out"),
-        "Print" => fl!("settings-shortcut-select-screenshot-region"),
+        "Print" => fl!("settings-shortcut-take-screenshot"),
         "Ctrl+Print" => fl!("settings-shortcut-capture-screen"),
         "Alt+Print" => fl!("settings-shortcut-capture-window"),
         "XF86AudioRaiseVolume" => fl!("settings-shortcut-raise-volume"),
@@ -1189,35 +1337,38 @@ fn label(node: &KdlNode) -> Result<String> {
         "XF86AudioStop" => fl!("settings-shortcut-stop-media"),
         "XF86AudioNext" => fl!("settings-shortcut-next-track"),
         "XF86AudioPrev" => fl!("settings-shortcut-previous-track"),
-        _ => {
-            // Numbered workspace bindings would otherwise all read the same.
-            let number = action
-                .entries()
-                .first()
-                .filter(|entry| entry.name().is_none())
-                .and_then(|entry| entry.value().as_integer())
-                .and_then(|number| i64::try_from(number).ok());
-            match (action.name().value(), number) {
-                ("focus-workspace", Some(number)) => {
-                    return Ok(fl!("settings-shortcut-focus-workspace", number = number));
-                }
-                ("move-column-to-workspace", Some(number)) => {
-                    return Ok(fl!(
-                        "settings-shortcut-move-column-to-workspace",
-                        number = number
-                    ));
-                }
-                _ => {}
-            }
-            let mut label = action.name().value().replace('-', " ");
-            if let Some(initial) = label.get_mut(..1) {
-                initial.make_ascii_uppercase();
-            }
-            // Other actions are named by Niri's own (English) action name.
-            return Ok(label);
-        }
+        _ => action_label(action),
     };
     Ok(label)
+}
+
+/// An action's description, whatever key it is on.
+fn action_label(action: &KdlNode) -> String {
+    // Numbered workspace bindings would otherwise all read the same.
+    let number = action
+        .entries()
+        .first()
+        .filter(|entry| entry.name().is_none())
+        .and_then(|entry| entry.value().as_integer())
+        .and_then(|number| i64::try_from(number).ok());
+    match (action.name().value(), number) {
+        ("focus-workspace", Some(number)) => {
+            return fl!("settings-shortcut-focus-workspace", number = number);
+        }
+        ("move-column-to-workspace", Some(number)) => {
+            return fl!(
+                "settings-shortcut-move-column-to-workspace",
+                number = number
+            );
+        }
+        _ => {}
+    }
+    let mut label = action.name().value().replace('-', " ");
+    if let Some(initial) = label.get_mut(..1) {
+        initial.make_ascii_uppercase();
+    }
+    // Other actions are named by Niri's own (English) action name.
+    label
 }
 
 pub(crate) fn normalize(key: &str) -> Option<String> {

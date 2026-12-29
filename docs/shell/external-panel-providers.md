@@ -79,6 +79,7 @@ the panel shows provider failure content.
 | `media` | `canopa-media-provider --protocol canopa-v5` | `media` module |
 | `bluetooth` | `canopa-shell --hardware-panel bluetooth` | Quick settings `bluetooth` |
 | `power` | `canopa-shell --hardware-panel power` | Quick settings `power-and-brightness` |
+| `privacy` | `canopa-shell --hardware-panel privacy` | `privacy` module |
 | `notifications` | `canopa-notify panel-provider --protocol canopa-v5` | `notifications` module |
 
 Buttons that open `bluetooth` or `power` are hidden while the machine lacks the
@@ -240,6 +241,12 @@ How the Shell renders it:
   option as a button.
 - A `slider` (`key`, `label`, `min`, `max`, `step`, `value`, `unit`) commits its
   value through the item's `invoke` as a decimal string.
+- An item with `playback` (`artwork`, a local file; `position_ms`, `at_ms` in
+  `CLOCK_MONOTONIC` milliseconds, `rate` in thousandths, `length_ms`) is a media
+  card: artwork beside the title, body and the actions with a `symbol`
+  (`media-skip-backward`, `media-playback-start`, `media-playback-pause`,
+  `media-skip-forward`; the `primary` one larger). Its `slider`, in whole seconds,
+  follows the track by itself: publish again only when the track jumps or changes.
 - An item with a `symbol` is a compact list row, about 36 px high: the symbol
   (network glyphs and the symbols above; a spinner while `busy`, still under
   reduced motion), the title (medium weight when `current`, with an accent

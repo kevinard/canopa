@@ -13,10 +13,11 @@ needs on top of the compositor:
 | Canopa Files | `canopa-files` | File manager: tabs, search, Recent, archives, network locations, previews, Undo and crash-safe transfers |
 | Canopa Settings | `canopa-settings` | Displays, network, Bluetooth, sound, power, appearance, accessibility, users, region and more |
 | Wallpaper and lock | `canopa-wallpaper`, `canopa-lock`, `canopa-idle` | Per-monitor wallpaper, secure session lock, Stasis idle integration |
+| Screenshot tool | `canopa-screenshot` | Select a part of the screen, draw on it, then copy or save it |
 | Login screen | `canopa-greeter` | greetd greeter |
 | Authentication dialogs | `canopa-polkit`, `canopa-pinentry` | polkit agent and GnuPG pinentry |
 | Portal backend | `xdg-desktop-portal-canopa` | Desktop portals: file chooser, screenshots, screen sharing, settings and more |
-| Command-line tool | `canopa` | One entry point: `canopa config check`/`migrate`, `canopa settings`, and the `wallpaper`, `lock`, `greeter`, `polkit`, `pinentry` and `idle` tools |
+| Command-line tool | `canopa` | One entry point: `canopa config check`/`migrate`, `canopa settings`, `canopa screenshot`, and the `wallpaper`, `lock`, `greeter`, `polkit`, `pinentry` and `idle` tools |
 
 All components share one configuration file, `~/.config/canopa/config.kdl`, one
 appearance (dark or light theme with an accent color) and one set of translations
@@ -24,8 +25,8 @@ appearance (dark or light theme with an accent color) and one set of translation
 
 ## Install
 
-The supported installation is the set of Arch Linux packages built from
-`packaging/arch/`, which provide a dedicated **Canopa** login session with the
+Canopa is the desktop of the Canopa distribution. On Arch Linux, build the packages
+in `packaging/arch/`, which provide a dedicated **Canopa** login session with the
 pinned compositor. A portable release archive with user services is also
 available. See [installation](docs/installation.md).
 
@@ -58,7 +59,8 @@ for how the pieces fit together. Issues are tracked on
 
 ## License
 
-Canopa's own code is MIT or MIT OR Apache-2.0 depending on the crate; distributed
+Canopa's own code is MIT or MIT OR Apache-2.0 depending on the crate (texts in
+[LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE)); distributed
 Shell and Settings executables are GPL-3.0-or-later because they link `niri-ipc`.
 Forked dependencies keep their upstream licenses. See [LICENSES.md](LICENSES.md)
 and the generated [dependency attributions](docs/dependency-attributions.md).

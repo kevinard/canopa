@@ -96,6 +96,7 @@ pub mod geoclue;
 pub mod hostname;
 pub mod iwd;
 pub mod locale;
+pub mod lockdown;
 pub mod logind;
 pub mod mpris;
 pub mod network;

@@ -367,6 +367,7 @@ portal-print-paper-source = مصدر الورق
 portal-print-paper-type = نوع الورق
 portal-print-quality = جودة الطباعة
 portal-print-resolution = الدقة
+portal-print-resolution-limited = قد تدعم هذه الطابعة درجات دقة أخرى، لكن طابورها يعرض واحدة فقط.
 
 portal-close = إغلاق
 

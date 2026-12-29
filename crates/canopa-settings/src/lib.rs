@@ -3,12 +3,14 @@
 pub mod i18n;
 pub use registry::Page;
 pub mod about;
+pub mod assistive;
 pub mod bluetooth;
 pub mod clock_format;
 pub mod date_time;
 pub mod default_apps;
 pub mod display;
 pub mod file_page;
+pub mod firmware;
 #[cfg(feature = "desktop")]
 pub mod gtk_interface;
 pub mod identify;
@@ -18,6 +20,7 @@ pub mod keyboard_layouts;
 pub mod launcher;
 pub mod live;
 pub mod network;
+pub mod night_light;
 pub mod niri;
 pub mod notifications;
 pub mod power;
@@ -30,9 +33,11 @@ pub mod region;
 pub mod registry;
 pub mod service_text;
 pub mod session;
+pub mod setup;
 pub mod shortcuts;
 pub mod sound;
 pub mod storage;
+pub mod themes;
 pub mod titlebar;
 #[cfg(feature = "desktop")]
 pub mod ui;

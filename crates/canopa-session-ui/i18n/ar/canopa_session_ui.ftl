@@ -32,6 +32,7 @@ session-action-cancel = إلغاء المصادقة
 session-current-selection = الاختيار الحالي
 session-current-selection-detail = الاختيار الحالي. { $detail }
 session-account = الحساب: { $name }
+session-requested-by = الطلب من
 session-authenticating-as = المصادقة باسم
 session-fingerprint = البصمة
 session-key-identity = هوية المفتاح

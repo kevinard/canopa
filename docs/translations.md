@@ -87,10 +87,11 @@ Rules:
 - Log lines, panics and internal errors stay English. Errors shown to people
   (dialogs, notifications, status lines) are translated.
 - Dates, times, numbers and sizes go through `canopa_i18n::format`
-  (`date`, `time`, `date_time`, `weekday`, `month_year`, `first_weekday`,
+  (`date`, `time`, `date_time`, `weekday`, `month`, `month_year`, `first_weekday`,
   `integer`, `decimal`, `percent`, `size`, `decimal_size`, `duration`,
   `relative`), never `format!("{:.1}")` or a fixed Chrono pattern.
-- Clocks keep a person's explicit Chrono pattern. Without one they use the
+- Clocks keep a person's explicit Chrono pattern, formatted with
+  `canopa_i18n::format::pattern` so its names are in the locale. Without one they use the
   locale's time and date styles; Settings' 24- and 12-hour choices write a
   pattern and its Automatic choice removes the patterns it recognizes
   ([foundations](architecture/foundations.md)).

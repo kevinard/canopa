@@ -13,7 +13,9 @@ pub mod keyboard_layout;
 pub mod media;
 pub mod minimap;
 pub mod network;
+pub mod night_light;
 pub mod notifications;
+pub mod privacy;
 pub mod render;
 pub mod script;
 pub mod taskbar;
@@ -199,6 +201,7 @@ impl ModuleId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ModuleKind {
     AirplaneMode,
+    NightLight,
     Media,
     IdleInhibitor,
     Battery,
@@ -206,6 +209,7 @@ pub enum ModuleKind {
     Button,
     Network,
     Notifications,
+    Privacy,
     Volume,
     Clock,
     Script,
@@ -234,12 +238,14 @@ impl ModuleKind {
     pub(crate) fn runtime_name(self) -> &'static str {
         match self {
             ModuleKind::AirplaneMode => "airplane-mode",
+            ModuleKind::NightLight => "night-light",
             ModuleKind::IdleInhibitor => "idle-inhibitor",
             ModuleKind::Battery => "battery",
             ModuleKind::KeyboardLayout => "keyboard-layout",
             ModuleKind::Button => "button",
             ModuleKind::Network => "network",
             ModuleKind::Notifications => "notifications",
+            ModuleKind::Privacy => "privacy",
             ModuleKind::Media => "media",
             ModuleKind::Volume => "volume",
             ModuleKind::Clock => "clock",
@@ -275,7 +281,7 @@ pub enum Zone {
 /// Per-module runtime state. Variants added per concrete module (Stories 2.3+).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum ModuleState {
-    Media(canopa_shell::media::Player),
+    Media(Box<media::MediaState>),
     IdleInhibitor(idle_inhibitor::IdleInhibitorState),
     Stasis(canopa_widgets::idle::Snapshot),
     /// Module has no visible content. Used for available-but-empty Module outcomes
@@ -288,7 +294,9 @@ pub enum ModuleState {
     Battery(battery::BatteryState),
     Network(network::NetworkState),
     Airplane(airplane::AirplaneState),
+    NightLight(canopa_services::night_light::NightLight),
     Notifications(canopa_notify_client::Summary),
+    Privacy(Vec<canopa_shell::privacy::Use>),
     Volume(volume::VolumeState),
     KeyboardLayout(keyboard_layout::Layouts),
     Clock(clock::ClockState),
@@ -430,6 +438,7 @@ macro_rules! config_module_descriptors {
     ($macro:ident) => {
         $macro! {
             (ModuleKind::AirplaneMode, "airplane-mode", airplane_ctor, Some(airplane_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
+            (ModuleKind::NightLight, "night-light", night_light_ctor, Some(night_light_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_session_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::IdleInhibitor, "idle-inhibitor", idle_inhibitor_ctor, Some(idle_inhibitor_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Battery, "battery", battery_ctor, Some(battery_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_system_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
             (ModuleKind::Button, "button", button_ctor, None, ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
@@ -439,6 +448,7 @@ macro_rules! config_module_descriptors {
             (ModuleKind::Minimap, "minimap", minimap_ctor, Some(minimap_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_niri: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::SCROLL),
             (ModuleKind::Media, "media", media_ctor, Some(media_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Notifications, "notifications", notifications_ctor, Some(notifications_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY_AND_SECONDARY),
+            (ModuleKind::Privacy, "privacy", privacy_ctor, Some(privacy_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities::NONE, ModuleInteractionProfile::PRIMARY),
             (ModuleKind::Network, "network", network_ctor, Some(network_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_system_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
             (ModuleKind::Script, "script", script_ctor, None, ModuleCapabilities::NONE, ModuleInteractionProfile::NONE),
             (ModuleKind::Tray, "tray", tray_ctor, Some(tray_synthesized_params as SynthesizedParamsFactory), ModuleCapabilities { needs_session_dbus: true, ..ModuleCapabilities::NONE }, ModuleInteractionProfile::NONE),
@@ -529,12 +539,32 @@ fn notifications_synthesized_params() -> ModuleParams {
     ModuleParams::Notifications(crate::config::NotificationsConfig::default())
 }
 
+fn privacy_synthesized_params() -> ModuleParams {
+    ModuleParams::Privacy
+}
+
+fn privacy_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
+    Ok(Box::new(privacy::PrivacyModule {
+        id: ModuleId::new(&mc.name),
+    }))
+}
+
 fn airplane_synthesized_params() -> ModuleParams {
     ModuleParams::AirplaneMode
 }
 
 fn airplane_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
     Ok(Box::new(airplane::AirplaneModule {
+        id: ModuleId::new(&mc.name),
+    }))
+}
+
+fn night_light_synthesized_params() -> ModuleParams {
+    ModuleParams::NightLight
+}
+
+fn night_light_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Module>> {
+    Ok(Box::new(night_light::NightLightModule {
         id: ModuleId::new(&mc.name),
     }))
 }
@@ -882,6 +912,7 @@ mod tests {
     fn every_config_facing_kind_has_exactly_one_descriptor() {
         let expected = HashSet::from([
             ModuleKind::AirplaneMode,
+            ModuleKind::NightLight,
             ModuleKind::IdleInhibitor,
             ModuleKind::Battery,
             ModuleKind::Button,
@@ -889,6 +920,7 @@ mod tests {
             ModuleKind::FocusedWindow,
             ModuleKind::Network,
             ModuleKind::Notifications,
+            ModuleKind::Privacy,
             ModuleKind::Media,
             ModuleKind::KeyboardLayout,
             ModuleKind::Minimap,

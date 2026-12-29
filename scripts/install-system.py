@@ -8,17 +8,27 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-SHARING_SPEC = importlib.util.spec_from_file_location("desktop_sharing", ROOT / "scripts/package-desktop-sharing.py")
-desktop_sharing = importlib.util.module_from_spec(SHARING_SPEC)
-SHARING_SPEC.loader.exec_module(desktop_sharing)
+
+
+def script(name):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / f"scripts/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+desktop_sharing = script("package-desktop-sharing")
+print_runtime = script("package-print-runtime")
 PROGRAMS = ("canopa", "canopa-shell", "canopa-notify", "canopa-files", "canopa-settings",
             "canopa-wifi-provider", "canopa-audio-provider", "canopa-media-provider",
-            "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-greeter",
-            "canopa-polkit", "canopa-pinentry", "xdg-desktop-portal-canopa")
+            "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter",
+            "canopa-polkit", "canopa-pinentry", "canopa-screenshot", "xdg-desktop-portal-canopa")
 
 
-def stage(destination, binaries, compositor=None, component="desktop", frontend=None, family="arch"):
-    """`family` selects the PAM stack: "arch" or "debian" (and Ubuntu)."""
+def stage(destination, binaries, compositor=None, component="desktop", frontend=None, family="arch",
+          print_client=None):
+    """`family` selects the PAM stack: "arch" or "debian" (and Ubuntu). Without
+    `print_client`, the Print portal uses the system's libcups."""
     destination = destination.resolve()
     if destination == Path("/"):
         raise ValueError("use an unprivileged DESTDIR; installation belongs to the package manager")
@@ -89,6 +99,8 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
             raise ValueError(f"missing build executable: {name}")
     install_companion(frontend, "frontend", "canopa", "usr/lib/canopa/xdg-desktop-portal",
                       "portal-frontend-provenance.json")
+    if print_client is not None:
+        print_runtime.stage(destination / "usr", print_client)
     install(ROOT / "packaging/system/canopa-portal-frontend", "usr/lib/canopa/portal-frontend", True)
     install(ROOT / "packaging/system/xdg-desktop-portal.service.conf",
             "usr/lib/systemd/user/xdg-desktop-portal.service.d/50-canopa.conf")
@@ -102,7 +114,10 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
     for source in (ROOT / "packaging/systemd").glob("*.service"):
         target = destination / "usr/lib/systemd/user" / source.name
         target.parent.mkdir(parents=True, exist_ok=True)
-        text = source.read_text().split("[Install]", 1)[0]
+        text = source.read_text()
+        # The session target starts the services. People enable only these two.
+        if source.name not in ("canopa-screen-reader.service", "canopa-screen-keyboard.service"):
+            text = text.split("[Install]", 1)[0]
         text = text.replace("%h/.local/bin/", "/usr/bin/").replace("niri.service", "canopa-compositor.service")
         if source.name == "canopa-idle.service":
             text = text.replace("[Service]", "ConditionFileIsExecutable=/usr/bin/stasis\n\n[Service]")
@@ -141,6 +156,8 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
         "Exec=/usr/bin/env canopa-settings", "Exec=/usr/bin/canopa-settings"))
     install(ROOT / "packaging/canopa-notify.1", "usr/share/man/man1/canopa-notify.1")
     install(ROOT / "LICENSES.md", "usr/share/licenses/canopa/LICENSES.md")
+    install(ROOT / "LICENSE-MIT", "usr/share/licenses/canopa/LICENSE-MIT")
+    install(ROOT / "LICENSE-APACHE", "usr/share/licenses/canopa/LICENSE-APACHE")
     subprocess.run(["python3", str(ROOT / "scripts/package-documentation.py"), str(destination / "usr")], check=True)
 
 
@@ -150,12 +167,15 @@ def main():
     parser.add_argument("--build-dir", type=Path, default=ROOT / "target/release")
     parser.add_argument("--compositor-build", type=Path)
     parser.add_argument("--portal-frontend-build", type=Path)
+    parser.add_argument("--print-client-build", type=Path,
+                        help="receipt of build-cups-authentication.py; without it Print uses the system libcups")
     parser.add_argument("--component", choices=("desktop", "compositor", "login", "oo7"), default="desktop")
     parser.add_argument("--family", choices=("arch", "debian"), default="arch",
                         help="distribution family, which selects the PAM stack")
     args = parser.parse_args()
     stage(args.destdir, args.build_dir.resolve(), args.compositor_build, args.component,
-          frontend=args.portal_frontend_build, family=args.family)
+          frontend=args.portal_frontend_build, family=args.family,
+          print_client=args.print_client_build)
 
 
 if __name__ == "__main__":

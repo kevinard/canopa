@@ -13,6 +13,7 @@ notify-reply-send = إرسال
 notify-reply-cancel = إلغاء
 notify-hidden-summary = إشعار جديد
 notify-lock-unnamed-app = تطبيق
+notify-unverified-app = { $app } (غير موثّق)
 
 ## Buttons Notify labels when an application sends a portal button with a
 ## known purpose but no label.

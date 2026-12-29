@@ -14,6 +14,9 @@ the git history at commit cb300936 under docs/adr/.
 
 - Default feature `desktop` (Iced, `canopa-ui`). Without it, only the subcommands
   (`init-session`, `check`, `outputs`, `pages`, `apply-input`) are built.
+- `setup` runs the first session's setup: the same window state and pages with the
+  steps and footer of `src/ui/setup.rs` around them, fullscreen and without claiming
+  the D-Bus name (ADR 0186).
 - Desktop entry `packaging/applications/org.canopa.Settings.desktop`; D-Bus activation
   file `packaging/settings/org.canopa.Settings.service`, installed in the public
   session service directory.
@@ -46,7 +49,7 @@ command-line ids, `pages` JSON and the D-Bus `Pages` property all come from it.
 The visible order is: Displays, Keyboard & pointer, Network, Bluetooth, Printers,
 Sound (Devices); Personalization, Accessibility (Appearance); Power, Date & time,
 Region & language, Users, Privacy, About (System); Notifications, Default
-applications, Launcher, Shortcuts, Widgets (Desktop).
+applications, Windows, Launcher, Shortcuts, Widgets (Desktop).
 
 ## Visual building blocks
 
@@ -117,7 +120,7 @@ reading the snapshot, and only while the page is shown.
 | --- | --- | --- | --- |
 | `Common` | `config.kdl` (`appearance`, `lockscreen`, `shell`, `notifications` sections) | `canopa config check --file CANDIDATE` (every owner) | Shell live reload; `canopa-notify ctl reload`; `systemctl --user reload xdg-desktop-portal-canopa.service`; lock screen at next lock |
 | `Input` | `niri-input.kdl` | `niri validate` | Niri `LoadConfigFile` over IPC |
-| `Niri` | `niri.kdl` (motion override, window layout, shortcut include) | `niri validate` | Niri `LoadConfigFile` |
+| `Niri` | `niri.kdl` (motion override, window layout, application window rules, shortcut include) | `niri validate` | Niri `LoadConfigFile` |
 | `Common` → generated `niri-appearance.kdl` | titlebars, window outlines, workspace tint and overview backdrop from `appearance` | `niri validate` | Niri `LoadConfigFile` |
 | `Displays` | `niri-displays.kdl`, `display-profiles.kdl` | `niri validate`, profile schema | display trial helper; profile watcher |
 | `Idle` | `stasis.rune` | Settings' Rune token editor | `canopa-idle reload` (previous file restored on refusal) |
@@ -134,6 +137,8 @@ is unset, `CANOPA_SESSION=1` stands in, since `canopa-session` always starts Nir
 that file. Otherwise compositor-writing controls refuse with "needs the Canopa
 session". An unrelated Niri configuration is never written.
 
+Windows is live without a service: it writes the marked blocks of `niri.kdl` itself.
+
 Live pages and their clients:
 
 | Page | Client | Service |
@@ -146,8 +151,8 @@ Live pages and their clients:
 | Date & time | `timedate`, `geoclue` | systemd-timedated, GeoClue |
 | Region & language | `accounts`, `locale`; writes `~/.config/locale.conf` | AccountsService, systemd-localed |
 | Users | `accounts`; `passwd` | AccountsService, PAM |
-| Privacy | `permission_store`; autostart `.desktop` overrides | xdg-desktop-portal permission store |
-| About | `hostname`; `/etc/os-release`, `/proc`, `/sys` | systemd-hostnamed |
+| Privacy | `permission_store`; `lockdown`; autostart `.desktop` overrides | xdg-desktop-portal permission store, Canopa portal backend |
+| About | `hostname`; `fwupdmgr --json`; `/etc/os-release`, `/proc`, `/sys` | systemd-hostnamed, fwupd |
 | Notifications | `canopa_notify_client::preferences` over Notify's control socket | Canopa Notify ([API](../notify/settings-control-api.md)) |
 | Default applications | `canopa_apps::mime_apps` | `mimeapps.list`, `xdg-terminals.list` |
 
@@ -164,7 +169,8 @@ and serves, at `/org/canopa/Settings`:
 ```text
 interface org.canopa.Settings
   Activate()                        raise the window
-  OpenPage(s page, a{sv} options)   open a page id, then raise
+  OpenPage(s page, a{sv} options)   open a page id, or a section id
+                                    (`registry::SECTIONS`), then raise
     "display-profile" s             Displays only: select a saved profile
     "network" s                     Network only: a Wi-Fi network by name
     "security" s                    with "network": "open", "personal" or
@@ -206,6 +212,12 @@ copied shortcut block if one is found, regenerates the compositor appearance in
 path of `niri.kdl`. A shortcut or compositor appearance failure keeps the last valid files
 and does not block login.
 
+When `niri.kdl` is missing, `src/setup.rs` first writes the keyboard localed reports
+to `niri-input.kdl` and leaves `$XDG_STATE_HOME/canopa/setup-pending` for
+`canopa-setup.service`. `canopa-settings setup` removes that file when its window
+closes and passes the chosen language and formats to the user manager and D-Bus
+activation. With `--directory`, neither happens.
+
 ## Design decisions
 
 **Settings presents; owners apply.** Settings is an independently launched window that
@@ -237,7 +249,10 @@ persistence it cannot provide.
 **Display changes are trials in a helper process.** A short-lived `display-guard`
 process snapshots the outputs, applies the change over IPC and restores it on timeout
 (20 s), window disconnect or partial failure. A crashing Settings window cannot leave
-an unusable layout. Only Keep writes the display include.
+an unusable layout. Only Keep writes the display include. Niri does not report
+whether a scale is its own choice or which display the session starts on, so Settings
+reads both from that include; the main display has nothing to try before the next
+login.
 
 **Display profiles in their own file, with a session watcher.** Named layouts live in
 `display-profiles.kdl` and match the whole connected set with unique selectors
@@ -251,6 +266,9 @@ inherited key but not remove it, so Settings stores only added, changed and remo
 bindings in `shortcuts.kdl` and generates `niri-shortcuts.kdl` from the current
 shipped defaults at each login. Unchanged shortcuts follow updates, a user binding
 wins its key, and a removed action stays removed even if its default key changes.
+Bindings in the delta that carry no shipped action are the person's own shortcuts
+(`Editor::own`); an application is stored by its desktop file ID and started with
+`canopa-shell --launch`, so it keeps working when its command line changes.
 Retired shipped actions are mapped to their replacements. A full copied binding block
 in `niri.kdl` is migrated only when the result reproduces it exactly; the previous
 file is kept as `niri.kdl.before-shortcut-changes`.

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Name=Screenshot
+Name[fr]=Capture d’écran
+Name[ar]=لقطة شاشة
+Comment=Select a part of the screen, draw on it, then copy or save it
+Comment[fr]=Sélectionner une partie de l’écran, dessiner dessus, puis la copier ou l’enregistrer
+Comment[ar]=تحديد جزء من الشاشة والرسم عليه، ثم نسخه أو حفظه
+Exec=canopa-screenshot
+TryExec=canopa-screenshot
+Icon=applets-screenshooter
+Terminal=false
+Type=Application
+Categories=Utility;
+Keywords=Capture;Snapshot;Annotate;Blur;Print Screen;
+Keywords[fr]=Capture;Copie d’écran;Annoter;Flouter;Impr écran;
+Keywords[ar]=لقطة;تصوير الشاشة;تعليق;إخفاء;

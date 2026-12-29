@@ -31,7 +31,7 @@ UI_CRATES = [
     "canopa-ui", "canopa-session-ui", "canopa-session", "canopa-greeter",
     "canopa-polkit", "canopa-pinentry", "canopa-shell", "canopa-launcher",
     "canopa-notify", "canopa-settings", "canopa-files", "canopa-portal",
-    "canopa-cli", "canopa-widgets",
+    "canopa-cli", "canopa-widgets", "canopa-screenshot",
 ]
 
 # Calls whose first argument is shown (or read out by a screen reader).

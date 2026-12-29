@@ -139,6 +139,18 @@ shell-notifications-count-dnd = { $count } · عدم الإزعاج
 shell-notifications-unavailable = الإشعارات غير متاحة
 shell-notifications-banners-paused = اللافتات موقوفة مؤقتًا · { $detail }
 shell-notifications-banners-allowed = اللافتات مسموح بها
+shell-privacy-title = قيد الاستخدام الآن
+shell-privacy-screen = الشاشة
+shell-privacy-camera = الكاميرا
+shell-privacy-microphone = الميكروفون
+shell-privacy-used-by = { $kind }: { $applications }
+shell-privacy-unknown-application = تطبيق غير معروف
+shell-privacy-window = نافذة واحدة
+shell-privacy-just-started = بدأ للتو
+shell-privacy-nothing = لا يوجد تسجيل
+shell-privacy-stop = إيقاف
+shell-privacy-sound = الصوت…
+shell-privacy-action-failed = لم ينجح ذلك. حاول مرة أخرى.
 
 ## Idle inhibitor module
 
@@ -148,6 +160,8 @@ shell-idle-help-pending = جارٍ تحديث منع الخمول…
 shell-idle-help-unavailable = منع الخمول غير متاح · يتطلب دعم مدير النوافذ
 shell-idle-inhibited = الخمول ممنوع
 shell-idle-keep-awake = إبقاء الشاشة مضاءة
+shell-night-light = الإضاءة الليلية
+shell-night-light-until = حتى { $time }
 shell-idle-paused = خمول الشاشة موقوف مؤقتًا
 shell-idle-automatic = يمكن أن تدخل الشاشة في الخمول تلقائيًا
 shell-idle-updating = جارٍ التحديث…
@@ -396,10 +410,10 @@ shell-audio-muted = مكتوم
 shell-audio-applying = جارٍ تطبيق التغيير…
 shell-audio-muted-applying = مكتوم · جارٍ تطبيق التغيير…
 shell-audio-too-many-changes = تغييرات صوت كثيرة قيد الانتظار. حاول مرة أخرى.
+shell-media-position = الموضع
 
 ## Media provider
 
-shell-media-now-playing = قيد التشغيل الآن
 shell-media-automatic = تلقائي
 shell-media-player = مشغّل الوسائط
 shell-media-player-option = { $player } · { $status }

@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use niri_ipc::{
     ConfiguredMode, ConfiguredPosition, ModeToSet, Output, OutputAction, PositionToSet, Request,
-    Response, ScaleToSet, Transform,
+    Response, ScaleToSet, Transform, VrrToSet,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,11 +35,103 @@ pub struct Monitor {
     pub modes: Vec<niri_ipc::Mode>,
     pub custom_mode: bool,
     pub scale: f64,
+    /// Niri chooses the scale; `scale` is what it chooses.
+    pub automatic_scale: bool,
     pub transform: Transform,
     pub x: i32,
     pub y: i32,
+    /// `None` leaves variable refresh rate as it is: a display without it, or
+    /// a saved profile.
+    pub vrr: Option<Vrr>,
+    /// Whether the session starts on this display; `None` leaves it as it is.
+    pub main: Option<bool>,
 }
+
+/// When a display follows the frame rate of what it shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Vrr {
+    Off,
+    On,
+    /// Only for windows a hand-written rule names; Settings keeps it.
+    OnDemand,
+}
+
+/// What `niri-displays.kdl` says of each output beyond what Niri reports.
+#[derive(Clone, Debug, Default)]
+pub struct Saved(HashMap<String, SavedOutput>);
+
+#[derive(Clone, Debug, Default)]
+struct SavedOutput {
+    scale: bool,
+    vrr: Option<Vrr>,
+    main: bool,
+}
+
+impl Saved {
+    /// An unreadable file says nothing; saving reports what is wrong with it.
+    pub fn load(paths: &Paths) -> Self {
+        Snapshot::load(paths.displays())
+            .map(|snapshot| Self::parse(&snapshot.text))
+            .unwrap_or_default()
+    }
+
+    fn parse(text: &str) -> Self {
+        let Ok(document) = kdl::KdlDocument::parse_v1(text) else {
+            return Self::default();
+        };
+        let outputs = document
+            .nodes()
+            .iter()
+            .filter(|node| node.name().value() == "output")
+            .filter_map(|node| {
+                let children = node.children()?;
+                let saved = SavedOutput {
+                    scale: children.get("scale").is_some(),
+                    vrr: children.get("variable-refresh-rate").map(|node| {
+                        match node.get("on-demand").and_then(|value| value.as_bool()) {
+                            Some(true) => Vrr::OnDemand,
+                            _ => Vrr::On,
+                        }
+                    }),
+                    main: children.get("focus-at-startup").is_some(),
+                };
+                Some((node.get(0)?.as_string()?.to_owned(), saved))
+            })
+            .collect();
+        Self(outputs)
+    }
+}
+
 impl Monitor {
+    /// The display as it is now, with the choices only the file records.
+    pub fn read(output: &Output, saved: &Saved) -> Self {
+        let mut monitor = Self::from_output(output);
+        let saved = saved.0.get(&output.name).cloned().unwrap_or_default();
+        monitor.automatic_scale = !saved.scale
+            && output.logical.is_none_or(|logical| {
+                output
+                    .current_mode
+                    .and_then(|index| output.modes.get(index))
+                    .is_some_and(|mode| {
+                        (automatic_scale(output, mode) - logical.scale).abs() < 0.0001
+                    })
+            });
+        if monitor.automatic_scale
+            && let Some(mode) = monitor.mode.and_then(|index| output.modes.get(index))
+        {
+            monitor.scale = automatic_scale(output, mode);
+        }
+        monitor.vrr = output.vrr_supported.then(|| match saved.vrr {
+            Some(Vrr::OnDemand) => Vrr::OnDemand,
+            // A display that is off does not say.
+            Some(vrr) if output.current_mode.is_none() => vrr,
+            _ if output.vrr_enabled => Vrr::On,
+            _ => Vrr::Off,
+        });
+        monitor.main = Some(saved.main);
+        monitor
+    }
+
     pub fn from_output(value: &Output) -> Self {
         Self {
             name: value.name.clone(),
@@ -54,9 +146,12 @@ impl Monitor {
             modes: value.modes.clone(),
             custom_mode: value.is_custom_mode,
             scale: value.logical.map_or(1., |v| v.scale),
+            automatic_scale: false,
             transform: value.logical.map_or(Transform::Normal, |v| v.transform),
             x: value.logical.map_or(0, |v| v.x),
             y: value.logical.map_or(0, |v| v.y),
+            vrr: None,
+            main: None,
         }
     }
     /// The size the compositor gives an enabled display, in whole logical
@@ -103,10 +198,15 @@ impl Monitor {
         mode.width == current.width
             && mode.height == current.height
             && mode.refresh_rate.abs_diff(current.refresh_rate) <= 2
-            && (self.scale - logical.scale).abs() < 0.0001
+            && (self.automatic_scale || (self.scale - logical.scale).abs() < 0.0001)
             && self.transform == logical.transform
             && self.x == logical.x
             && self.y == logical.y
+            && match self.vrr {
+                Some(Vrr::On) => output.vrr_enabled,
+                Some(Vrr::Off) => !output.vrr_enabled,
+                Some(Vrr::OnDemand) | None => true,
+            }
     }
     fn actions(&self, output: &Output) -> Result<Vec<OutputAction>> {
         if !self.enabled {
@@ -133,11 +233,15 @@ impl Monitor {
                 mode: ModeToSet::Specific(configured),
             }
         };
-        Ok(vec![
+        let mut actions = vec![
             OutputAction::On,
             action,
             OutputAction::Scale {
-                scale: ScaleToSet::Specific(self.scale),
+                scale: if self.automatic_scale {
+                    ScaleToSet::Automatic
+                } else {
+                    ScaleToSet::Specific(self.scale)
+                },
             },
             OutputAction::Transform {
                 transform: self.transform,
@@ -148,8 +252,36 @@ impl Monitor {
                     y: self.y,
                 }),
             },
-        ])
+        ];
+        actions.extend(self.vrr.map(|vrr| OutputAction::Vrr {
+            vrr: VrrToSet {
+                vrr: vrr != Vrr::Off,
+                on_demand: vrr == Vrr::OnDemand,
+            },
+        }));
+        Ok(actions)
     }
+}
+
+/// The scale Niri gives a display that has none set, from its size and mode
+/// (Niri's `guess_monitor_scale`, after Mutter's).
+pub fn automatic_scale(output: &Output, mode: &niri_ipc::Mode) -> f64 {
+    const MIN_LOGICAL_AREA: f64 = 800. * 480.;
+    let Some((width_mm, height_mm)) = output
+        .physical_size
+        .filter(|(width, height)| *width > 0 && *height > 0)
+    else {
+        return 1.;
+    };
+    let inches = f64::from(width_mm).hypot(f64::from(height_mm)) / 25.4;
+    let target_dpi = if inches < 20. { 135. } else { 110. };
+    let (width, height) = (f64::from(mode.width), f64::from(mode.height));
+    let perfect = width.hypot(height) / inches / target_dpi;
+    (4..=16)
+        .map(|quarter| f64::from(quarter) / 4.)
+        .filter(|scale| (width / scale).round() * (height / scale).round() >= MIN_LOGICAL_AREA)
+        .min_by(|a, b| (a - perfect).abs().total_cmp(&(b - perfect).abs()))
+        .unwrap_or(1.)
 }
 
 /// The maker and product name a monitor reports in its EDID, read from
@@ -433,7 +565,7 @@ pub fn text(
                 .context("missing output mode")?;
             ensure!(output.modes.contains(mode), "monitor modes changed");
             body.push_str(&format!(
-                "    mode {}{}\n    scale {}\n    transform {}\n    position x={} y={}\n",
+                "    mode {}{}\n{}    transform {}\n    position x={} y={}\n",
                 quote(&format!(
                     "{}x{}@{:.3}",
                     mode.width,
@@ -445,7 +577,11 @@ pub fn text(
                 } else {
                     ""
                 },
-                monitor.scale,
+                if monitor.automatic_scale {
+                    String::new()
+                } else {
+                    format!("    scale {}\n", monitor.scale)
+                },
                 quote(transform_name(monitor.transform)),
                 monitor.x,
                 monitor.y
@@ -453,16 +589,26 @@ pub fn text(
         } else {
             body.push_str("    off\n");
         }
+        body.push_str(match monitor.vrr {
+            Some(Vrr::On) => "    variable-refresh-rate\n",
+            Some(Vrr::OnDemand) => "    variable-refresh-rate on-demand=true\n",
+            Some(Vrr::Off) | None => "",
+        });
+        if monitor.main == Some(true) {
+            body.push_str("    focus-at-startup\n");
+        }
         body.push_str("}\n");
         let mut generated = kdl::KdlDocument::parse_v1(&body)?.nodes()[0].clone();
         if let Some(mut old) = previous.remove(&monitor.name) {
             let children = old.ensure_children();
-            children.nodes_mut().retain(|node| {
-                !matches!(
-                    node.name().value(),
-                    "mode" | "scale" | "transform" | "position" | "off"
-                )
-            });
+            children
+                .nodes_mut()
+                .retain(|node| match node.name().value() {
+                    "mode" | "scale" | "transform" | "position" | "off" => false,
+                    "variable-refresh-rate" => monitor.vrr.is_none(),
+                    "focus-at-startup" => monitor.main.is_none(),
+                    _ => true,
+                });
             children
                 .nodes_mut()
                 .extend(generated.children().unwrap().nodes().iter().cloned());
@@ -558,10 +704,11 @@ pub fn guard(profile: Option<&str>, automatic: bool) -> Result<()> {
             libc::signal(signum, interrupt as *const () as libc::sighandler_t);
         }
     }
+    let saved = Saved::load(&paths);
     let before: Vec<_> = request
         .monitors
         .iter()
-        .filter_map(|m| outputs.get(&m.name).map(Monitor::from_output))
+        .filter_map(|m| Some(Monitor::read(outputs.get(&m.name)?, &saved)))
         .collect();
     let mut fully_applied = false;
     let outcome = (|| -> Result<bool> {

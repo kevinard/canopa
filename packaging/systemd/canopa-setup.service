@@ -1,0 +1,16 @@
+[Unit]
+Description=Canopa setup for a new user
+# canopa-settings init-session leaves this file on a user's first login; the
+# setup removes it when it is finished or closed.
+ConditionPathExists=%S/canopa/setup-pending
+After=graphical-session-pre.target niri.service
+# The desktop appears once the setup is over, in the chosen language. The
+# wallpaper and the authorization prompt are needed during it.
+Before=canopa-shell.service canopa-notify.service canopa-lock.service graphical-session.target
+PartOf=graphical-session.target canopa-session.target
+
+[Service]
+# A oneshot has no start timeout. If it fails, the desktop starts all the same
+# and the next login tries again.
+Type=oneshot
+ExecStart=%h/.local/bin/canopa-settings setup

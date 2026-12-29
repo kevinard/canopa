@@ -261,6 +261,7 @@ fn thread(
 
 fn accepted_notification(app_identity: &str, urgency: Urgency) -> AcceptedNotification {
     AcceptedNotification {
+        verified: false,
         app_identity: app_identity.to_string(),
         app_name: app_identity.to_string(),
         replaces_id: None,

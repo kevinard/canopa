@@ -1,5 +1,10 @@
 use anyhow::Result;
-use canopa_settings::{Page, registry, session::Paths, storage::Snapshot};
+use canopa_settings::{
+    Page,
+    registry::{self, Target},
+    session::Paths,
+    storage::Snapshot,
+};
 use clap::{
     Parser, Subcommand,
     builder::{PossibleValue, PossibleValuesParser, TypedValueParser},
@@ -16,10 +21,10 @@ use std::path::PathBuf;
 struct Cli {
     /// Open the settings window at this page. A running window switches to it.
     #[arg(value_name = "PAGE", value_parser = page_parser())]
-    target: Option<Page>,
+    target: Option<Target>,
     /// The same as PAGE.
     #[arg(long, value_name = "PAGE", value_parser = page_parser(), conflicts_with = "target")]
-    page: Option<Page>,
+    page: Option<Target>,
     /// Open Displays with a saved layout selected for review. It opens
     /// Displays, so it cannot be combined with the Network options.
     #[arg(long, value_name = "NAME", conflicts_with_all = ["network", "security", "view"])]
@@ -37,14 +42,19 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Operation>,
 }
-/// Page ids from the registry; hidden pages are accepted but not listed.
-fn page_parser() -> impl TypedValueParser<Value = Page> {
+/// Page and section ids from the registry; hidden pages are accepted but not listed.
+fn page_parser() -> impl TypedValueParser<Value = Target> {
     PossibleValuesParser::new(
         registry::PAGES
             .iter()
-            .map(|entry| PossibleValue::new(entry.id).hide(entry.hidden)),
+            .map(|entry| PossibleValue::new(entry.id).hide(entry.hidden))
+            .chain(
+                registry::SECTIONS
+                    .iter()
+                    .map(|section| PossibleValue::new(section.id)),
+            ),
     )
-    .map(|id| Page::from_id(&id).expect("the parser lists registry ids"))
+    .map(|id| id.parse().expect("the parser lists registry ids"))
 }
 #[derive(Subcommand)]
 enum Operation {
@@ -69,6 +79,9 @@ enum Operation {
         #[arg(long)]
         file: PathBuf,
     },
+    /// Show the first session's setup: language, keyboard, network, time zone,
+    /// privacy and appearance.
+    Setup,
     #[command(hide = true)]
     DisplayGuard {
         #[arg(long)]
@@ -84,7 +97,8 @@ enum Operation {
     IdentifyDisplays,
 }
 /// `{"pages":[{"id","title","description","icon","keywords"}]}`, the same
-/// registry entries the sidebar, search and D-Bus `Pages` use, in the
+/// registry entries the sidebar, search and D-Bus `Pages` use, then the
+/// sections with an id of their own, in the
 /// selected language; keywords also list the English ones.
 fn pages_json() -> serde_json::Value {
     let pages: Vec<_> = registry::navigation()
@@ -99,6 +113,15 @@ fn pages_json() -> serde_json::Value {
                 "keywords": entry.search_keywords(32),
             })
         })
+        .chain(registry::SECTIONS.iter().map(|section| {
+            serde_json::json!({
+                "id": section.id,
+                "title": section.title(),
+                "description": section.description(),
+                "icon": section.page.entry().icon,
+                "keywords": section.keywords,
+            })
+        }))
         .collect();
     serde_json::json!({ "pages": pages })
 }
@@ -111,7 +134,8 @@ fn main() {
 }
 fn run() -> Result<()> {
     let mut cli = Cli::parse();
-    let page = cli.target.take().or(cli.page);
+    let target = cli.target.take().or(cli.page);
+    let page = target.map(|target| target.page);
     anyhow::ensure!(
         page.is_none() || cli.command.is_none(),
         "a page is only available when opening the settings window"
@@ -141,10 +165,17 @@ fn run() -> Result<()> {
             directory,
             defaults_file,
         }) => {
-            let paths = directory
-                .map(|directory| Paths { directory })
-                .map(Ok)
-                .unwrap_or_else(Paths::discover)?;
+            let paths = match directory {
+                Some(directory) => Paths { directory },
+                None => {
+                    let paths = Paths::discover()?;
+                    // The setup must never prevent logging in.
+                    if let Err(error) = canopa_settings::setup::prepare(&paths) {
+                        eprintln!("canopa-settings: the setup was not prepared: {error:#}");
+                    }
+                    paths
+                }
+            };
             paths.initialize(defaults_file.as_deref())?;
             // Shortcut changes must never prevent logging in: keep the last
             // valid files and report why they were not updated.
@@ -205,6 +236,15 @@ fn run() -> Result<()> {
             }
         }
         Some(Operation::WatchDisplayProfiles) => canopa_settings::profile_watch::run()?,
+        Some(Operation::Setup) => {
+            #[cfg(feature = "desktop")]
+            {
+                canopa_settings::ui::run_setup()?;
+                canopa_settings::setup::finish()?;
+            }
+            #[cfg(not(feature = "desktop"))]
+            anyhow::bail!("this build does not include the desktop interface");
+        }
         Some(Operation::IdentifyDisplays) => {
             #[cfg(feature = "desktop")]
             canopa_settings::identify::run()?;
@@ -225,6 +265,7 @@ fn run() -> Result<()> {
                     page: page
                         .or(cli.display_profile.as_ref().map(|_| Page::Displays))
                         .or(network_page.then_some(Page::Network)),
+                    section: target.and_then(|target| target.section),
                     display_profile: cli.display_profile,
                     network: cli
                         .network
@@ -262,13 +303,17 @@ mod tests {
         let parse = |args: &[&str]| {
             Cli::try_parse_from(std::iter::once("canopa-settings").chain(args.iter().copied()))
         };
-        assert_eq!(parse(&["--page", "input"]).unwrap().page, Some(Page::Input));
-        assert_eq!(parse(&["power"]).unwrap().target, Some(Page::Power));
+        let id = |id: &str| Some(id.parse::<Target>().unwrap());
+        assert_eq!(parse(&["--page", "input"]).unwrap().page, id("input"));
+        assert_eq!(parse(&["power"]).unwrap().target, id("power"));
+        let night_light = parse(&["night-light"]).unwrap().target.unwrap();
+        assert_eq!(night_light.page, Page::Displays);
+        assert_eq!(night_light.section.unwrap().id, registry::NIGHT_LIGHT);
         assert_eq!(
             parse(&["widgets", "--display-profile", "Desk"])
                 .unwrap()
                 .target,
-            Some(Page::Widgets)
+            id("widgets")
         );
         assert!(parse(&["--page", "unknown"]).is_err());
         assert!(parse(&["unknown"]).is_err());
@@ -312,7 +357,8 @@ mod tests {
             .iter()
             .map(|page| page["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, registry::ids().collect::<Vec<_>>());
+        let sections = registry::SECTIONS.iter().map(|section| section.id);
+        assert_eq!(ids, registry::ids().chain(sections).collect::<Vec<_>>());
         let displays = pages.iter().find(|page| page["id"] == "displays").unwrap();
         assert_eq!(displays["title"], Page::Displays.title());
         assert!(

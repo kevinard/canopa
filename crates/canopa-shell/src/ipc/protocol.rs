@@ -57,6 +57,10 @@ pub enum IpcRequest {
     OpenTemplate {
         name: String,
     },
+    /// Start an installed application by its desktop file ID.
+    Launch {
+        id: String,
+    },
     /// A device key (`canopa-shell volume up`); answered when it has run.
     DeviceKey(canopa_shell::device_keys::Request),
     /// Switch bars between staying on screen and hiding automatically.

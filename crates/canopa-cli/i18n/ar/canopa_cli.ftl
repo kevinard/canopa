@@ -5,11 +5,13 @@
 
 cli-about = أدوات سطح المكتب Canopa
 cli-settings-about = فتح إعدادات Canopa للأجهزة والمظهر والنظام وتفضيلات سطح المكتب
+cli-screenshot-about = تحديد جزء من الشاشة والرسم عليه، ثم نسخه أو حفظه
 cli-wallpaper-about = خدمة خلفية الشاشة وعناصر التحكم المباشر في الصور
 cli-lock-about = قفل آمن للجلسة؛ مرّر preview أو --help لأدوات العرض
 cli-greeter-about = واجهة رسومية لتسجيل الدخول عبر greetd مع أدوات المعاينة
 cli-polkit-about = وكيل مصادقة رسومي لـ polkit مع أدوات المعاينة
 cli-pinentry-about = مربع حوار GnuPG لإدخال رمز PIN أو عبارة المرور مع أدوات المعاينة
+cli-night-light-about = ألوان شاشة أدفأ: on أو off أو toggle أو status
 cli-idle-about = سياسة الخمول في Stasis وبث الحالة والتكامل مع التعليق الآمن
 cli-config-about = فحص إعدادات Canopa أو ترحيلها
 cli-config-check-about = فحص جميع المخططات المعنية. عند عدم تحديد ملف، يُستخدم ترتيب البحث المعتاد

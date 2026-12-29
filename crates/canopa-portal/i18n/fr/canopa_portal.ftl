@@ -355,6 +355,7 @@ portal-print-paper-source = Source du papier
 portal-print-paper-type = Type de papier
 portal-print-quality = Qualité d’impression
 portal-print-resolution = Résolution
+portal-print-resolution-limited = Cette imprimante prend peut-être en charge d’autres résolutions, mais sa file n’en propose qu’une.
 
 portal-close = Fermer
 

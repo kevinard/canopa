@@ -70,6 +70,26 @@ const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
             }
         },
     },
+    ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::NightLight,
+        subscription: |enabled, shared| {
+            dbus_subscription(
+                enabled,
+                shared.dbus.session.clone(),
+                crate::modules::night_light::subscription,
+            )
+        },
+    },
+    ModuleDataSourceCatalogEntry {
+        identity: ModuleDataSourceIdentity::Privacy,
+        subscription: |enabled, _| {
+            if enabled {
+                crate::modules::privacy::subscription()
+            } else {
+                iced::Subscription::none()
+            }
+        },
+    },
 ];
 
 fn dbus_subscription<F>(
@@ -218,9 +238,10 @@ impl ModuleDataSourceRuntime {
     pub(super) fn handle_media_event(
         &mut self,
         snapshot: canopa_shell::media::Snapshot,
+        artwork: Option<iced::widget::image::Handle>,
     ) -> ModuleDataSourceTransition {
         if snapshot.available {
-            self.apply_source_state(ModuleDataSourceState::Media(snapshot))
+            self.apply_source_state(ModuleDataSourceState::Media(snapshot, artwork))
         } else {
             self.mark_unavailable(ModuleDataSourceIdentity::Media)
         }
@@ -246,6 +267,33 @@ impl ModuleDataSourceRuntime {
             }
             None => self.mark_unavailable(ModuleDataSourceIdentity::KeyboardLayout),
         }
+    }
+
+    pub(super) fn handle_night_light(
+        &mut self,
+        state: Option<canopa_services::night_light::NightLight>,
+    ) -> ModuleDataSourceTransition {
+        match state {
+            Some(state) => self.apply_source_state(ModuleDataSourceState::NightLight(state)),
+            None => self.mark_unavailable(ModuleDataSourceIdentity::NightLight),
+        }
+    }
+
+    /// Whether Night light is on, while its service runs.
+    pub(super) fn night_light(&self) -> Option<bool> {
+        match self.sources.get(&ModuleDataSourceIdentity::NightLight) {
+            Some(ModuleDataSourceStatus::Available(ModuleDataSourceState::NightLight(state))) => {
+                Some(state.active)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn handle_privacy_uses(
+        &mut self,
+        uses: Vec<canopa_shell::privacy::Use>,
+    ) -> ModuleDataSourceTransition {
+        self.apply_source_state(ModuleDataSourceState::Privacy(uses))
     }
 
     pub(super) fn handle_stasis_event(

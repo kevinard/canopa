@@ -154,6 +154,11 @@ stored in Notify's database and kept separately from the file. Configuration rul
 can also match a category or urgency; the first matching rule decides. Up to 1024
 applications can have preferences.
 
+A program that uses the name of an installed Flatpak application without being that
+application is listed as "Name (unverified)", with preferences of its own. It cannot
+replace or close the application's notifications. Other programs are taken at their
+word.
+
 ## Sounds
 
 Notifications play a sound from the freedesktop sound theme, `message-new-instant`

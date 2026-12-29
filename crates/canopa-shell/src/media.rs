@@ -10,7 +10,53 @@ pub const SERVICE: &str = "org.canopa.Shell.Media";
 pub const PATH: &str = "/org/canopa/Shell/Media";
 pub const INTERFACE: &str = "org.canopa.Shell.Media";
 
+#[cfg(feature = "desktop")]
+mod artwork;
+/// The headless provider build shows no pictures.
+#[cfg(not(feature = "desktop"))]
+mod artwork {
+    pub(super) struct Artwork;
+    impl Artwork {
+        pub(super) fn new(_: Option<std::path::PathBuf>) -> Self {
+            Self
+        }
+        pub(super) fn follow(&mut self, _: Option<&std::sync::Arc<str>>) {}
+        pub(super) fn path(&self) -> Option<&str> {
+            None
+        }
+        pub(super) async fn fetched(&mut self) {
+            std::future::pending().await
+        }
+    }
+}
+
 pub use canopa_widgets::media::{Operation, Player, PlayerId, Request, Snapshot};
+
+/// The track as a slider in whole seconds, when it can be moved along. Tracks
+/// over 18 hours have none.
+pub fn progress(player: &Player) -> Option<canopa_panel_protocol::PanelSlider> {
+    let position = player.position.filter(|_| player.seekable())?;
+    let max = u16::try_from(player.length_ms / 1000)
+        .ok()
+        .filter(|max| *max > 0)?;
+    Some(canopa_panel_protocol::PanelSlider {
+        key: "seek".into(),
+        label: fl!("shell-media-position"),
+        min: 0,
+        max,
+        step: 1,
+        value: u16::try_from(position.ms / 1000).unwrap_or(max).min(max),
+        unit: String::new(),
+    })
+}
+
+/// Ask the Shell's media source on `session` for `request`.
+pub async fn request(session: &zbus::Connection, request: &Request) -> anyhow::Result<()> {
+    let request = (serde_json::to_string(request)?,);
+    let call = session.call_method(Some(SERVICE), PATH, Some(INTERFACE), "Apply", &request);
+    tokio::time::timeout(Duration::from_secs(3), call).await??;
+    Ok(())
+}
 
 struct Command {
     expires: tokio::time::Instant,
@@ -82,6 +128,18 @@ async fn apply(
             );
             mpris::control(conn, &player, &track, operation).await?;
         }
+        Request::Seek {
+            player,
+            track,
+            position_ms,
+        } => {
+            anyhow::ensure!(
+                state.players.iter().any(|p| p.id == player),
+                "{}",
+                fl!("shell-media-player-gone")
+            );
+            mpris::seek(conn, &player, &track, position_ms).await?;
+        }
     }
     Ok(())
 }
@@ -93,10 +151,13 @@ async fn connected(
 ) -> anyhow::Result<()> {
     let changes = mpris::properties_rule()?;
     let owners = mpris::owners_rule()?;
-    // Install both matches before discovery to close the startup race.
+    let seeks = mpris::seeked_rule()?;
+    // Install every match before discovery to close the startup race.
     let mut changes = zbus::MessageStream::for_match_rule(changes, &conn, Some(128)).await?;
     let mut owners = zbus::MessageStream::for_match_rule(owners, &conn, Some(128)).await?;
+    let mut seeks = zbus::MessageStream::for_match_rule(seeks, &conn, Some(32)).await?;
     let mut state = Snapshot::default();
+    let mut artwork = artwork::Artwork::new(std::env::var_os("XDG_RUNTIME_DIR").map(Into::into));
     let mut registry = Registry::default();
     let mut reads = FuturesUnordered::new();
     let mut inventory: Option<BoxFuture<'static, anyhow::Result<Vec<PlayerId>>>> = None;
@@ -125,6 +186,8 @@ async fn connected(
             if registry.initial_reads_complete() {
                 initial_selection = false;
             }
+            artwork.follow(state.current().and_then(|player| player.art.as_ref()));
+            state.artwork = artwork.path().map(str::to_owned);
             if *output.borrow() != state {
                 output.send_replace(state.clone());
                 conn.emit_signal(
@@ -162,6 +225,14 @@ async fn connected(
                 if let Ok((name, _, _)) = signal.body().deserialize::<(String, String, String)>()
                     && name.starts_with(PREFIX) { inventory_dirty = true; }
             },
+            signal = seeks.next() => {
+                let signal = signal.ok_or_else(|| anyhow::anyhow!("Media bus disconnected"))??;
+                if let Ok(position) = signal.body().deserialize::<i64>()
+                    && let Some(owner) = signal.header().sender() {
+                    publication_needed |= registry.seeked(owner.as_str(), position);
+                }
+            },
+            () = artwork.fetched() => publication_needed = true,
             command = commands.recv() => {
                 let Some(command) = command else { return Ok(()); };
                 let now = tokio::time::Instant::now();
@@ -169,7 +240,7 @@ async fn connected(
                     let _ = command.result.send(Err(fl!("shell-media-expired")));
                     continue;
                 }
-                let target = match &command.request { Request::Control { player, .. } => Some(player.bus.clone()), _ => None };
+                let target = match &command.request { Request::Control { player, .. } | Request::Seek { player, .. } => Some(player.bus.clone()), _ => None };
                 let result = tokio::time::timeout(DEADLINE.min(command.expires - now), apply(&conn, &mut state, command.request)).await
                     .map_err(|_| fl!("shell-media-timed-out")).and_then(|r| r.map_err(|e| e.to_string()));
                 if let Some(bus) = target { registry.dirty(&bus); }

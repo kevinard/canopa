@@ -3,7 +3,8 @@
 use super::{Message, State, kit, live_page::LivePage, settings_group};
 use crate::{
     about::{AboutAction, AboutService, AboutState, binary_size, decimal_size},
-    live::Event,
+    firmware::{Finish, Firmware, FirmwareAction, FirmwareService, FirmwareState},
+    live::{ControlStatus, Event, LiveAction, Status},
 };
 use canopa_ui::direction;
 use iced::{
@@ -12,6 +13,16 @@ use iced::{
 };
 
 pub(super) type AboutPage = LivePage<AboutService>;
+pub(super) type FirmwarePage = LivePage<FirmwareService>;
+
+/// The program that formats and encrypts drives (ADR 0177).
+const DISKS: &str = "gnome-disks";
+
+fn disks_program() -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let folders: Vec<_> = std::env::split_paths(&path).collect();
+    canopa_apps::find_program(DISKS, &folders)
+}
 
 pub(super) fn message(event: Event<AboutService>) -> Message {
     Message::About(event)
@@ -37,6 +48,10 @@ fn fact<'a>(label: String, value: String) -> Element<'a, Message> {
 pub(super) enum Edit {
     Name(String),
     Rename,
+    /// Ask before updating this device, or stop asking.
+    ConfirmFirmware(Option<String>),
+    UpdateFirmware(String),
+    OpenDisks,
 }
 
 impl State {
@@ -52,7 +67,137 @@ impl State {
                     .update(Event::Apply(AboutAction::Rename(name)), message),
                 None => Task::none(),
             },
+            Edit::ConfirmFirmware(id) => {
+                let shown = match (&id, &self.firmware_confirm) {
+                    (Some(_), _) => Some("firmware-cancel".to_owned()),
+                    (None, Some(asked)) => Some(format!("firmware-update-{asked}")),
+                    (None, None) => None,
+                };
+                self.firmware_confirm = id;
+                shown.map_or_else(Task::none, iced::widget::operation::focus)
+            }
+            Edit::UpdateFirmware(id) => {
+                self.firmware_confirm = None;
+                self.firmware
+                    .update(Event::Apply(FirmwareAction::Update(id)), Message::Firmware)
+            }
+            Edit::OpenDisks => {
+                self.notice.clear();
+                if let Some(Err(error)) = disks_program().map(|path| {
+                    std::process::Command::new(path)
+                        .stdin(std::process::Stdio::null())
+                        .stdout(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
+                }) {
+                    self.notice = error.to_string();
+                }
+                Task::none()
+            }
         }
+    }
+
+    fn firmware_row<'a>(&'a self, device: &'a Firmware) -> Element<'a, Message> {
+        let control = FirmwareAction::Update(device.id.clone()).control();
+        let applying = self.firmware.live.control(&control) == ControlStatus::Applying;
+        let confirming = self.firmware_confirm.as_deref() == Some(device.id.as_str());
+        let detail = if device.waiting {
+            match device.finish {
+                Finish::Shutdown => fl!("settings-firmware-waiting-shutdown"),
+                _ => fl!("settings-firmware-waiting-restart"),
+            }
+        } else if let Some(update) = &device.update {
+            let available = fl!(
+                "settings-firmware-available",
+                version = device.version.as_str(),
+                update = update.as_str()
+            );
+            match device.finish {
+                Finish::Immediately => available,
+                Finish::Restart => fl!("settings-firmware-restarts", available = available),
+                Finish::Shutdown => fl!("settings-firmware-shuts-down", available = available),
+            }
+        } else {
+            device.version.clone()
+        };
+        let trailing: Element<'_, Message> = if device.update.is_none() {
+            muted(if device.waiting {
+                String::new()
+            } else {
+                fl!("settings-firmware-up-to-date")
+            })
+        } else if confirming {
+            direction::row([
+                self.treated_action(
+                    "firmware-cancel",
+                    fl!("settings-firmware-cancel"),
+                    Some(Message::AboutForm(Edit::ConfirmFirmware(None))),
+                    kit::Treatment::Secondary,
+                ),
+                self.treated_action(
+                    "firmware-confirm",
+                    fl!("settings-firmware-confirm-button"),
+                    Some(Message::AboutForm(Edit::UpdateFirmware(device.id.clone()))),
+                    kit::Treatment::Primary,
+                ),
+            ])
+            .spacing(8)
+            .into()
+        } else {
+            self.treated_action(
+                format!("firmware-update-{}", device.id),
+                fl!("settings-firmware-update"),
+                (!applying)
+                    .then(|| Message::AboutForm(Edit::ConfirmFirmware(Some(device.id.clone())))),
+                kit::Treatment::Primary,
+            )
+        };
+        let detail = if confirming {
+            fl!("settings-firmware-confirm")
+        } else {
+            detail
+        };
+        let row = column![kit::row(device.name.clone(), Some(detail), trailing)].spacing(8);
+        row.push(self.firmware.control_status(&control, Message::Firmware))
+            .into()
+    }
+
+    fn firmware_section<'a>(&'a self, state: &'a FirmwareState) -> Element<'a, Message> {
+        let control = FirmwareAction::Check.control();
+        let applying = self.firmware.live.control(&control) == ControlStatus::Applying;
+        let checked = state.checked.map(|checked| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |now| now.as_secs() as i64);
+            fl!(
+                "settings-firmware-checked",
+                when = canopa_i18n::format::relative(now - checked)
+            )
+        });
+        let check = column![
+            kit::row(
+                fl!("settings-firmware-look"),
+                checked,
+                self.treated_action(
+                    "firmware-check",
+                    fl!("settings-firmware-check"),
+                    (!applying).then_some(Message::Firmware(Event::Apply(FirmwareAction::Check))),
+                    kit::Treatment::Secondary,
+                ),
+            ),
+            self.firmware.control_status(&control, Message::Firmware),
+        ]
+        .spacing(8);
+        settings_group(
+            fl!("settings-about-firmware"),
+            kit::rows(
+                state
+                    .devices
+                    .iter()
+                    .map(|device| self.firmware_row(device))
+                    .chain([check.into()]),
+            ),
+        )
     }
 
     fn about_sections<'a>(&'a self, state: &'a AboutState) -> Element<'a, Message> {
@@ -174,10 +319,35 @@ impl State {
                 ),
             ));
         }
+        let updates = match self.firmware.live.status() {
+            Status::Ready(state) => state.as_ref(),
+            Status::Loading | Status::Unavailable(_) => None,
+        };
         let firmware = pick(host.map(|h| &h.firmware), &info.firmware);
-        if !firmware.is_empty() {
+        // The firmware section shows it when fwupd knows this computer.
+        let listed = updates.is_some_and(|state| {
+            state
+                .devices
+                .iter()
+                .any(|device| device.version == firmware)
+        });
+        if !firmware.is_empty() && !listed {
             hardware.push(fact(fl!("settings-about-firmware"), firmware));
         }
+        hardware.push(kit::row(
+            fl!("settings-about-format-drive"),
+            Some("GNOME Disks".to_owned()),
+            if disks_program().is_some() {
+                self.treated_action(
+                    "about-open-disks",
+                    fl!("settings-about-open-disks"),
+                    Some(Message::AboutForm(Edit::OpenDisks)),
+                    kit::Treatment::Secondary,
+                )
+            } else {
+                muted(fl!("settings-about-not-installed"))
+            },
+        ));
         let os = [info.os_name.as_str(), info.os_version.as_str()]
             .into_iter()
             .filter(|part| !part.is_empty())
@@ -195,8 +365,12 @@ impl State {
         column![
             settings_group(fl!("settings-about-name"), name),
             settings_group(fl!("settings-about-hardware"), kit::rows(hardware)),
-            settings_group(fl!("settings-about-software"), kit::rows(software)),
         ]
+        .push(updates.map(|state| self.firmware_section(state)))
+        .push(settings_group(
+            fl!("settings-about-software"),
+            kit::rows(software),
+        ))
         .spacing(28)
         .into()
     }
