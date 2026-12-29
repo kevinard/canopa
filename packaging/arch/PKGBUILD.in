@@ -29,26 +29,41 @@ sha256sums=('@SOURCE_SHA256@'
     '4c12e31e8201706365fb0b84df9e4799ce99b228d06832a7db76030d8ac4f0ce'
     'd4879ddb3d65ff1a8f19187497e6f13dc5d267bcac404a5d501218be355753d3')
 
-build() {
+# Enter the sources and name the build directories, which every function shares.
+_enter() {
     cd "$srcdir/canopa-$pkgver"
     export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-1}"
     export CARGO_TARGET_DIR="${CANOPA_PACKAGE_TARGET_DIR:-$PWD/target}"
-    bash scripts/cargo.sh build --workspace --bins --locked --release
+    # Work directories are per fork commit, so a new pin never reuses old sources.
+    _niri_sources="${CANOPA_NIRI_WORK_DIR:-$CARGO_TARGET_DIR/niri-arch-sources-$_niri_commit}"
+    _frontend_sources="$CARGO_TARGET_DIR/arch-portal-frontend-$_portal_commit"
+}
+
+# Everything that needs the network happens here or in source=().
+prepare() {
+    _enter
+    local reuse_niri=() reuse_frontend=()
+    if [[ -f "$_niri_sources/canopa-build.json" ]]; then reuse_niri=(--reuse); fi
+    if [[ -f "$_frontend_sources/canopa-build.json" ]]; then reuse_frontend=(--reuse); fi
+    bash scripts/cargo.sh fetch --locked
+    # Cargo fetches Smithay from the kevinard/smithay revision in Niri's lockfile.
+    python3 scripts/build-niri.py --archives "$srcdir" --work-dir "$_niri_sources" \
+        --release --prepare-only --fetch "${reuse_niri[@]}"
+    python3 scripts/build-xdg-portal-compat.py --archives "$srcdir" \
+        --work-dir "$_frontend_sources" --release --prepare-only "${reuse_frontend[@]}"
+}
+
+build() {
+    _enter
+    export CARGO_NET_OFFLINE=true
+    bash scripts/cargo.sh build --workspace --bins --frozen --release
     cc $CPPFLAGS $CFLAGS $(pkg-config --cflags gcr-ui-3 libsystemd) \
         packaging/keyring/prompter.c packaging/keyring/session.c $LDFLAGS \
         $(pkg-config --libs gcr-ui-3 libsystemd) -o "$CARGO_TARGET_DIR/release/canopa-keyring-prompter"
-    # Work directories are per fork commit, so a new pin never reuses old sources.
-    local niri_sources="${CANOPA_NIRI_WORK_DIR:-$CARGO_TARGET_DIR/niri-arch-sources-$_niri_commit}"
-    local frontend_sources="$CARGO_TARGET_DIR/arch-portal-frontend-$_portal_commit"
-    local reuse_niri=() reuse_frontend=()
-    if [[ -f "$niri_sources/canopa-build.json" ]]; then reuse_niri=(--reuse); fi
-    if [[ -f "$frontend_sources/canopa-build.json" ]]; then reuse_frontend=(--reuse); fi
-    # Cargo fetches Smithay from the kevinard/smithay revision in Niri's lockfile.
-    python3 scripts/build-niri.py --archives "$srcdir" \
-        --work-dir "$niri_sources" --target-dir "$CARGO_TARGET_DIR/niri-compat-release" \
-        --release --fetch "${reuse_niri[@]}"
+    python3 scripts/build-niri.py --archives "$srcdir" --work-dir "$_niri_sources" \
+        --target-dir "$CARGO_TARGET_DIR/niri-compat-release" --release --reuse
     python3 scripts/build-xdg-portal-compat.py --archives "$srcdir" \
-        --work-dir "$frontend_sources" --release "${reuse_frontend[@]}"
+        --work-dir "$_frontend_sources" --release --reuse
 }
 
 package_canopa() {
@@ -77,10 +92,10 @@ package_canopa() {
         'gvfs-smb: Windows and Samba shares in Files' 'gvfs-mtp: phones in Files'
         'gvfs-gphoto2: cameras in Files' 'gvfs-nfs: NFS shares in Files')
     backup=('etc/pam.d/canopa-lock')
-    cd "$srcdir/canopa-$pkgver"
-    local target="${CANOPA_PACKAGE_TARGET_DIR:-$PWD/target}"
-    python3 scripts/install-system.py --destdir "$pkgdir" --build-dir "$target/release" \
-        --portal-frontend-build "$target/arch-portal-frontend-$_portal_commit/canopa-build.json"
+    _enter
+    export CARGO_NET_OFFLINE=true
+    python3 scripts/install-system.py --destdir "$pkgdir" --build-dir "$CARGO_TARGET_DIR/release" \
+        --portal-frontend-build "$_frontend_sources/canopa-build.json"
     python3 scripts/dependency-attributions.py --output "$pkgdir/usr/share/canopa/dependency-attributions.md" \
         --notices "$pkgdir/usr/share/licenses/canopa/dependencies"
 }
@@ -90,12 +105,12 @@ package_canopa-compositor() {
     license=('GPL-3.0-or-later' 'MIT')
     depends=(glibc cairo glib2 libdisplay-info libinput libpipewire libxkbcommon
         mesa pango pixman seatd systemd-libs libgcc)
-    cd "$srcdir/canopa-$pkgver"
-    local niri_sources="${CANOPA_NIRI_WORK_DIR:-${CANOPA_PACKAGE_TARGET_DIR:-$PWD/target}/niri-arch-sources-$_niri_commit}"
+    _enter
+    export CARGO_NET_OFFLINE=true
     python3 scripts/install-system.py --destdir "$pkgdir" --component compositor \
-        --compositor-build "$niri_sources/canopa-build.json"
+        --compositor-build "$_niri_sources/canopa-build.json"
     python3 scripts/dependency-attributions.py \
-        --manifest-path "$niri_sources/niri-$_niri_commit/Cargo.toml" --root niri \
+        --manifest-path "$_niri_sources/niri-$_niri_commit/Cargo.toml" --root niri \
         --output "$pkgdir/usr/share/canopa/compositor-dependency-attributions.md" \
         --notices "$pkgdir/usr/share/licenses/canopa-compositor/dependencies"
 }
@@ -108,16 +123,16 @@ package_canopa-login() {
         'cage: alternative login compositor (canopa-cage.toml)'
         'weston: alternative login compositor (canopa-weston.toml)')
     backup=('etc/canopa/greeter.kdl')
-    cd "$srcdir/canopa-$pkgver"
+    _enter
     python3 scripts/install-system.py --destdir "$pkgdir" --component login \
-        --build-dir "${CANOPA_PACKAGE_TARGET_DIR:-$PWD/target}/release"
+        --build-dir "$CARGO_TARGET_DIR/release"
 }
 
 package_canopa-oo7() {
     pkgdesc='Optional oo7 keyring integration for Canopa and greetd'
     depends=("canopa-login=$pkgver-$pkgrel" 'oo7>=0.6.0-5' gcr)
     backup=('etc/pam.d/canopa-oo7' 'etc/xdg/xdg-desktop-portal/canopa-portals.conf')
-    cd "$srcdir/canopa-$pkgver"
+    _enter
     python3 scripts/install-system.py --destdir "$pkgdir" --component oo7 \
-        --build-dir "${CANOPA_PACKAGE_TARGET_DIR:-$PWD/target}/release"
+        --build-dir "$CARGO_TARGET_DIR/release"
 }

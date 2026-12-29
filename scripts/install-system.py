@@ -17,7 +17,8 @@ PROGRAMS = ("canopa", "canopa-shell", "canopa-notify", "canopa-files", "canopa-s
             "canopa-polkit", "canopa-pinentry", "xdg-desktop-portal-canopa")
 
 
-def stage(destination, binaries, compositor=None, component="desktop", frontend=None):
+def stage(destination, binaries, compositor=None, component="desktop", frontend=None, family="arch"):
+    """`family` selects the PAM stack: "arch" or "debian" (and Ubuntu)."""
     destination = destination.resolve()
     if destination == Path("/"):
         raise ValueError("use an unprivileged DESTDIR; installation belongs to the package manager")
@@ -68,6 +69,8 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
             install(ROOT / "packaging/greetd" / sample, f"usr/share/canopa/greetd/{name}")
         return
     if component == "oo7":
+        if family != "arch":
+            raise ValueError("the oo7 component has a PAM stack for Arch only")
         prompter = binaries / "canopa-keyring-prompter"
         if not prompter.is_file():
             raise ValueError(f"missing build executable: {prompter}")
@@ -109,7 +112,7 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
     install(ROOT / "packaging/system/canopa.desktop", "usr/share/wayland-sessions/canopa.desktop")
     install(ROOT / "packaging/niri/defaults.kdl", "usr/share/canopa/niri-defaults.kdl")
     install(ROOT / "packaging/system/canopa-portals.conf", "usr/share/xdg-desktop-portal/canopa-portals.conf")
-    install(ROOT / "packaging/pam/canopa-lock.arch", "etc/pam.d/canopa-lock")
+    install(ROOT / f"packaging/pam/canopa-lock.{family}", "etc/pam.d/canopa-lock")
     for source in (ROOT / "packaging/applications").glob("*.desktop"):
         install(source, f"usr/share/applications/{source.name}")
     portals = ROOT / "packaging/portal"
@@ -148,9 +151,11 @@ def main():
     parser.add_argument("--compositor-build", type=Path)
     parser.add_argument("--portal-frontend-build", type=Path)
     parser.add_argument("--component", choices=("desktop", "compositor", "login", "oo7"), default="desktop")
+    parser.add_argument("--family", choices=("arch", "debian"), default="arch",
+                        help="distribution family, which selects the PAM stack")
     args = parser.parse_args()
     stage(args.destdir, args.build_dir.resolve(), args.compositor_build, args.component,
-          frontend=args.portal_frontend_build)
+          frontend=args.portal_frontend_build, family=args.family)
 
 
 if __name__ == "__main__":
