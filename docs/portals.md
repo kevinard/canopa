@@ -427,7 +427,8 @@ The frontend writes and removes the desktop entry.
 
 ### Lockdown
 
-Lockdown has no dialog. It holds seven switches that the frontend consults
+Lockdown has no dialog. **Settings > Privacy > Applications may use** has the switches
+that are enforced. The backend holds seven switches that the frontend consults
 before running the matching operations:
 
 | Property | When `true` |
@@ -632,5 +633,4 @@ After changing routing, restart the frontend with
 - Background observation relies on numeric process IDs reported by Niri.
 - Background can observe only Flatpak applications; other sandbox formats report a failure.
 - The Wallpaper lock-screen image applies to `canopa-shell lock` only, not to `canopa-lock`.
-- Canopa Settings has no page for the Lockdown switches.
 - Qt applications need the `xdgdesktopportal` platform theme, which the session does not set.

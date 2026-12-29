@@ -30,7 +30,8 @@ socket and never needs the distribution's `niri` package. Optional dependencies 
 features: `niri` (a separate stock Niri session for recovery), `stasis` (automatic idle policy),
 `networkmanager` or `iwd` (Wi-Fi), `bluez`, `power-profiles-daemon`,
 `xwayland-satellite`, `poppler` (PDF previews in Files), `gnome-keyring`,
-`geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, and the `gvfs-smb`,
+`geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, `fwupd` (firmware updates),
+`gnome-disk-utility` (formatting drives), and the `gvfs-smb`,
 `gvfs-mtp`, `gvfs-gphoto2` and `gvfs-nfs` backends for Files.
 
 ### Build the packages

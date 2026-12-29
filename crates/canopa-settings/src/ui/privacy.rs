@@ -1,4 +1,4 @@
-//! The Privacy page: what applications may use through portals (location,
+//! The Privacy page: what every application is refused, what applications may use through portals (location,
 //! camera, microphone, speakers, screenshots, the background, notifications,
 //! screen-sharing restore grants), with allow, deny and revoke, and what
 //! starts at login.
@@ -9,6 +9,7 @@ use crate::{
     live::{Event, LiveAction},
     privacy::{Access, Grant, PrivacyAction, PrivacyService, PrivacyState, store_missing},
 };
+use canopa_services::lockdown::{Feature, Lockdown};
 use canopa_ui::direction;
 use iced::{
     Alignment, Element, Length,
@@ -81,7 +82,45 @@ fn status(grant: &Grant) -> String {
     }
 }
 
+fn feature_title(feature: Feature) -> String {
+    match feature {
+        Feature::Camera => fl!("settings-privacy-camera"),
+        Feature::Location => fl!("settings-privacy-location"),
+        Feature::Printing => fl!("settings-privacy-feature-printing"),
+        Feature::SavingFiles => fl!("settings-privacy-feature-saving"),
+        Feature::OpeningApplications => fl!("settings-privacy-feature-opening"),
+    }
+}
+
 impl State {
+    /// One switch per feature. On means allowed, as in the rest of Settings.
+    fn features<'a>(&'a self, lockdown: Lockdown) -> Element<'a, Message> {
+        let rows = Feature::ALL.map(|feature| -> Element<'a, Message> {
+            let control = PrivacyAction::Feature(feature, true).control();
+            let allowed = match self.privacy.live.pending(&control) {
+                Some(PrivacyAction::Feature(_, value)) => *value,
+                _ => lockdown.allows(feature),
+            };
+            column![
+                described_toggle(
+                    format!("privacy-{control}"),
+                    feature_title(feature),
+                    (!allowed).then(|| fl!("settings-privacy-feature-off")),
+                    allowed,
+                    apply(PrivacyAction::Feature(feature, !allowed)),
+                ),
+                self.privacy.control_status(&control, message),
+            ]
+            .into()
+        });
+        column![
+            settings_group(fl!("settings-privacy-features"), kit::rows(rows)),
+            kit::footnote(fl!("settings-privacy-features-hint")),
+        ]
+        .spacing(8)
+        .into()
+    }
+
     fn grant_row<'a>(&'a self, state: &'a PrivacyState, grant: &'a Grant) -> Element<'a, Message> {
         let page = &self.privacy;
         let control = PrivacyAction::Revoke(grant.clone()).control();
@@ -123,6 +162,9 @@ impl State {
 
     fn privacy_sections<'a>(&'a self, state: &'a PrivacyState) -> Element<'a, Message> {
         let mut body = column![].spacing(28);
+        if let Some(lockdown) = state.lockdown {
+            body = body.push(self.features(lockdown));
+        }
         match &state.grants {
             None => {
                 body = body.push(settings_group(
