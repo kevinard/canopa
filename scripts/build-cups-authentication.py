@@ -73,7 +73,9 @@ def main():
     env = dict(os.environ, CFLAGS=flags, CXXFLAGS=flags)
     # The candidate's private ABI is confined to its own future worker process.
     env.pop("LD_LIBRARY_PATH", None)
-    baseline = previous.get("baseline_free_bytes", shutil.disk_usage(ROOT).free) if args.reuse else shutil.disk_usage(ROOT).free
+    # This run's own growth: a package build writes gigabytes between preparing and
+    # building this library.
+    baseline = shutil.disk_usage(ROOT).free
     result = {"fork": FORK, "origin": record, "source": str(source), "notices": notices,
               "source_file_count": len(inputs), "source_inputs_sha256": inputs_sha256,
               "profile": "development", "cflags": flags, "jobs": 1, "installed": False,
