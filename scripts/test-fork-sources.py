@@ -172,10 +172,11 @@ class PinTests(unittest.TestCase):
         expected = ["canopa-@VERSION@.tar.gz",
                     f"{pins['niri']['archive']}::{pins['niri']['url']}",
                     f"{portal['archive']}::{portal['url']}",
-                    portal["subprojects"]["url"]]
+                    portal["subprojects"]["url"],
+                    f"{pins['cups']['archive']}::{pins['cups']['url']}"]
         self.assertEqual(entries, expected)
         self.assertEqual(checksums, ["@SOURCE_SHA256@", pins["niri"]["archive_sha256"], portal["archive_sha256"],
-                                     portal["subprojects"]["archive_sha256"]])
+                                     portal["subprojects"]["archive_sha256"], pins["cups"]["archive_sha256"]])
         self.assertEqual(portal["subprojects"]["archive"], portal["subprojects"]["url"].rsplit("/", 1)[1])
         self.assertNotIn("vendor", recipe)
 

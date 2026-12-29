@@ -330,7 +330,7 @@ constraints; four fixed controls are checked against IPP and the PPD.
 ## Known limitations
 
 - Print is opt-in and not in the packaged descriptor; GTK serves Print by default.
-- Qt applications that use `QPrintDialog` never call the Print portal.
+- Qt applications that use `QPrintDialog` never call the Print portal ([ADR 0174](../adr/0174-leave-qt-print-dialogs-to-qt.md)).
 - Driverless and PDF-only queues expose only the device's default resolution, and DPCM resolutions do not reach the dialog through legacy queues ([ADR 0180](../adr/0180-take-a-queue-s-resolutions-as-they-are.md)).
 - The stock CUPS IPP backend drops an approved resolution; the matching backend helps only for queues configured to use it.
 - The system `libcups` fallback has lower credential limits, mishandles some Digest and quoted fields and can stall on malformed replies until the worker budget expires.

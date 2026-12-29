@@ -25,11 +25,8 @@ in the git history at commit cb300936 under docs/adr/.
 The interface versions are ScreenCast 6, RemoteDesktop 2, Clipboard 1,
 InputCapture 2, GlobalShortcuts 2 and Usb 1. The backend serves all six on the
 bus; the descriptor decides which ones the frontend routes to it.
-`package-desktop-sharing.py` defines the default set (`INTERFACES`: ScreenCast,
-RemoteDesktop, Clipboard) and the experimental set (`EXTRA_INTERFACES`:
-InputCapture, GlobalShortcuts, Usb). The Arch install writes `descriptor()` with
-the default set; the portable component adds the extra set with
-`--extra-portals`. Building the forks is described in
+`package-desktop-sharing.py` lists all six in `INTERFACES`; the Arch install and the
+portable component write the same `descriptor()`. Building the forks is described in
 [Upstream dependency forks](../vendor-maintenance.md).
 
 ## Process model
