@@ -265,7 +265,8 @@ For each output and input: **Use this device**, volume, mute and balance. The de
 input shows a level meter while the page is open. **Applications** lists programs
 playing or recording with their volume and mute. **Profiles** switches each card's
 profile (for example HDMI, or a Bluetooth headset's A2DP and HFP). **Play notification
-sounds** writes `notifications { sound enabled=... }` in `config.kdl` at once.
+sounds** and its volume write `notifications { sound enabled=... volume=... }` in
+`config.kdl` at once.
 
 ## Personalization
 

@@ -173,25 +173,7 @@ pub(crate) fn search_files(index: &FileIndex, query: &str, cancel: &Cancellation
         .take(RESULT_LIMIT)
         .map(|position| {
             let (path, is_dir) = &index.paths[position];
-            let actions = actions(path, *is_dir);
-            ResultItem {
-                id: crate::app::launcher::file_uri(path),
-                label: path
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into(),
-                description: {
-                    let parent = home_relative(path.parent().unwrap_or(path));
-                    if *is_dir {
-                        fl!("shell-files-folder-in", parent = parent)
-                    } else {
-                        fl!("shell-files-file-in", parent = parent)
-                    }
-                },
-                icon: Some(if *is_dir { "folder" } else { file_icon(path) }.into()),
-                actions,
-            }
+            result(path, *is_dir)
         })
         .collect();
     Batch {
@@ -201,6 +183,59 @@ pub(crate) fn search_files(index: &FileIndex, query: &str, cancel: &Cancellation
         } else {
             index.status.clone()
         },
+    }
+}
+
+/// The files in the desktop's recently-used `list` that still exist and match:
+/// the best matches first, or the most recent ones for an empty query.
+pub(crate) fn search_recent(list: &std::path::Path, query: &str, cancel: &Cancellation) -> Batch {
+    use std::os::unix::ffi::OsStrExt;
+    let mut index = FileIndex::default();
+    for (path, _) in canopa_file::recent::read(list) {
+        if cancel.cancelled() {
+            return Batch::default();
+        }
+        // Hidden names stay out, as in the file index.
+        if path
+            .file_name()
+            .is_none_or(|name| name.as_bytes().starts_with(b"."))
+        {
+            continue;
+        }
+        if let Ok(metadata) = path.metadata() {
+            index.paths.push((path, metadata.is_dir()));
+        }
+    }
+    if !query.is_empty() {
+        return search_files(&index, query, cancel);
+    }
+    Batch {
+        results: index
+            .paths
+            .iter()
+            .take(RESULT_LIMIT)
+            .map(|(path, is_dir)| result(path, *is_dir))
+            .collect(),
+        status: String::new(),
+    }
+}
+
+fn result(path: &std::path::Path, is_dir: bool) -> ResultItem {
+    let parent = home_relative(path.parent().unwrap_or(path));
+    ResultItem {
+        id: crate::app::launcher::file_uri(path),
+        label: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into(),
+        description: if is_dir {
+            fl!("shell-files-folder-in", parent = parent)
+        } else {
+            fl!("shell-files-file-in", parent = parent)
+        },
+        icon: Some(if is_dir { "folder" } else { file_icon(path) }.into()),
+        actions: actions(path, is_dir),
     }
 }
 
@@ -320,6 +355,49 @@ mod tests {
                 .all(|result| result.label != "Été.txt")
         );
         assert_eq!(search_files(&index, "renamed", &cancel).results.len(), 1);
+    }
+
+    #[test]
+    fn recent_files_come_newest_first_and_leave_when_they_are_gone() {
+        let temp = tempfile::tempdir().unwrap();
+        for name in ["old notes.txt", "new notes.txt", ".hidden", "picture.png"] {
+            std::fs::write(temp.path().join(name), b"fixture").unwrap();
+        }
+        let list = temp.path().join("recently-used.xbel");
+        for (seconds, name) in [
+            "old notes.txt",
+            "picture.png",
+            "new notes.txt",
+            ".hidden",
+            "gone notes.txt",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            canopa_file::recent::add(
+                &list,
+                &[canopa_file::recent::Use {
+                    path: temp.path().join(name),
+                    mime: "text/plain".into(),
+                    application: "Editor".into(),
+                    exec: "editor %u".into(),
+                }],
+                std::time::UNIX_EPOCH + Duration::from_secs(seconds as u64),
+            )
+            .unwrap();
+        }
+        let labels = |query: &str| -> Vec<String> {
+            search_recent(&list, query, &Cancellation::default())
+                .results
+                .into_iter()
+                .map(|result| result.label)
+                .collect()
+        };
+        assert_eq!(
+            labels(""),
+            ["new notes.txt", "picture.png", "old notes.txt"]
+        );
+        assert_eq!(labels("notes"), ["new notes.txt", "old notes.txt"]);
     }
 
     #[test]

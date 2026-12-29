@@ -146,6 +146,8 @@ bar "main" {
         // The tray shows one icon per StatusNotifierItem application. Network,
         // volume and battery are compact icons that hide while their service
         // (or the battery itself) is absent.
+        // Add "keyboard-layout" to see and switch the active keyboard layout;
+        // it hides with a single layout.
         // Network, volume and battery form one status group that opens Quick
         // settings; add "system" for a separate Quick settings button.
         end "tray" "network" "volume" "battery" "notifications" "clock"
@@ -168,6 +170,9 @@ bar "main" {
         ui { margin 12 24 16 8; radius 24; border width=1 color="border"; }
         // Adjacent switches pair into tiles: Bluetooth and Airplane mode (shown
         // when the machine has radios), then Do Not Disturb and Keep awake.
+        // A button that opens the built-in "bluetooth" provider hides without an
+        // adapter; one that opens "power" hides without a battery, a backlight
+        // or power profiles.
         start "network" "bluetooth" "airplane-mode"
         center "notifications" "idle-inhibitor" "volume" "power-and-brightness"
         // Trailing buttons form a compact footer with two columns.
@@ -494,6 +499,7 @@ modules {
         //
         // Tooltip on hover. Same grammar as `format`. Use `tooltip #false`
         // to disable. Omit to use the built-in default ("{label}").
+        // {time} is the time until empty or full.
         // tooltip "{label}"
     }
 
@@ -547,8 +553,9 @@ modules {
         // }
         //
         // Tooltip on hover. Same grammar as `format`. Use `tooltip #false`
-        // to disable. Omit to use the built-in default ("{value}% {state}").
-        // tooltip "{value}% {state}"
+        // to disable. Omit to use the built-in default ("{label}").
+        // {time} is the time until empty or full.
+        // tooltip "{label}"
     }
 
     // clock: current time and date display.

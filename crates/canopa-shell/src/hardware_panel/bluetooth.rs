@@ -78,7 +78,7 @@ fn content(snapshot: &Snapshot, scanning: &HashSet<Path>, error: Option<&str>) -
             .iter()
             .filter(|d| d.adapter == adapter.path)
             .collect();
-        // Paired devices, connected first: connect or disconnect each.
+        // Paired devices, connected first: connect, disconnect or forget each.
         let mut mine: Vec<PanelItem> = devices
             .iter()
             .filter(|d| d.paired || d.connected)
@@ -101,6 +101,11 @@ fn content(snapshot: &Snapshot, scanning: &HashSet<Path>, error: Option<&str>) -
                 } else {
                     PanelAction::new("connect", fl!("shell-bluetooth-connect"))
                 });
+                if device.paired {
+                    row.actions.push(
+                        PanelAction::new("forget", fl!("shell-bluetooth-forget")).destructive(),
+                    );
+                }
                 row
             })
             .collect();
@@ -350,6 +355,9 @@ impl Bluetooth {
                 }
                 "disconnect" if device.connected => {
                     bluez::disconnect(connection, owner, id).await?
+                }
+                "forget" if device.paired => {
+                    bluez::remove_device(connection, owner, device.adapter.as_str(), id).await?
                 }
                 _ => {}
             }

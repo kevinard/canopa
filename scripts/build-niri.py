@@ -5,7 +5,8 @@ Run from the Canopa root. The fork's GitHub archive is verified against
 packaging/forks.json and extracted into --work-dir; Cargo builds Niri's own
 workspace with its lockfile (--locked), which pins Smithay to the
 kevinard/smithay fork by git revision. --fetch downloads locked dependencies
-before the offline build. --ref selects another fork branch, tag or commit
+before the offline build; with --prepare-only it prepares a build that needs no
+network. --ref selects another fork branch, tag or commit
 (for example a canopa/* topic) for native comparisons; such a build is
 recorded as unpinned and cannot be packaged. --reuse keeps the same verified
 source paths and incremental cache, and refuses any changed input.
@@ -126,18 +127,18 @@ def main():
     if record["pinned"]:
         fork_sources.notices(source, pin["notices"])
     path.write_text(json.dumps(receipt, indent=2) + "\n")
-    if args.prepare_only:
-        print(json.dumps(receipt, indent=2))
-        return
     env = os.environ.copy()
     env.update(CARGO_INCREMENTAL="0" if args.release else "1", NIRI_BUILD_COMMIT=receipt["build_commit"],
                GIT_CEILING_DIRECTORIES=str(work))
     if args.toolchain:
         env["RUSTUP_TOOLCHAIN"] = args.toolchain
-    receipt["compiler"] = subprocess.check_output(["rustc", "--version"], cwd=source, env=env, text=True).strip()
     cargo = ["bash", str(ROOT / "scripts/cargo.sh")]
     if args.fetch:
         subprocess.run([*cargo, "fetch", "--locked"], cwd=source, env=env, check=True)
+    if args.prepare_only:
+        print(json.dumps(receipt, indent=2))
+        return
+    receipt["compiler"] = subprocess.check_output(["rustc", "--version"], cwd=source, env=env, text=True).strip()
     command = [*cargo, "build", "--locked", "--offline", "-p", "niri", "--bin", "niri", "--jobs", "1",
                "--target-dir", str(target)]
     if args.release:

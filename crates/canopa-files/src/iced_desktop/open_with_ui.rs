@@ -224,17 +224,17 @@ fn record_recent(list: &Path, launch: &Launch) {
         "'{} %u'",
         app.exec_program.as_deref().unwrap_or(app.id.as_str())
     );
-    let uses: Vec<crate::recent::Use> = files
+    let uses: Vec<canopa_file::recent::Use> = files
         .iter()
         .filter(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()))
-        .map(|path| crate::recent::Use {
+        .map(|path| canopa_file::recent::Use {
             path: path.clone(),
             mime: chain(&database, path).0,
             application: app.name.clone(),
             exec: exec.clone(),
         })
         .collect();
-    if let Err(error) = crate::recent::add(list, &uses, std::time::SystemTime::now()) {
+    if let Err(error) = canopa_file::recent::add(list, &uses, std::time::SystemTime::now()) {
         eprintln!("canopa-files: recently used list not updated: {error}");
     }
 }

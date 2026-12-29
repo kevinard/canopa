@@ -20,11 +20,7 @@ fn build_battery_stream(
 ) -> std::pin::Pin<Box<dyn iced::futures::Stream<Item = crate::app::Message> + Send + 'static>> {
     Box::pin(upower::watch(data.0.clone()).map(|state| {
         let event = match state {
-            ServiceState::Available(device) => BatteryEvent::StateChanged {
-                percentage: device.percentage,
-                power_state: device.state,
-                present: device.present,
-            },
+            ServiceState::Available(device) => BatteryEvent::StateChanged(device.into()),
             ServiceState::Unavailable => BatteryEvent::Unavailable,
         };
         crate::app::Message::Modules(crate::app::messages::ModuleRuntimeEvent::Battery(event))

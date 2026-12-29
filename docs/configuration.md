@@ -334,8 +334,8 @@ modules {
 ```
 
 Types: `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
-`idle-inhibitor`, `media`, `minimap`, `network`, `notifications`, `script`,
-`taskbar`, `tray`, `volume`, `workspaces`.
+`idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
+`notifications`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
 
 Keys every module accepts:
 
@@ -379,11 +379,12 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | Type | Own keys | Placeholders | States |
 | --- | --- | --- | --- |
 | `airplane-mode` | none (a Quick settings tile; hidden without radios) | | |
-| `battery` | `critical-threshold` 0–100 (15); `states { state "NAME" threshold=N }`; `icons { icon "…" state="…"` or `at=N }` | `{percent}`, `{state}` | `charging`, `critical` (15), `low` (30), `normal` (100) |
+| `battery` | `critical-threshold` 0–100 (15); `states { state "NAME" threshold=N }`; `icons { icon "…" state="…"` or `at=N }` | `{percent}`, `{state}`, `{time}` (`2 h 5 min left`, empty without an estimate), `{label}` (`Battery 64% · 2 h 5 min left`) | `charging`, `critical` (15), `low` (30), `normal` (100) |
 | `button` | `label` / `label-id`; `icon` (text, or a `canopa:` embedded icon) | `{label}` | |
 | `clock` | `time-format`, `date-format` (see [clock formats](#clock-formats)) | `{time}`, `{date}` | |
 | `focused-window` | `fallback-icon`; `max-length` (50; 0 disables) | `{title}`, `{app-id}` | |
 | `idle-inhibitor` | `backend "wayland"` (default) or `"stasis"`; `icons` | `{state}`, `{label}` | `active`, `inactive`, `pending`, `unavailable` |
+| `keyboard-layout` | | `{value}` (`FR`), `{label}` (`French`) | |
 | `media` | | `{label}`, `{title}`, `{artist}`, `{player}`, `{state}` | `playing`, `paused`, `stopped` |
 | `minimap` | `size` 8–64 (18); `max-length` (240; 0 is unlimited) | | |
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
@@ -392,7 +393,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |
 | `volume` | `step` 1–100 (5); `states`; `icons` | `{percent}`, `{state}` | `muted`, `unmuted` |
-| `workspaces` | `workspace N { label "…"; icon "…"; }` | `{index}`, `{name}`, `{label}`, `{state}` | `focused`, `active`, `inactive` |
+| `workspaces` | `workspace N { label "…"; icon "…"; }` | `{index}`, `{name}`, `{label}`, `{state}` | `focused`, `active`, `inactive`, `urgent` (not focused, and a window asks for attention) |
 
 `states` thresholds are upper bounds: the active state is the one with the smallest
 threshold at or above the value. Entries with a built-in name replace it. In `icons`,
@@ -490,7 +491,7 @@ notifications {
         break-through alarms=#true calls=#true
         suppress fullscreen=#true screen-sharing=#true
     }
-    sound enabled=#true theme="freedesktop" default="message-new-instant"
+    sound enabled=#true theme="freedesktop" default="message-new-instant" volume=100
     cooldown limit=5 seconds=10
     icons scale=1
     banners { position "top-end"; ui { margin 4 0; }; }
@@ -502,7 +503,7 @@ notifications {
 | `rule ["ID"]` (repeatable) | `app=` (required), `outcome=` `"allow"`/`"shown"`, `"silence"`/`"silenced"` or `"drop"`/`"dropped"` (required), `category=`, `urgency=` `"low"`/`"normal"`/`"critical"` | none |
 | `app "ID"` (repeatable, up to 1024) | `sound=` bool, `lock-screen=` `"hidden"`, `"name-only"` or `"content"` | sound on, `"name-only"` |
 | `do-not-disturb { schedule …; break-through …; suppress …; }` | `schedule from="HH:MM" to="HH:MM" days="mon … sun"`; `break-through alarms= calls=`; `suppress fullscreen= screen-sharing=` | no schedule, no break-through, both suppressions on |
-| `sound` | `enabled=`, `theme=`, `default=` | `#true`, `"freedesktop"`, `"message-new-instant"` |
+| `sound` | `enabled=`, `theme=`, `default=`, `volume=` 0–100 | `#true`, `"freedesktop"`, `"message-new-instant"`, 100 |
 | `cooldown` | `enabled=`, `limit=` 1–100 (notifications one application may show), `seconds=` 1–3600 (within this time) | `#true`, 5, 10 |
 | `icons` | `theme=` (icon theme name), `scale=` 1–8 | the desktop icon theme, 1 |
 | `banners { position; ui; }` | `position` `"top-start"`, `"top-end"`, `"bottom-start"`, `"bottom-end"` | `"bottom-start"` |

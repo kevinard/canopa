@@ -3,6 +3,7 @@ mod announcer;
 mod app_effects;
 mod auto_hide;
 mod bar_surface_plan;
+mod battery_warning;
 mod canopa_accessibility;
 mod canopa_accessibility_bounds;
 mod canopa_panel;
@@ -96,6 +97,7 @@ pub(crate) struct App {
     module_scroll: module_events::ScrollSteps,
     session_restore: session_restore::SessionRestore,
     notices: crate::notice::Outbox,
+    battery_warning: battery_warning::BatteryWarning,
     session: session_actions::SessionRuntime,
     osd: osd::OsdRuntime,
     quick_toggles: quick_toggles::QuickToggles,
@@ -426,6 +428,7 @@ impl App {
             workspace_menu: None,
             hover_cards: Default::default(),
             notices: Default::default(),
+            battery_warning: Default::default(),
             session: Default::default(),
             osd: Default::default(),
             #[cfg(test)]
@@ -483,6 +486,7 @@ impl App {
                 | Message::DbusReady(_)
                 | Message::Tray(_)
                 | Message::Session(_)
+                | Message::QuickToggles(_)
         );
         match &message {
             Message::Surface(messages::SurfaceEvent::BarFocusGained(window)) => {

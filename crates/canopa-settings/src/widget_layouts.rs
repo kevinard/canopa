@@ -19,6 +19,7 @@ const SYNTHESIZED: &[&str] = &[
     "clock",
     "focused-window",
     "idle-inhibitor",
+    "keyboard-layout",
     "media",
     "minimap",
     "network",

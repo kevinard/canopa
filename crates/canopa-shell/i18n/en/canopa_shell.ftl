@@ -36,7 +36,17 @@ shell-battery-charging = Charging
 shell-battery-full = Fully charged
 shell-battery-plugged-in = Plugged in, not charging
 shell-battery-on-battery = On battery power
+# $state is a battery state or the time left.
 shell-battery-summary = Battery { $percent } · { $state }
+# $time is a duration such as 2 h 5 min.
+shell-battery-time-left = { $time } left
+shell-battery-time-until-full = { $time } until full
+# Notifications. $charge is the charge, with the time left when it is known.
+shell-battery-low = Battery low
+shell-battery-low-body = { $charge }. Plug in soon.
+shell-battery-critical = Battery almost empty
+shell-battery-critical-body = { $charge }. Plug in now.
+shell-battery-charge-time = { $percent } · { $time }
 shell-module-lock = Lock
 shell-module-suspend = Suspend
 shell-module-hibernate = Hibernate
@@ -194,8 +204,7 @@ shell-volume-level-value = Output level, { $level }
 shell-volume-decrease = Decrease volume
 shell-volume-increase = Increase volume
 shell-media-title = Media
-# Default tooltips: keep the variables; they become {value} and {state}.
-shell-tooltip-battery = { $value }% { $state }
+# Default tooltip: keep the variable; it becomes {value}.
 shell-tooltip-volume = { $value }%
 
 ## Bar and panel chrome
@@ -235,6 +244,7 @@ shell-a11y-battery-discharging = discharging
 shell-a11y-battery-critical = critical
 shell-a11y-battery-low = low
 shell-a11y-network = Network
+shell-a11y-keyboard-layout = Keyboard layout
 shell-show-password = Show password
 shell-hide-password = Hide password
 shell-a11y-secured = secured
@@ -485,6 +495,7 @@ shell-bluetooth-paired = Paired
 shell-bluetooth-available = Available
 shell-bluetooth-connect = Connect
 shell-bluetooth-disconnect = Disconnect
+shell-bluetooth-forget = Forget
 shell-bluetooth-pair = Pair
 # $code is a six-digit code.
 shell-bluetooth-confirm-code = Does the other device show { $code }?
@@ -522,11 +533,12 @@ shell-power-change-failed = The system could not apply the change.
 
 ## Launcher: scope keywords
 # Words that start a scoped search, besides the English ones (apps, files,
-# windows, settings, clip, snip, emoji, symbol), which always work. List
+# recent, windows, settings, clip, snip, emoji, symbol), which always work. List
 # alternatives separated by spaces, lowercase, without punctuation other than "-".
 
 shell-keyword-apps = apps
 shell-keyword-files = files
+shell-keyword-recent = recent
 shell-keyword-windows = windows
 shell-keyword-settings = settings
 shell-keyword-clipboard = clip
@@ -611,6 +623,10 @@ shell-launcher-alias-help = Type a unique single-word alias, then Enter · empty
 shell-launcher-query-too-long = Search is limited to { $bytes } bytes
 shell-launcher-enter-expression = Enter an arithmetic expression
 shell-launcher-enter-file-name = Enter a file or folder name
+shell-launcher-enter-command = Enter a command
+shell-launcher-run = Run
+shell-launcher-run-in-terminal = Run in terminal
+shell-launcher-run-command = Run command
 shell-launcher-finding-applications = Finding applications…
 shell-launcher-calculating = Calculating…
 shell-launcher-top-matches = Showing the highest-ranked app matches.
