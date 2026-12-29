@@ -589,6 +589,28 @@ fn retired_actions_wait_for_defaults_that_replace_them() {
 }
 
 #[test]
+fn a_moved_print_key_opens_the_new_screenshot_tool() {
+    let Fixture {
+        _root,
+        paths,
+        defaults,
+    } = fixture();
+    // As saved while Print still opened Niri's own screenshot screen.
+    let old = DEFAULTS.replace("spawn \"canopa-screenshot\"", "screenshot");
+    std::fs::write(&defaults, &old).unwrap();
+    let mut editor = Editor::load(&paths).unwrap();
+    let print = row(&editor, "Print");
+    editor.rows[print].key = "Mod+S".into();
+    commit(&editor, &paths).unwrap();
+    std::fs::write(&defaults, DEFAULTS).unwrap();
+
+    refresh(&paths, Some(&defaults), check).unwrap().unwrap();
+    let binds = generated(&paths);
+    assert!(binds.contains(&("Mod+S".into(), "spawn canopa-screenshot".into())));
+    assert!(!binds.iter().any(|(key, _)| key == "Print"));
+}
+
+#[test]
 fn pointer_triggers_are_shortcuts() {
     assert_eq!(
         super::normalize("Mod+WheelScrollDown"),
