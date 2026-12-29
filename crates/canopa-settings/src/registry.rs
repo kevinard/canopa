@@ -181,6 +181,9 @@ pub static PAGES: &[Entry] = &[
             "tap to click",
             "natural scrolling",
             "left-handed",
+            "compose",
+            "caps lock",
+            "language",
         ],
         kind: Kind::File {
             documents: &[Document::Input],
@@ -571,6 +574,8 @@ pub static PAGES: &[Entry] = &[
             "hotkeys",
             "bindings",
             "keys",
+            "add shortcut",
+            "custom",
         ],
         kind: Kind::File {
             documents: &[Document::Shortcuts, Document::Niri],

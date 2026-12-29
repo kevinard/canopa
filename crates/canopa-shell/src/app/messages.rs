@@ -35,6 +35,10 @@ pub enum IpcEvent {
         name: String,
         responder: IpcResponder,
     },
+    Launch {
+        id: String,
+        responder: IpcResponder,
+    },
     DmenuSelection {
         request: crate::ipc::protocol::DmenuRequest,
         responder: IpcResponder,
@@ -67,6 +71,7 @@ impl IpcEvent {
             IpcEvent::ToggleMenu { .. } => "Ipc::ToggleMenu",
             IpcEvent::ToggleProvider { .. } => "Ipc::ToggleProvider",
             IpcEvent::OpenTemplate { .. } => "Ipc::OpenTemplate",
+            IpcEvent::Launch { .. } => "Ipc::Launch",
             IpcEvent::DmenuSelection { .. } => "Ipc::DmenuSelection",
             IpcEvent::DeviceKey { .. } => "Ipc::DeviceKey",
             IpcEvent::ToggleBar { .. } => "Ipc::ToggleBar",
