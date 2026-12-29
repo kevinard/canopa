@@ -79,5 +79,8 @@ mod tests {
         let mut explicit = settings.clone();
         explicit.date_format = "%Y-%m-%d".into();
         assert_eq!(explicit.date_text(&now), "2026-11-11");
+        // A pattern keeps its order; the names are in the language.
+        explicit.date_format = "%A %-d %B, %a %b".into();
+        assert_eq!(explicit.date_text(&now), "mercredi 11 novembre, mer. nov.");
     }
 }

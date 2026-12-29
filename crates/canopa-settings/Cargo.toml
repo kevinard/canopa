@@ -13,7 +13,7 @@ desktop = ["dep:iced", "dep:iced_exwlshell", "dep:canopa-ui"]
 [dependencies]
 canopa-i18n.workspace = true
 canopa-apps.workspace = true
-canopa-assets.workspace = true
+canopa-assets = { workspace = true, features = ["svg"] }
 canopa-launcher.workspace = true
 canopa-notify-client.workspace = true
 canopa-services = { workspace = true, features = ["audio"] }
@@ -22,7 +22,8 @@ canopa-config.workspace = true
 canopa-file.workspace = true
 canopa-theme.workspace = true
 canopa-session-ui.workspace = true
-canopa-ui = { workspace = true, optional = true, features = ["accessibility"] }
+canopa-ui = { workspace = true, optional = true, features = ["accessibility", "icons"] }
+chrono.workspace = true
 clap.workspace = true
 futures-util.workspace = true
 iced = { workspace = true, optional = true, features = ["tokio", "tiny-skia", "svg"] }
@@ -39,6 +40,7 @@ tokio = { workspace = true, features = ["process", "io-util", "net"] }
 wayland-client = { workspace = true, features = ["system"] }
 wayland-protocols-wlr = { version = "=0.3.12", features = ["client"] }
 xkbcommon = "0.8"
+xcursor = "0.3"
 raw-window-handle = "0.6"
 qrcode.workspace = true
 wayland-protocols = { workspace = true, features = ["unstable"] }
@@ -50,6 +52,7 @@ assert_cmd.workspace = true
 canopa-greeter = { path = "../canopa-greeter" }
 canopa-services = { workspace = true, features = ["audio", "test-support"] }
 canopa-ui = { workspace = true, features = ["accessibility-testing"] }
+image.workspace = true
 
 [[test]]
 name = "integration"

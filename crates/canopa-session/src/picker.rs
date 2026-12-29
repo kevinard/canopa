@@ -368,9 +368,10 @@ fn default_folders(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<Path
         let config = var("XDG_CONFIG_HOME")
             .and_then(absolute)
             .unwrap_or_else(|| home.join(".config"));
-        let pictures = std::fs::read_to_string(config.join("user-dirs.dirs"))
-            .ok()
-            .and_then(|dirs| pictures_folder(&dirs, &home))
+        // A pictures folder set to the home folder itself would scan everything.
+        let pictures = canopa_file::user_dirs::load(&home, &config)
+            .remove("PICTURES")
+            .filter(|path| *path != home)
             .unwrap_or_else(|| home.join("Pictures"));
         folders.push(pictures.join("Wallpapers"));
         folders.push(pictures);
@@ -392,20 +393,6 @@ fn default_folders(var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<Path
     }
     folders.dedup();
     folders
-}
-/// `XDG_PICTURES_DIR` from a `user-dirs.dirs` file.
-fn pictures_folder(dirs: &str, home: &std::path::Path) -> Option<PathBuf> {
-    let value = dirs.lines().find_map(|line| {
-        line.trim()
-            .strip_prefix("XDG_PICTURES_DIR=")
-            .map(|value| value.trim().trim_matches('"'))
-    })?;
-    let path = match value.strip_prefix("$HOME") {
-        Some(rest) => home.join(rest.trim_start_matches('/')),
-        None => PathBuf::from(value),
-    };
-    // A pictures folder set to the home folder itself would scan everything.
-    (path.is_absolute() && path != home).then_some(path)
 }
 /// Pictures among `inputs`: files as named, and JPEG or PNG images in the
 /// folders and two levels of their subfolders, skipping hidden ones.
@@ -634,7 +621,12 @@ mod tests {
             ]
         );
         // The home folder itself is never searched as the pictures folder.
-        assert_eq!(pictures_folder("XDG_PICTURES_DIR=\"$HOME/\"", &home), None);
+        std::fs::write(
+            home.join(".config/user-dirs.dirs"),
+            "XDG_PICTURES_DIR=\"$HOME/\"\n",
+        )
+        .unwrap();
+        assert_eq!(default_folders(&vars)[1], home.join("Pictures"));
     }
     #[test]
     fn monitor_previews_keep_landscape_and_portrait_proportions_and_stale_results_cannot_enable_apply()

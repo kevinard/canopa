@@ -7,6 +7,7 @@ mod date_time;
 mod default_apps;
 mod focus;
 mod inhibit;
+mod keyboard;
 mod kit;
 mod launcher;
 #[cfg(debug_assertions)]
@@ -14,7 +15,9 @@ mod live_example;
 mod live_page;
 mod navigation;
 mod network;
+mod night_light;
 mod notifications;
+mod personal;
 mod power;
 mod printers;
 mod privacy;
@@ -24,8 +27,9 @@ mod shortcuts;
 mod sound;
 mod users;
 mod widget_layouts;
+mod windows;
 use crate::{
-    display::{Monitor, TrialHandle},
+    display::{Monitor, TrialHandle, Vrr},
     file_page::{FileDraft, FileModel},
     input::Input,
     instance::{Instance, Request},
@@ -96,9 +100,11 @@ enum Message {
     ShortcutsLoaded(Result<crate::shortcuts::Editor, String>),
     ShortcutsStored(Result<crate::shortcuts::Editor, String>),
     ShortcutSearch(String),
-    ShortcutKey(usize, String),
+    ShortcutKey(shortcuts::Slot, String),
     /// Record one shortcut's keys, or go back to showing them.
-    EditShortcut(Option<usize>),
+    EditShortcut(Option<shortcuts::Slot>),
+    /// Add or remove a shortcut of the person's own.
+    OwnShortcut(shortcuts::Edit),
     /// Type the shortcut being edited instead of pressing it.
     TypeShortcut,
     /// A key pressed while a shortcut is recorded.
@@ -126,13 +132,23 @@ enum Message {
     Enabled(MonitorSlot, bool),
     /// A display's mode, by its index in the display's mode list.
     Mode(MonitorSlot, usize),
-    Scale(MonitorSlot, f64),
+    /// A fixed scale, or `None` for the one Niri chooses.
+    Scale(MonitorSlot, Option<f64>),
+    VariableRefresh(MonitorSlot, bool),
+    /// Start the session on this display, and so on no other.
+    MainDisplay(MonitorSlot, bool),
     Rotation(MonitorSlot, Transform),
     Position(MonitorSlot, bool, String),
     InputText(u8, String),
+    /// The keyboard layouts, the default one first.
+    InputLayouts(Vec<crate::keyboard_layouts::Layout>),
+    /// Find a keyboard layout to add.
+    LayoutSearch(String),
     InputNumber(u8, f64),
     InputFlag(u8, bool),
-    PersonalText(u8, String),
+    /// The accent as typed.
+    Accent(String),
+    PersonalForm(personal::Edit),
     Light(bool),
     /// Show or hide a collapsible section, by its key.
     Expand(&'static str),
@@ -147,15 +163,16 @@ enum Message {
     TextScale(f64),
     ReducedMotion(bool),
     HighContrast(bool),
-    /// Apply a Niri cursor size at once (`None`: Niri's default).
-    CursorSize(Option<u16>),
-    CursorSizeStored(Result<Snapshot, String>),
+    /// Apply a cursor size or theme at once.
+    Cursor(crate::input::Cursor),
+    CursorStored(Result<Snapshot, String>),
     CompositorMotion(bool),
     CompositorMotionStored(Result<bool, String>),
     /// Apply a window layout over the shipped defaults at once (`None`:
     /// the shipped layout).
     WindowLayout(Option<crate::niri::WindowLayout>),
     WindowLayoutStored(Result<Option<crate::niri::WindowLayout>, String>),
+    Windows(windows::Edit),
     Dim(f64),
     IdleTime(bool, usize, String),
     IdleAction(&'static str),
@@ -194,6 +211,7 @@ enum Message {
     DateTimeForm(date_time::Edit),
     About(crate::live::Event<crate::about::AboutService>),
     AboutForm(about::Edit),
+    Firmware(crate::live::Event<crate::firmware::FirmwareService>),
     Region(crate::live::Event<crate::region::RegionService>),
     Users(crate::live::Event<crate::users::UsersService>),
     UsersForm(users::Edit),
@@ -204,6 +222,10 @@ enum Message {
     Level(Option<f32>),
     AlertSounds(crate::sound::AlertSounds),
     AlertSoundsStored(Result<(Snapshot, Snapshot), String>),
+    NightLight(crate::live::Event<crate::night_light::NightLightService>),
+    /// A Night light choice made on the Displays page.
+    NightLightPolicy(canopa_config::night_light::NightLight),
+    NightLightStored(Result<(Snapshot, Snapshot), String>),
     LidClose(canopa_services::power_switches::LidAction),
     /// Leave the power button to logind (`true`) or to Niri's suspend.
     PowerKey(bool),
@@ -241,9 +263,15 @@ struct State {
     clipboard: Option<crate::launcher::ClipboardEditor>,
     clipboard_notice: String,
     shortcuts: Option<Result<crate::shortcuts::Editor, String>>,
+    /// The search for a keyboard layout to add.
+    layout_query: String,
     shortcut_query: String,
     /// The shortcut being recorded, or typed when `shortcut_typing`.
-    shortcut_editing: Option<usize>,
+    shortcut_editing: Option<shortcuts::Slot>,
+    /// The shortcut being added.
+    shortcut_draft: Option<shortcuts::Draft>,
+    /// Installed applications by name, once read: desktop file ID and name.
+    shortcut_apps: Option<Vec<(String, String)>>,
     shortcut_typing: bool,
     /// The last key pressed while recording could not be a shortcut.
     shortcut_unsupported: bool,
@@ -254,6 +282,7 @@ struct State {
     compositor_motion: Option<bool>,
     /// `None` outside the Canopa session; an error when the block was edited.
     window_layout: Option<Result<Option<crate::niri::WindowLayout>, String>>,
+    windows: windows::Applications,
     page: Page,
     search: String,
     notice: String,
@@ -274,6 +303,13 @@ struct State {
     display_generation: u64,
     display_dirty: bool,
     display_profiles: profiles::Editor,
+    night_light: night_light::NightLightPage,
+    /// As chosen here, which can be ahead of the file while
+    /// `night_light_saving`. `None` when the file can't be read.
+    night_light_policy: Option<canopa_config::night_light::NightLight>,
+    night_light_saving: bool,
+    /// The section a deep link asked for, shown first on its page.
+    section: Option<&'static crate::registry::Section>,
     widget_layouts: widget_layouts::View,
     input: FileDraft<Input>,
     personal: FileDraft<Personalization>,
@@ -297,10 +333,14 @@ struct State {
     about: about::AboutPage,
     /// The device name being typed; `None` shows the current one.
     about_name: Option<String>,
+    firmware: about::FirmwarePage,
+    /// The device whose firmware update waits for confirmation.
+    firmware_confirm: Option<String>,
     region: region::RegionPage,
     users: users::UsersPage,
     users_forms: users::UsersForms,
     privacy: privacy::PrivacyPage,
+    personal_forms: personal::PersonalForms,
     printers: printers::PrintersPage,
     input_level: Option<f32>,
     /// As chosen here, which can be ahead of the file while `alerts_saving`.
@@ -538,14 +578,18 @@ impl State {
             clipboard: None,
             clipboard_notice: String::new(),
             shortcuts: None,
+            layout_query: String::new(),
             shortcut_query: String::new(),
             shortcut_editing: None,
+            shortcut_draft: None,
+            shortcut_apps: None,
             shortcut_typing: false,
             shortcut_unsupported: false,
             shortcut_inhibition: None,
             expanded: Default::default(),
             compositor_motion,
             window_layout,
+            windows: Default::default(),
             page: Page::Displays,
             search: String::new(),
             notice: String::new(),
@@ -563,6 +607,10 @@ impl State {
             display_generation: 0,
             display_dirty: false,
             display_profiles: profiles::Editor::default(),
+            night_light: live_page::LivePage::new(Default::default()),
+            night_light_policy: None,
+            night_light_saving: false,
+            section: None,
             widget_layouts: widget_layouts::View::default(),
             input,
             personal,
@@ -583,10 +631,13 @@ impl State {
             date_time_forms: Default::default(),
             about: live_page::LivePage::new(Default::default()),
             about_name: None,
+            firmware: live_page::LivePage::new(Default::default()),
+            firmware_confirm: None,
             region: live_page::LivePage::new(Default::default()),
             users: live_page::LivePage::new(Default::default()),
             users_forms: Default::default(),
             privacy: live_page::LivePage::new(Default::default()),
+            personal_forms: Default::default(),
             printers: live_page::LivePage::new(Default::default()),
             input_level: None,
             alert_sounds: None,
@@ -643,17 +694,27 @@ impl State {
                 Message::Enabled(..)
                     | Message::Mode(..)
                     | Message::Scale(..)
+                    | Message::VariableRefresh(..)
+                    | Message::MainDisplay(..)
                     | Message::Rotation(..)
                     | Message::Position(..)
                     | Message::InputText(..)
+                    | Message::InputLayouts(..)
                     | Message::InputNumber(..)
                     | Message::InputFlag(..)
-                    | Message::PersonalText(..)
+                    | Message::Accent(..)
+                    | Message::PersonalForm(
+                        personal::Edit::Font(..)
+                            | personal::Edit::Icons(_)
+                            | personal::Edit::Format(..)
+                            | personal::Edit::Pattern(..)
+                            | personal::Edit::Picture(_)
+                    )
                     | Message::Light(..)
                     | Message::TextScale(..)
                     | Message::ReducedMotion(..)
                     | Message::HighContrast(..)
-                    | Message::CursorSize(..)
+                    | Message::Cursor(..)
                     | Message::Assistive(
                         assistive::Action::Change(_) | assistive::Action::Enable(..)
                     )
@@ -854,7 +915,7 @@ impl State {
             }
             Message::ShortcutSearch(value) if !self.busy => self.shortcut_query = value,
             Message::EditShortcut(editing) => {
-                self.shortcut_editing = editing;
+                let before = std::mem::replace(&mut self.shortcut_editing, editing);
                 self.shortcut_typing = false;
                 self.shortcut_unsupported = false;
                 // Dropping the held inhibition gives the desktop its keys back.
@@ -863,6 +924,10 @@ impl State {
                     return iced::window::latest()
                         .and_then(|id| iced::window::run(id, inhibit::inhibit))
                         .map(Message::ShortcutsInhibited);
+                }
+                // The keys are shown again where they were being changed.
+                if let Some(slot) = before {
+                    return iced::widget::operation::focus(format!("{}-change", slot.id()));
                 }
             }
             // Recording may have ended before the compositor answered.
@@ -875,35 +940,33 @@ impl State {
             Message::TypeShortcut => {
                 self.shortcut_typing = true;
                 self.shortcut_inhibition = None;
-                if let Some(index) = self.shortcut_editing {
-                    return iced::widget::operation::focus(format!("settings-shortcut-{index}"));
+                if let Some(slot) = self.shortcut_editing {
+                    return iced::widget::operation::focus(slot.id());
                 }
             }
             Message::ShortcutPressed(key, modifiers) if !self.busy => {
-                let Some(index) = self.shortcut_editing.filter(|_| !self.shortcut_typing) else {
+                let Some(slot) = self.shortcut_editing.filter(|_| !self.shortcut_typing) else {
                     return Task::none();
                 };
                 match shortcuts::press(&key, modifiers) {
                     shortcuts::Press::Modifier => {}
-                    shortcuts::Press::Unsupported => self.shortcut_unsupported = true,
+                    // Only a shipped shortcut can be turned off; others are removed.
+                    shortcuts::Press::Clear if matches!(slot, shortcuts::Slot::Shipped(_)) => {
+                        let _ = self.update(Message::ShortcutKey(slot, String::new()));
+                        return self.update(Message::EditShortcut(None));
+                    }
+                    shortcuts::Press::Unsupported | shortcuts::Press::Clear => {
+                        self.shortcut_unsupported = true;
+                    }
                     shortcuts::Press::Cancel => return self.update(Message::EditShortcut(None)),
-                    shortcuts::Press::Clear => {
-                        let _ = self.update(Message::ShortcutKey(index, String::new()));
-                        return self.update(Message::EditShortcut(None));
-                    }
                     shortcuts::Press::Combination(combination) => {
-                        let _ = self.update(Message::ShortcutKey(index, combination));
+                        let _ = self.update(Message::ShortcutKey(slot, combination));
                         return self.update(Message::EditShortcut(None));
                     }
                 }
             }
-            Message::ShortcutKey(index, value) if !self.busy => {
-                if let Some(Ok(editor)) = &mut self.shortcuts
-                    && let Some(shortcut) = editor.rows.get_mut(index)
-                {
-                    shortcut.key = value.chars().take(100).collect();
-                }
-            }
+            Message::ShortcutKey(slot, value) if !self.busy => self.set_shortcut_key(slot, &value),
+            Message::OwnShortcut(edit) if !self.busy => return self.edit_own_shortcut(edit),
             Message::ResetShortcuts if !self.busy => {
                 if let Some(Ok(editor)) = &mut self.shortcuts {
                     for row in &mut editor.rows {
@@ -956,9 +1019,10 @@ impl State {
                             let mut names: Vec<_> = self.outputs.keys().cloned().collect();
                             names.sort();
                             self.display_generation += 1;
+                            let saved = crate::display::Saved::load(&self.paths);
                             self.monitors = names
                                 .iter()
-                                .map(|name| Monitor::from_output(&self.outputs[name]))
+                                .map(|name| Monitor::read(&self.outputs[name], &saved))
                                 .collect();
                             // Positions read from 0, 0, wherever the
                             // compositor put the arrangement's corner.
@@ -991,12 +1055,33 @@ impl State {
                     monitor.custom_mode = outputs
                         .get(&monitor.name)
                         .is_some_and(|o| o.is_custom_mode && o.current_mode == monitor.mode);
+                    // Niri chooses again for another mode.
+                    if monitor.automatic_scale {
+                        monitor.scale = suggested_scale(outputs, monitor);
+                    }
                     self.display_dirty = true;
                 }
             }
             Message::Scale(slot, scale) => {
+                let outputs = &self.outputs;
+                if let Some(index) = self.monitor_index(slot) {
+                    let monitor = &mut self.monitors[index];
+                    monitor.automatic_scale = scale.is_none();
+                    monitor.scale = scale.unwrap_or_else(|| suggested_scale(outputs, monitor));
+                    self.display_dirty = true;
+                }
+            }
+            Message::VariableRefresh(slot, on) => {
                 if let Some(monitor) = self.monitor_mut(slot) {
-                    monitor.scale = scale;
+                    monitor.vrr = Some(if on { Vrr::On } else { Vrr::Off });
+                    self.display_dirty = true;
+                }
+            }
+            Message::MainDisplay(slot, on) => {
+                if let Some(index) = self.monitor_index(slot) {
+                    for (other, monitor) in self.monitors.iter_mut().enumerate() {
+                        monitor.main = Some(on && other == index);
+                    }
                     self.display_dirty = true;
                 }
             }
@@ -1025,6 +1110,14 @@ impl State {
                 1 => self.input.value.variants = value,
                 _ => self.input.value.options = value,
             },
+            Message::InputLayouts(layouts) => {
+                let input = &mut self.input.value;
+                (input.layouts, input.variants) = crate::keyboard_layouts::codes(&layouts);
+                self.layout_query.clear();
+            }
+            Message::LayoutSearch(query) => {
+                self.layout_query = query.chars().take(64).collect();
+            }
             Message::InputNumber(field, value) => match field {
                 0 => self.input.value.repeat_delay = value as u16,
                 1 => self.input.value.repeat_rate = value as u8,
@@ -1038,16 +1131,8 @@ impl State {
                 3 => self.input.value.touchpad_natural_scroll = value,
                 _ => self.input.value.touchpad_disable_while_typing = value,
             },
-            Message::PersonalText(field, value) => match field {
-                0 => self.personal.value.accent = value,
-                1 => self.personal.value.values.lock.clock_format = value,
-                2 => self.personal.value.values.lock.date_format = value,
-                3 => self.personal.value.values.lock.font = value,
-                _ => {
-                    self.personal.value.values.lock.avatar =
-                        (!value.is_empty()).then(|| value.into())
-                }
-            },
+            Message::Accent(value) => self.personal.value.accent = value,
+            Message::PersonalForm(change) => return self.personal_edit(change),
             Message::Light(value) => {
                 self.personal.value.values.appearance.color_scheme = if value {
                     canopa_theme::ColorScheme::Light
@@ -1063,33 +1148,36 @@ impl State {
                 // Preview at once; Save writes it for every Canopa surface.
                 Arc::make_mut(&mut values.appearance.customization).high_contrast = value;
             }
-            Message::CursorSize(size)
-                if self.paths.active() && size != self.input.value.cursor_size =>
-            {
+            Message::Cursor(cursor) if self.paths.active() => {
+                let mut changed = self.input.value.clone();
+                cursor.clone().apply(&mut changed);
+                if changed == self.input.value {
+                    return Task::none();
+                }
                 let unsaved = self
                     .input
                     .source()
                     .and_then(|source| <Input as FileModel>::read(source).ok())
                     .is_none_or(|saved| saved != self.input.value);
                 if unsaved {
-                    self.notice = fl!("settings-cursor-size-unsaved-input");
+                    self.notice = fl!("settings-cursor-unsaved-input");
                     return Task::none();
                 }
                 self.busy = true;
                 self.notice.clear();
                 let paths = self.paths.clone();
                 return task(
-                    move || crate::input::set_cursor_size(&paths, size),
-                    Message::CursorSizeStored,
+                    move || crate::input::set_cursor(&paths, cursor),
+                    Message::CursorStored,
                 );
             }
-            Message::CursorSizeStored(result) => {
+            Message::CursorStored(result) => {
                 self.busy = false;
                 match result {
                     Ok(_) => {
                         // The Input draft had no edits; read the new include.
                         self.input.reload(&self.paths);
-                        self.notice = fl!("settings-cursor-size-applied");
+                        self.notice = fl!("settings-cursor-applied");
                     }
                     Err(error) => self.notice = error,
                 }
@@ -1132,18 +1220,19 @@ impl State {
                     Ok(layout) => {
                         self.window_layout = Some(Ok(layout));
                         self.notice = fl!("settings-window-layout-saved");
-                        self.document_saved(Page::Personal, Document::Niri, None);
+                        self.document_saved(Page::Windows, Document::Niri, None);
                     }
                     Err(error) => self.notice = error,
                 }
             }
+            Message::Windows(edit) => return self.windows_edit(edit),
             Message::CompositorMotionStored(result) => {
                 self.busy = false;
                 match result {
                     Ok(enabled) => {
                         self.compositor_motion = Some(enabled);
                         self.notice = fl!("settings-compositor-motion-saved");
-                        self.document_saved(Page::Personal, Document::Niri, None);
+                        self.document_saved(Page::Accessibility, Document::Niri, None);
                     }
                     Err(error) => self.notice = error,
                 }
@@ -1223,6 +1312,7 @@ impl State {
                     | Page::Bluetooth
                     | Page::Notifications
                     | Page::DefaultApps
+                    | Page::Windows
                     | Page::DateTime
                     | Page::About
                     | Page::Region
@@ -1484,6 +1574,7 @@ impl State {
             Message::DateTimeForm(edit) => return self.date_time_edit(edit),
             Message::About(event) => return self.about.update(event, about::message),
             Message::AboutForm(edit) => return self.about_edit(edit),
+            Message::Firmware(event) => return self.firmware.update(event, Message::Firmware),
             Message::Region(event) => return self.region_event(event),
             Message::Users(event) => {
                 let task = self.users.update(event, users::message);
@@ -1530,6 +1621,15 @@ impl State {
                     }
                 }
             }
+            Message::NightLight(event) => {
+                return self.night_light.update(event, night_light::message);
+            }
+            Message::NightLightPolicy(policy)
+                if (!self.busy || self.night_light_saving) && self.trial.is_none() =>
+            {
+                return self.set_night_light(policy);
+            }
+            Message::NightLightStored(result) => return self.night_light_stored(result),
             Message::LidClose(action) => self.power_choices.value.lid_close = action,
             Message::PowerKey(to_logind)
                 if !self.busy
@@ -1620,7 +1720,9 @@ impl State {
             None => Task::none(),
         };
         self.search.clear();
-        Task::batch([self.update(Message::Page(page)), route, raise()])
+        let opened = self.update(Message::Page(page));
+        self.section = request.section;
+        Task::batch([opened, route, raise()])
     }
     /// A file-backed page saved: adopt the save, then apply the shared-document rule.
     fn file_saved(&mut self, page: Page, saved: Snapshot) {
@@ -1666,9 +1768,8 @@ impl State {
                 }
                 // Shortcuts reload from the new file when next opened.
                 (Page::Shortcuts, Document::Niri, _) => self.shortcuts = None,
-                (Page::Personal, Document::Niri, _) => {
+                (Page::Accessibility, Document::Niri, _) => {
                     self.compositor_motion = Self::load_motion(&self.paths);
-                    self.window_layout = Self::load_window_layout(&self.paths);
                 }
                 _ => {}
             }
@@ -1695,11 +1796,11 @@ impl State {
             Page::Personal | Page::Accessibility => {
                 self.personal.reload(&paths);
                 self.compositor_motion = Self::load_motion(&paths);
-                self.window_layout = Self::load_window_layout(&paths);
+                self.personal_forms.reset();
                 if self.page == Page::Accessibility {
                     self.input.reload(&paths);
                 }
-                Task::none()
+                self.read_lock_picture()
             }
             Page::Power => {
                 self.idle.reload(&paths);
@@ -1750,6 +1851,7 @@ impl State {
             Page::DefaultApps => self
                 .default_apps
                 .update(crate::live::Event::Reload, default_apps::message),
+            Page::Windows => self.windows_opened(),
             Page::Region => self
                 .region
                 .update(crate::live::Event::Reload, region::message),
@@ -1766,6 +1868,7 @@ impl State {
             }
             Page::About => {
                 self.about_name = None;
+                self.firmware_confirm = None;
                 self.about
                     .update(crate::live::Event::Reload, about::message)
             }
@@ -1786,6 +1889,7 @@ impl State {
             subscriptions.push(Subscription::run(niri_events));
         }
         if self.page == Page::Displays {
+            subscriptions.push(self.night_light.subscription(Message::NightLight));
             subscriptions.push(iced::event::listen_with(|event, _, _| match event {
                 iced::Event::Window(iced::window::Event::Focused) => {
                     Some(Message::WindowFocus(true))
@@ -1845,6 +1949,7 @@ impl State {
         }
         if self.page == Page::About {
             subscriptions.push(self.about.subscription(Message::About));
+            subscriptions.push(self.firmware.subscription(Message::Firmware));
         }
         if self.page == Page::Region {
             subscriptions.push(self.region.subscription(Message::Region));
@@ -1894,7 +1999,6 @@ impl State {
                     self.input.reload(&paths);
                 }
                 self.compositor_motion = Self::load_motion(&paths);
-                self.window_layout = Self::load_window_layout(&paths);
             }
             Page::Power => {
                 self.idle.reload(&paths);
@@ -1937,6 +2041,7 @@ impl State {
         let changed = page != self.page;
         if changed {
             self.shortcut_editing = None;
+            self.shortcut_draft = None;
             self.shortcut_inhibition = None;
         }
         self.page = page;
@@ -1948,6 +2053,12 @@ impl State {
         self.input_level = None;
         if page == Page::Sound && !self.alerts_saving {
             self.read_alert_sounds();
+        }
+        if page == Page::Displays {
+            self.read_night_light();
+        }
+        if changed {
+            self.section = None;
         }
         if page == Page::Launcher && reread {
             return self.reload_page();
@@ -1961,6 +2072,12 @@ impl State {
         if page == Page::Accessibility {
             return self.load_assistants();
         }
+        if page == Page::Windows {
+            return self.windows_opened();
+        }
+        if page == Page::Personal {
+            return self.personal_opened();
+        }
         if page == Page::Notifications && self.notification_apps.is_none() {
             return task(notifications::installed, |apps| {
                 Message::NotificationsForm(notifications::Edit::Installed(apps))
@@ -1968,10 +2085,15 @@ impl State {
         }
         if page == Page::Shortcuts && self.shortcuts.is_none() {
             let paths = self.paths.clone();
-            return task(
-                move || crate::shortcuts::Editor::load(&paths),
-                Message::ShortcutsLoaded,
-            );
+            return Task::batch([
+                task(
+                    move || crate::shortcuts::Editor::load(&paths),
+                    Message::ShortcutsLoaded,
+                ),
+                task(shortcuts::installed, |apps| {
+                    Message::OwnShortcut(shortcuts::Edit::Installed(apps.unwrap_or_default()))
+                }),
+            ]);
         }
         Task::none()
     }
@@ -2069,6 +2191,7 @@ impl State {
             Page::Bluetooth => self.bluetooth_view(),
             Page::Notifications => self.notifications_view(),
             Page::DefaultApps => self.default_apps_view(),
+            Page::Windows => self.windows_view(),
             Page::DateTime => self.date_time_view(),
             Page::About => self.about_view(),
             Page::Region => self.region_view(),
@@ -2594,6 +2717,12 @@ impl State {
             )]
         }
         .spacing(28);
+        let night_light_first = self
+            .section
+            .is_some_and(|section| section.id == crate::registry::NIGHT_LIGHT);
+        if night_light_first {
+            body = column![self.night_light_view(), body].spacing(28);
+        }
         if self.display_profiles.prominent {
             body = body.push(self.profiles_view());
         }
@@ -2657,19 +2786,6 @@ impl State {
                     ),
                 ),
                 kit::row(
-                    fl!("settings-display-rotation"),
-                    None,
-                    pick(
-                        format!("display-rotation-{index}"),
-                        transforms()
-                            .into_iter()
-                            .map(|v| (v, transform_label(v)))
-                            .collect(),
-                        Some(monitor.transform),
-                        move |v| Message::Rotation(slot, v),
-                    ),
-                ),
-                kit::row(
                     fl!("settings-display-scale-label"),
                     None,
                     pick(
@@ -2685,16 +2801,59 @@ impl State {
                                 scales.push(monitor.scale);
                                 scales.sort_by(f64::total_cmp);
                             }
-                            scales
-                                .into_iter()
-                                .map(|scale| (scale, canopa_i18n::format::percent(scale * 100.)))
-                                .collect()
+                            let percent = |scale: f64| canopa_i18n::format::percent(scale * 100.);
+                            let suggested = suggested_scale(&self.outputs, monitor);
+                            std::iter::once((
+                                None,
+                                fl!(
+                                    "settings-display-scale-automatic",
+                                    scale = percent(suggested)
+                                ),
+                            ))
+                            .chain(
+                                scales
+                                    .into_iter()
+                                    .map(|scale| (Some(scale), percent(scale))),
+                            )
+                            .collect()
                         },
-                        Some(monitor.scale),
+                        Some((!monitor.automatic_scale).then_some(monitor.scale)),
                         move |v| Message::Scale(slot, v),
                     ),
                 ),
+                kit::row(
+                    fl!("settings-display-rotation"),
+                    None,
+                    pick(
+                        format!("display-rotation-{index}"),
+                        transforms()
+                            .into_iter()
+                            .map(|v| (v, transform_label(v)))
+                            .collect(),
+                        Some(monitor.transform),
+                        move |v| Message::Rotation(slot, v),
+                    ),
+                ),
             ];
+            if let Some(vrr) = monitor.vrr {
+                let on = vrr != Vrr::Off;
+                rows.push(toggle(
+                    format!("display-vrr-{index}"),
+                    fl!("settings-display-vrr"),
+                    on,
+                    Message::VariableRefresh(slot, !on),
+                ));
+            }
+            if several && monitor.enabled {
+                let main = monitor.main == Some(true);
+                rows.push(described_toggle(
+                    format!("display-main-{index}"),
+                    fl!("settings-display-main"),
+                    Some(fl!("settings-display-main-hint")),
+                    main,
+                    Message::MainDisplay(slot, !main),
+                ));
+            }
             // Typed positions for exact placement; dragging does the rest.
             // A lone display has nowhere else to be.
             if several {
@@ -2735,6 +2894,9 @@ impl State {
         }
         if !self.display_profiles.prominent {
             body = body.push(self.profiles_view());
+        }
+        if !night_light_first {
+            body = body.push(self.night_light_view());
         }
         if crate::display::login_screen_available() {
             // Copies what is applied, so an unsaved draft must be saved first.
@@ -2800,67 +2962,7 @@ impl State {
                 )
             }
         };
-        // One row per layout, by name; the codes stay editable below.
-        let layouts = value.layouts.clone();
-        let codes = crate::keyboard_layouts::codes(&value.layouts);
-        let single = codes.len() <= 1;
-        let mut keyboard_rows: Vec<Element<'_, Message>> = codes
-            .iter()
-            .enumerate()
-            .map(|(index, code)| {
-                let remaining = crate::keyboard_layouts::without(&layouts, code);
-                let mut lead = vec![text(crate::keyboard_layouts::name(code)).into()];
-                // The first layout is the one in use at login.
-                if index == 0 {
-                    lead.push(kit::badge(fl!("settings-input-layout-first")));
-                }
-                // The only layout cannot be removed.
-                direction::row([
-                    direction::row(lead)
-                        .spacing(8)
-                        .align_y(Alignment::Center)
-                        .width(Length::Fill)
-                        .into(),
-                    if single {
-                        space().into()
-                    } else {
-                        self.treated_action(
-                            format!("settings-input-layout-remove-{code}"),
-                            fl!("settings-input-layout-remove"),
-                            Some(Message::InputText(0, remaining)),
-                            kit::Treatment::Destructive,
-                        )
-                    },
-                ])
-                .spacing(16)
-                .align_y(Alignment::Center)
-                .into()
-            })
-            .collect();
-        keyboard_rows.push(kit::row(
-            fl!("settings-input-layouts-add-label"),
-            Some(if single {
-                fl!("settings-input-layout-only")
-            } else {
-                fl!("settings-input-layouts-switch")
-            }),
-            hinted_choice(
-                "settings-input-layout-add",
-                crate::keyboard_layouts::all()
-                    .iter()
-                    .map(|layout| layout.name.clone())
-                    .collect(),
-                None,
-                fl!("settings-input-layouts-add"),
-                move |name| {
-                    let code = crate::keyboard_layouts::all()
-                        .iter()
-                        .find(|layout| layout.name == name)
-                        .map_or(name.as_str(), |layout| layout.code.as_str());
-                    Message::InputText(0, crate::keyboard_layouts::with(&layouts, code))
-                },
-            ),
-        ));
+        let mut keyboard_rows = self.layout_rows(value);
         keyboard_rows.push(self.disclosure(
             "input-advanced",
             fl!("settings-input-advanced"),
@@ -3006,13 +3108,13 @@ impl State {
                     "settings-cursor-size",
                     cursor_options,
                     Some(cursor),
-                    Message::CursorSize,
+                    |size| Message::Cursor(crate::input::Cursor::Size(size)),
                 ),
             )
         } else {
             kit::row(
                 fl!("settings-a11y-cursor-size-label"),
-                Some(fl!("settings-cursor-size-needs-session")),
+                Some(fl!("settings-cursor-needs-session")),
                 space(),
             )
         };
@@ -3154,7 +3256,7 @@ impl State {
                     Some(hex) => typed == hex,
                 };
                 let color = hex.and_then(canopa_theme::Rgb::parse_hex);
-                let choose = Message::PersonalText(0, hex.unwrap_or_default().to_owned());
+                let choose = Message::Accent(hex.unwrap_or_default().to_owned());
                 semantic(
                     Node::button(name.clone())
                         .key(format!("settings-accent-{key}"))
@@ -3234,7 +3336,7 @@ impl State {
                         fl!("settings-personal-accent"),
                         "#RRGGBB",
                         &self.personal.value.accent,
-                        |v| Message::PersonalText(0, v),
+                        Message::Accent,
                         Length::Fixed(kit::PICK_WIDTH),
                     ),
                 ),
@@ -3261,7 +3363,7 @@ impl State {
                 .spacing(8),
             ),
         ]);
-        let lockscreen = kit::rows([
+        let lockscreen = [
             kit::slider_row(
                 fl!("settings-personal-dimming-label"),
                 canopa_i18n::format::percent(f64::from(values.lock.dim)),
@@ -3283,184 +3385,22 @@ impl State {
                     false,
                 ),
             ),
-            self.disclosure(
-                "personal-lock",
-                fl!("settings-personal-lock-advanced"),
-                || {
-                    column![
-                        row![
-                            hinted_field(
-                                "settings-field-clock-format",
-                                fl!("settings-personal-clock-format"),
-                                &fl!("settings-personal-format-default"),
-                                &values.lock.clock_format,
-                                |v| { Message::PersonalText(1, v) }
-                            ),
-                            hinted_field(
-                                "settings-field-date-format",
-                                fl!("settings-personal-date-format"),
-                                &fl!("settings-personal-format-default"),
-                                &values.lock.date_format,
-                                |v| { Message::PersonalText(2, v) }
-                            ),
-                        ]
-                        .spacing(16),
-                        kit::caption(fl!("settings-personal-formats-hint")),
-                        field(
-                            "settings-field-font-family",
-                            fl!("settings-personal-font"),
-                            &values.lock.font,
-                            |v| Message::PersonalText(3, v),
-                        ),
-                        field(
-                            "settings-field-avatar-image-optional-absolute-path",
-                            fl!("settings-personal-avatar"),
-                            &values
-                                .lock
-                                .avatar
-                                .as_ref()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default(),
-                            |v| Message::PersonalText(4, v),
-                        ),
-                    ]
-                    .spacing(12)
-                    .into()
-                },
-            ),
-        ]);
-        let personal = match self.personal.problem() {
+        ];
+        let lockscreen = kit::rows(self.lock_rows().into_iter().chain(lockscreen));
+        match self.personal.problem() {
             Some(problem) => self.read_only(problem),
             None => column![
                 settings_group(fl!("settings-personal-appearance"), appearance),
+                self.fonts_section(),
+                self.icons_section(),
+                self.cursor_section(),
                 settings_group(fl!("settings-personal-lock-screen"), lockscreen),
             ]
             .spacing(28)
             .into(),
-        };
-        column![
-            personal,
-            settings_group(fl!("settings-window-layout"), self.window_layout_view()),
-        ]
-        .spacing(28)
-        .into()
-    }
-}
-impl State {
-    /// Gaps, centering and the width of new columns, applied to Niri at once.
-    fn window_layout_view(&self) -> Element<'_, Message> {
-        use crate::niri::{CenterColumn, ColumnWidth, WindowBar, WindowLayout};
-        let layout = match &self.window_layout {
-            None => {
-                return text(fl!("settings-motion-needs-session"))
-                    .size(13)
-                    .style(canopa_ui::muted)
-                    .into();
-            }
-            Some(Err(error)) => {
-                return text(error.clone()).size(13).style(canopa_ui::muted).into();
-            }
-            Some(Ok(layout)) => *layout,
-        };
-        let current = layout.unwrap_or(WindowLayout::SHIPPED);
-        let gaps = WindowLayout::GAPS
-            .into_iter()
-            .map(|gaps| {
-                let label = match gaps {
-                    0 => fl!("settings-window-gaps-none"),
-                    6 => fl!("settings-window-gaps-small"),
-                    12 => fl!("settings-window-gaps-medium"),
-                    16 => fl!("settings-window-gaps-comfortable"),
-                    _ => fl!("settings-window-gaps-large"),
-                };
-                (gaps, label)
-            })
-            .collect();
-        let center = CenterColumn::ALL
-            .into_iter()
-            .map(|center| {
-                let label = match center {
-                    CenterColumn::Never => fl!("settings-window-center-never"),
-                    CenterColumn::OnOverflow => fl!("settings-window-center-on-overflow"),
-                    CenterColumn::Always => fl!("settings-window-center-always"),
-                };
-                (center, label)
-            })
-            .collect();
-        let width = ColumnWidth::ALL
-            .into_iter()
-            .map(|width| {
-                let label = match width {
-                    ColumnWidth::Third => fl!("settings-window-width-third"),
-                    ColumnWidth::Half => fl!("settings-window-width-half"),
-                    ColumnWidth::TwoThirds => fl!("settings-window-width-two-thirds"),
-                    ColumnWidth::Full => fl!("settings-window-width-full"),
-                };
-                (width, label)
-            })
-            .collect();
-        let bar = WindowBar::ALL
-            .into_iter()
-            .map(|bar| {
-                let label = match bar {
-                    WindowBar::Always => fl!("settings-window-bar-always"),
-                    WindowBar::OnDemand => fl!("settings-window-bar-on-demand"),
-                    WindowBar::Off => fl!("settings-window-bar-off"),
-                };
-                (bar, label)
-            })
-            .collect();
-        // Niri takes these at once, unlike the rest of the page.
-        let labelled =
-            |label: String, control: Element<'static, Message>| kit::row(label, None, control);
-        let mut content = vec![
-            labelled(
-                fl!("settings-window-gaps"),
-                pick(
-                    "settings-window-gaps",
-                    gaps,
-                    Some(current.gaps),
-                    move |gaps| Message::WindowLayout(Some(WindowLayout { gaps, ..current })),
-                ),
-            ),
-            labelled(
-                fl!("settings-window-center"),
-                pick(
-                    "settings-window-center",
-                    center,
-                    Some(current.center),
-                    move |center| Message::WindowLayout(Some(WindowLayout { center, ..current })),
-                ),
-            ),
-            labelled(
-                fl!("settings-window-width"),
-                pick(
-                    "settings-window-width",
-                    width,
-                    Some(current.width),
-                    move |width| Message::WindowLayout(Some(WindowLayout { width, ..current })),
-                ),
-            ),
-            kit::row(
-                fl!("settings-window-bar"),
-                Some(fl!("settings-window-bar-detail")),
-                pick("settings-window-bar", bar, Some(current.bar), move |bar| {
-                    Message::WindowLayout(Some(WindowLayout { bar, ..current }))
-                }),
-            ),
-        ];
-        if layout.is_some() {
-            content.push(self.action(
-                "settings-button-window-layout-reset",
-                fl!("settings-window-layout-reset"),
-                Some(Message::WindowLayout(None)),
-                false,
-            ));
         }
-        kit::rows(content)
     }
 }
-
 /// A labelled text field. `key` is its focus and accessibility identity.
 fn field<'a>(
     key: impl Into<String>,
@@ -4077,11 +4017,32 @@ fn pick<'a, V: Clone + PartialEq + 'a>(
 ) -> Element<'a, Message> {
     sized_pick(id, options, selected, kit::PICK_WIDTH, change)
 }
+/// A [`pick`] that shows `placeholder` while nothing is chosen.
+fn hinted_pick<'a, V: Clone + PartialEq + 'a>(
+    id: impl Into<String>,
+    options: Vec<(V, String)>,
+    selected: Option<V>,
+    placeholder: String,
+    change: impl Fn(V) -> Message + 'a,
+) -> Element<'a, Message> {
+    any_pick(id, options, selected, placeholder, kit::PICK_WIDTH, change)
+}
 /// A [`pick`] of a given width, for dense rows.
 fn sized_pick<'a, V: Clone + PartialEq + 'a>(
     id: impl Into<String>,
     options: Vec<(V, String)>,
     selected: Option<V>,
+    width: f32,
+    change: impl Fn(V) -> Message + 'a,
+) -> Element<'a, Message> {
+    let placeholder = fl!("settings-choice-placeholder");
+    any_pick(id, options, selected, placeholder, width, change)
+}
+fn any_pick<'a, V: Clone + PartialEq + 'a>(
+    id: impl Into<String>,
+    options: Vec<(V, String)>,
+    selected: Option<V>,
+    placeholder: String,
     width: f32,
     change: impl Fn(V) -> Message + 'a,
 ) -> Element<'a, Message> {
@@ -4096,20 +4057,23 @@ fn sized_pick<'a, V: Clone + PartialEq + 'a>(
             .find(|(value, _)| *value == selected)
             .map(|(_, label)| label.clone())
     });
-    sized_choice(
-        id,
-        labels,
-        selected,
-        fl!("settings-choice-placeholder"),
-        width,
-        move |label| {
-            let value = options
-                .iter()
-                .find(|(_, known)| *known == label)
-                .map_or_else(|| fallback.clone(), |(value, _)| value.clone());
-            change(value)
-        },
-    )
+    sized_choice(id, labels, selected, placeholder, width, move |label| {
+        let value = options
+            .iter()
+            .find(|(_, known)| *known == label)
+            .map_or_else(|| fallback.clone(), |(value, _)| value.clone());
+        change(value)
+    })
+}
+/// The scale Niri would choose for the monitor in its selected mode.
+fn suggested_scale(outputs: &HashMap<String, Output>, monitor: &Monitor) -> f64 {
+    monitor
+        .mode
+        .and_then(|index| monitor.modes.get(index))
+        .zip(outputs.get(&monitor.name))
+        .map_or(1., |(mode, output)| {
+            crate::display::automatic_scale(output, mode)
+        })
 }
 fn mode_label(mode: &niri_ipc::Mode) -> String {
     // Pixel counts are passed as text: no digit grouping.
@@ -4349,6 +4313,7 @@ pub fn run(request: Request, instance: Option<Instance>) -> Result<()> {
                 None => Task::none(),
             };
             let page_task = state.update(Message::Page(page));
+            state.section = request.section;
             (state, Task::batch([task, page_task, route]))
         },
         State::update,
@@ -4427,9 +4392,12 @@ mod tests {
             modes: Vec::new(),
             custom_mode: false,
             scale: 1.,
+            automatic_scale: false,
             transform: Transform::Normal,
             x: 0,
             y: 0,
+            vrr: None,
+            main: None,
         };
         state.monitors = vec![monitor];
         state.positions = vec![("0".into(), "0".into())];
@@ -4437,12 +4405,12 @@ mod tests {
             generation: state.display_generation,
             index: 0,
         };
-        let _ = state.update(Message::Scale(current, 2.));
+        let _ = state.update(Message::Scale(current, Some(2.)));
         assert_eq!(state.monitors[0].scale, 2.);
         // Hotplug replaced the list: an older click changes nothing and never
         // indexes past the end.
         state.display_generation += 1;
-        let _ = state.update(Message::Scale(current, 3.));
+        let _ = state.update(Message::Scale(current, Some(3.)));
         let _ = state.update(Message::Enabled(current, false));
         let beyond = MonitorSlot {
             generation: state.display_generation,
@@ -4451,6 +4419,60 @@ mod tests {
         let _ = state.update(Message::Position(beyond, true, "10".into()));
         assert_eq!(state.monitors[0].scale, 2.);
         assert!(state.monitors[0].enabled);
+    }
+
+    #[test]
+    fn one_display_at_most_is_the_main_one_and_a_new_mode_gets_its_own_automatic_scale() {
+        let (_root, mut state) = fresh();
+        let mode = |width, height| niri_ipc::Mode {
+            width,
+            height,
+            refresh_rate: 60_000,
+            is_preferred: false,
+        };
+        let output = |name: &str| Output {
+            name: name.into(),
+            make: String::new(),
+            model: String::new(),
+            serial: None,
+            physical_size: Some((598, 336)),
+            modes: vec![mode(3840, 2160), mode(1920, 1080)],
+            current_mode: Some(0),
+            is_custom_mode: false,
+            vrr_supported: true,
+            vrr_enabled: false,
+            logical: Some(niri_ipc::LogicalOutput {
+                x: 0,
+                y: 0,
+                width: 2560,
+                height: 1440,
+                scale: 1.5,
+                transform: Transform::Normal,
+            }),
+            max_bpc: None,
+            path: None,
+        };
+        let outputs = ["DP-1", "DP-2"].map(|name| (name.to_owned(), output(name)));
+        let _ = state.update(Message::Outputs(Ok(HashMap::from(outputs))));
+        let slot = |index| MonitorSlot {
+            generation: state.display_generation,
+            index,
+        };
+        let (first, second) = (slot(0), slot(1));
+        assert!(state.monitors[0].automatic_scale);
+        let _ = state.update(Message::Mode(first, 1));
+        assert_eq!(state.monitors[0].scale, 1.);
+        let _ = state.update(Message::Scale(first, Some(1.25)));
+        let _ = state.update(Message::Mode(first, 0));
+        assert_eq!(state.monitors[0].scale, 1.25);
+
+        let _ = state.update(Message::MainDisplay(first, true));
+        let _ = state.update(Message::MainDisplay(second, true));
+        let main: Vec<_> = state.monitors.iter().map(|m| m.main).collect();
+        assert_eq!(main, [Some(false), Some(true)]);
+        let _ = state.update(Message::VariableRefresh(second, true));
+        assert_eq!(state.monitors[1].vrr, Some(Vrr::On));
+        drop(state.view());
     }
 
     #[test]
@@ -4471,9 +4493,12 @@ mod tests {
             }],
             custom_mode: false,
             scale: 1.,
+            automatic_scale: false,
             transform: Transform::Normal,
             x,
             y: 0,
+            vrr: None,
+            main: None,
         };
         state.monitors = vec![display("DP-1", 0), display("DP-2", 1000)];
         state.positions = vec![("0".into(), "0".into()), ("1000".into(), "0".into())];
@@ -4662,7 +4687,7 @@ mod tests {
         let (_root, mut state) = fresh();
         let _ = state.update(Message::Page(Page::Input));
         let _ = state.update(Message::InputText(0, "fr".into()));
-        let _ = state.update(Message::PersonalText(0, "#123456".into()));
+        let _ = state.update(Message::Accent("#123456".into()));
         let _ = state.update(Message::ReloadSaved);
         assert_eq!(state.input.value.layouts, Input::default().layouts);
         assert_eq!(state.personal.value.accent, "#123456");
@@ -4721,7 +4746,7 @@ mod tests {
         assert!(lock.appearance.high_contrast());
         // Without a Canopa session the cursor size is not applied.
         let _ = state.update(Message::Page(Page::Accessibility));
-        let _ = state.update(Message::CursorSize(Some(48)));
+        let _ = state.update(Message::Cursor(crate::input::Cursor::Size(Some(48))));
         assert!(!state.busy);
         assert_eq!(state.input.value.cursor_size, None);
     }
@@ -4745,7 +4770,7 @@ mod tests {
     #[test]
     fn saving_widgets_keeps_pending_personalization_edits() {
         let (_root, mut state) = fresh();
-        let _ = state.update(Message::PersonalText(0, "#abcdef".into()));
+        let _ = state.update(Message::Accent("#abcdef".into()));
         open_widgets(&mut state);
         let saved = save_widgets(&mut state);
         let common = state.personal.source().cloned().unwrap();

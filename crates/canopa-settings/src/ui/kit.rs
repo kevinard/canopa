@@ -874,6 +874,9 @@ fn glyph_source(name: &str) -> String {
         "default-apps" => {
             r#"<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>"#
         }
+        "windows" => {
+            r#"<rect x="2.5" y="5" width="11" height="14" rx="2"/><path d="M2.5 9.2h11M16.8 5h2.7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-2.7"/>"#
+        }
         "launcher" => {
             r#"<path d="M12 2.8l1.9 4.9 5 1.9-5 1.9L12 16.4l-1.9-4.9-5-1.9 5-1.9z"/><path d="M18.5 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>"#
         }

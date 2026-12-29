@@ -15,6 +15,7 @@ SOURCES = [ROOT / 'packaging/systemd/canopa-session.target',
            ROOT / 'packaging/systemd/canopa-lock.service',
            ROOT / 'packaging/systemd/canopa-polkit.service',
            ROOT / 'packaging/systemd/canopa-idle.service',
+           ROOT / 'packaging/systemd/canopa-night-light.service',
            ROOT / 'packaging/systemd/canopa-screen-reader.service',
            ROOT / 'packaging/systemd/canopa-screen-keyboard.service',
            ROOT / 'packaging/systemd/xdg-desktop-portal-canopa.service']
@@ -40,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='canopa-units-') as directory:
     (wants / 'niri.service').symlink_to('../niri.service')
     for source in SOURCES:
         content = source.read_text()
-        if source.name in ('canopa-shell.service', 'canopa-notify.service', 'canopa-wallpaper.service', 'canopa-lock.service', 'canopa-polkit.service', 'canopa-idle.service'):
+        if source.name in ('canopa-shell.service', 'canopa-notify.service', 'canopa-wallpaper.service', 'canopa-lock.service', 'canopa-polkit.service', 'canopa-idle.service', 'canopa-night-light.service'):
             # systemd permits repeated conditions; its verifier checks full directives.
             unit = configparser.ConfigParser(interpolation=None, strict=False)
             unit.read_string(content)

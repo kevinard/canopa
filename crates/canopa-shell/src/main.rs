@@ -61,6 +61,7 @@ fn cli_mode_label(command: &cli::Command) -> &'static str {
         cli::Command::ToggleProvider(_) => "toggle-provider",
         cli::Command::ToggleBar => "toggle-bar",
         cli::Command::OpenTemplate(_) => "open-template",
+        cli::Command::Launch(_) => "launch",
         cli::Command::Dmenu(_) => "dmenu",
         cli::Command::DeviceKey(_) => "device-key",
         cli::Command::Clipboard(_) => "clipboard",
@@ -135,6 +136,10 @@ fn main() {
             ipc::protocol::IpcRequest::ToggleProvider { name },
         )),
         cli::Command::OpenTemplate(name) => std::process::exit(run_template_cli(name)),
+        cli::Command::Launch(id) => std::process::exit(run_request_cli(
+            "launch",
+            ipc::protocol::IpcRequest::Launch { id },
+        )),
         cli::Command::ToggleBar => std::process::exit(run_request_cli(
             "toggle-bar",
             ipc::protocol::IpcRequest::ToggleBar,

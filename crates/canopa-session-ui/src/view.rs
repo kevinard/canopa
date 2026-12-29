@@ -9,7 +9,7 @@ mod raster;
 mod style;
 pub use panel::{
     AUTHORIZATION_DIALOG_SIZE, AuthenticationPanel, DIALOG_MARGIN, DIALOG_MAX_HEIGHT,
-    DIALOG_MIN_HEIGHT, DIALOG_SIZE, account_label, initials,
+    DIALOG_MIN_HEIGHT, DIALOG_SIZE, Requester, account_label, initials,
 };
 pub use raster::Emblem;
 
@@ -1533,6 +1533,7 @@ output "DP-1" { hide-widgets "username"; }
             list_actions: true,
             checked_control: None,
             choice_details: Default::default(),
+            requester: None,
             account: None,
             confirm_identity: false,
             facts: Vec::new(),

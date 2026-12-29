@@ -1,11 +1,12 @@
 //! Declarative controls for the shell-owned media selection.
-use crate::media::{self, Operation, Request, Snapshot};
+use crate::media::{self, Operation, PlayerId, Request, Snapshot};
 use crate::provider_io::write_v5 as write;
 use canopa_panel_protocol::v5::{self, Content, HostMessage, Interaction, Session, Update};
 use canopa_panel_protocol::{
     InteractionTarget, PanelAction, PanelContent, PanelControl, PanelControlOption, PanelItem,
     PanelSection,
 };
+use canopa_services::mpris::Position;
 use futures_util::StreamExt;
 use std::{collections::HashMap, time::Duration};
 use tokio::io::{AsyncBufRead, AsyncWrite};
@@ -14,6 +15,8 @@ use tokio::io::{AsyncBufRead, AsyncWrite};
 struct MediaPanel {
     session: Session,
     requests: HashMap<(String, Option<String>), Request>,
+    /// The player and track the slider moves.
+    seek: Option<(PlayerId, String)>,
 }
 
 /// An MPRIS playback status as people read it.
@@ -37,12 +40,14 @@ impl MediaPanel {
         content.error = error;
         let mut section = PanelSection {
             id: "media".into(),
-            title: fl!("shell-media-now-playing"),
+            title: String::new(),
             icon: None,
             items: vec![],
             controls: vec![],
         };
-        if snapshot.available {
+        let mut picker = None;
+        // One player leaves nothing to choose.
+        if snapshot.players.len() > 1 || snapshot.pinned {
             self.requests.insert(
                 ("player".into(), Some("auto".into())),
                 Request::Select(None),
@@ -70,7 +75,7 @@ impl MediaPanel {
                     ),
                 });
             }
-            section.controls.push(PanelControl {
+            picker = Some(PanelControl {
                 symbol: None,
                 key: "player".into(),
                 label: fl!("shell-media-player"),
@@ -78,20 +83,44 @@ impl MediaPanel {
                 options,
             });
         }
-        let (title, body, actions) = if let Some(player) = snapshot.current() {
+        let item = if let Some(player) = snapshot.current() {
             let toggle = if player.status == "Playing" {
-                ("pause", fl!("shell-media-pause"), Operation::Pause)
+                (
+                    "pause",
+                    fl!("shell-media-pause"),
+                    "media-playback-pause-symbolic",
+                    Operation::Pause,
+                )
             } else {
-                ("play", fl!("shell-media-play"), Operation::Play)
+                (
+                    "play",
+                    fl!("shell-media-play"),
+                    "media-playback-start-symbolic",
+                    Operation::Play,
+                )
             };
             let mut actions = vec![];
-            for (key, label, operation) in [
-                ("previous", fl!("shell-media-previous"), Operation::Previous),
+            for (key, label, symbol, operation) in [
+                (
+                    "previous",
+                    fl!("shell-media-previous"),
+                    "media-skip-backward-symbolic",
+                    Operation::Previous,
+                ),
                 toggle,
-                ("next", fl!("shell-media-next"), Operation::Next),
+                (
+                    "next",
+                    fl!("shell-media-next"),
+                    "media-skip-forward-symbolic",
+                    Operation::Next,
+                ),
             ] {
                 if player.allows(operation) {
-                    actions.push(PanelAction::new(key, label));
+                    actions.push(PanelAction {
+                        symbol: Some(symbol.into()),
+                        primary: matches!(operation, Operation::Play | Operation::Pause),
+                        ..PanelAction::new(key, label)
+                    });
                     self.requests.insert(
                         (key.into(), None),
                         Request::Control {
@@ -102,49 +131,52 @@ impl MediaPanel {
                     );
                 }
             }
-            let status = status(&player.status);
-            let body = [
-                player.artist.as_str(),
-                player.name.as_str(),
-                status.as_str(),
-            ]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-            (
-                if player.title.is_empty() {
-                    player.name.clone()
-                } else {
-                    player.title.clone()
-                },
-                Some(body),
+            let position = player.position.unwrap_or(Position {
+                ms: 0,
+                at_ms: 0,
+                rate: 0,
+            });
+            PanelItem {
+                id: "track".into(),
+                title: player.heading().to_owned(),
+                body: Some(player.byline().to_owned()).filter(|byline| !byline.is_empty()),
                 actions,
-            )
+                slider: media::progress(player),
+                playback: Some(canopa_panel_protocol::PanelPlayback {
+                    artwork: snapshot.artwork.clone(),
+                    position_ms: position.ms,
+                    at_ms: position.at_ms,
+                    rate: position.rate,
+                    length_ms: player.length_ms,
+                }),
+                ..Default::default()
+            }
         } else {
-            (
-                if snapshot.available {
+            PanelItem {
+                id: "track".into(),
+                title: if snapshot.available {
                     fl!("shell-media-no-players")
                 } else {
                     fl!("shell-media-unavailable")
                 },
-                None,
-                vec![],
-            )
+                ..Default::default()
+            }
         };
-        section.items.push(PanelItem {
-            id: "track".into(),
-            title,
-            body,
-            actions,
-            attribution: None,
-            styled_body: None,
-            rich_body: None,
-            metadata: vec![],
-            slider: None,
-            ..Default::default()
-        });
+        section.items.push(item);
+        self.seek = snapshot
+            .current()
+            .filter(|player| media::progress(player).is_some())
+            .map(|player| (player.id.clone(), player.track.clone()));
         content.sections.push(section);
+        if let Some(control) = picker {
+            content.sections.push(PanelSection {
+                id: "players".into(),
+                title: String::new(),
+                icon: None,
+                items: vec![],
+                controls: vec![control],
+            });
+        }
         Ok(self
             .session
             .replace(Content::Rich(content), Update::Replace)?)
@@ -167,10 +199,20 @@ impl MediaPanel {
             return None;
         };
         let valid_target = if action_key == "player" {
-            matches!(target, InteractionTarget::Section { id } if id == "media")
+            matches!(target, InteractionTarget::Section { id } if id == "players")
         } else {
             matches!(target, InteractionTarget::Item { id } if id == "track")
         };
+        if valid_target && action_key == "seek" {
+            // The session already checked the value against the slider.
+            let (player, track) = self.seek.clone()?;
+            let seconds: u64 = value.as_deref()?.parse().ok()?;
+            return Some(Request::Seek {
+                player,
+                track,
+                position_ms: seconds * 1000,
+            });
+        }
         valid_target
             .then(|| {
                 self.requests
@@ -244,6 +286,7 @@ impl Client {
         Ok(snapshot)
     }
     async fn apply(&self, request: Request) -> anyhow::Result<()> {
+        // The captured owner, so a click never reaches another source.
         self.proxy
             .call::<_, _, ()>("Apply", &(serde_json::to_string(&request)?,))
             .await?;

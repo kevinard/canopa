@@ -28,6 +28,7 @@ session-action-cancel = Annuler l’authentification
 session-current-selection = Sélection actuelle
 session-current-selection-detail = Sélection actuelle. { $detail }
 session-account = Compte : { $name }
+session-requested-by = Demandé par
 session-authenticating-as = Authentification en tant que
 session-fingerprint = Empreinte
 session-key-identity = Identité de la clé

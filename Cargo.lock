@@ -924,9 +924,12 @@ version = "0.1.0"
 dependencies = [
  "canopa-file",
  "image",
+ "reqwest",
  "resvg",
  "rustix 1.1.4",
  "tempfile",
+ "tokio",
+ "url",
 ]
 
 [[package]]
@@ -1111,7 +1114,7 @@ dependencies = [
 [[package]]
 name = "canopa-niri-protocol"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=9fd0033e8f89c5ff15a50f863349ca8903b307eb#9fd0033e8f89c5ff15a50f863349ca8903b307eb"
+source = "git+https://github.com/kevinard/niri?rev=f1a11e6fa47915500f985f52f614e9dd255abf44#f1a11e6fa47915500f985f52f614e9dd255abf44"
 dependencies = [
  "bitflags 2.13.0",
  "wayland-backend",
@@ -1265,7 +1268,6 @@ dependencies = [
  "libloading",
  "pipewire",
  "reis",
- "reqwest",
  "rusqlite",
  "rustix 1.1.4",
  "serde",
@@ -1279,6 +1281,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "canopa-screenshot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "canopa-capture",
+ "canopa-clipboard",
+ "canopa-config",
+ "canopa-file",
+ "canopa-i18n",
+ "canopa-theme",
+ "canopa-ui",
+ "clap",
+ "iced",
+ "iced_exwlshell",
+ "iced_tiny_skia",
+ "image",
+ "rustix 1.1.4",
+ "tempfile",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
 name = "canopa-services"
 version = "0.1.0"
 dependencies = [
@@ -1286,6 +1311,8 @@ dependencies = [
  "futures-util",
  "libc",
  "libpulse-binding",
+ "pipewire",
+ "rustix 1.1.4",
  "serde",
  "serde_json",
  "tempfile",
@@ -1305,6 +1332,7 @@ dependencies = [
  "canopa-config",
  "canopa-file",
  "canopa-i18n",
+ "canopa-services",
  "canopa-session-ui",
  "canopa-theme",
  "canopa-widgets",
@@ -1312,14 +1340,18 @@ dependencies = [
  "clap",
  "futures-util",
  "image",
+ "kdl 6.7.1",
  "libc",
  "predicates",
+ "rustix 1.1.4",
  "serde",
  "serde_json",
  "smithay-client-toolkit 0.20.0",
  "tempfile",
  "tokio",
  "wayland-client",
+ "wayland-protocols-wlr",
+ "wayland-server",
  "xkbcommon",
  "zbus",
  "zeroize",
@@ -1383,10 +1415,12 @@ dependencies = [
  "canopa-session-ui",
  "canopa-theme",
  "canopa-ui",
+ "chrono",
  "clap",
  "futures-util",
  "iced",
  "iced_exwlshell",
+ "image",
  "kdl 6.7.1",
  "libc",
  "niri-ipc",
@@ -1401,6 +1435,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-wlr",
+ "xcursor",
  "xkbcommon",
  "zbus",
 ]
@@ -4801,7 +4836,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "niri-ipc"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=9fd0033e8f89c5ff15a50f863349ca8903b307eb#9fd0033e8f89c5ff15a50f863349ca8903b307eb"
+source = "git+https://github.com/kevinard/niri?rev=f1a11e6fa47915500f985f52f614e9dd255abf44#f1a11e6fa47915500f985f52f614e9dd255abf44"
 dependencies = [
  "serde",
  "serde_json",

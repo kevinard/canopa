@@ -686,6 +686,7 @@ async fn lifecycle_creates_shown_notification_through_history_and_returns_receip
     let effects = lifecycle
         .receive(
             AcceptedNotification {
+                verified: false,
                 app_identity: "example-mail.desktop".to_string(),
                 app_name: "Example Mail".to_string(),
                 replaces_id: None,
@@ -948,6 +949,7 @@ fn lifecycle_notification(
     summary: &str,
 ) -> AcceptedNotification {
     AcceptedNotification {
+        verified: false,
         app_identity: "Chat".to_string(),
         app_name: "Chat".to_string(),
         replaces_id,

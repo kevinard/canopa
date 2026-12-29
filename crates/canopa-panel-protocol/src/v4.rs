@@ -247,6 +247,28 @@ pub struct PanelItem {
     /// A text field under the item, such as a network's password.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<PanelInput>,
+    /// The track playing: hosts draw the item as a media card, with its
+    /// artwork, its actions that name a symbol as round buttons, and `slider`
+    /// as progress.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub playback: Option<PanelPlayback>,
+}
+
+/// Where a track was at one moment. Hosts move the progress themselves, so
+/// providers publish only real changes. With it, the item's slider is the
+/// track in whole seconds and sends the position to jump to.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PanelPlayback {
+    /// The artwork, a local file. Hosts bound its decoding and show a
+    /// placeholder without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artwork: Option<String>,
+    pub position_ms: u64,
+    /// When `position_ms` was true, in milliseconds of `CLOCK_MONOTONIC`.
+    pub at_ms: u64,
+    /// Thousandths of normal speed; 0 while paused.
+    pub rate: i32,
+    pub length_ms: u64,
 }
 
 /// The longest value a [`PanelInput`] may submit, in bytes.

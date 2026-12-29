@@ -1,43 +1,63 @@
-//! A numeric gesture belongs to one captured provider generation. Preview stays
-//! local; release sends the final value once, even when events share a frame.
-use super::*;
+//! A slider whose gesture belongs to one control identity: a provider panel's
+//! generation, or one track's position. Preview stays local; release sends the
+//! final value once, even when events share a frame.
+use crate::app::Message;
 use canopa_panel_protocol::PanelSlider;
-use canopa_shell::external_panel::canopa::slider_value_action;
+use canopa_services::mpris::{Position, monotonic_ms};
 use iced::advanced::{
     Clipboard, Layout, Shell, Widget, layout, renderer,
     widget::{Operation, Tree, tree},
 };
-use iced::widget::column;
-use iced::{Event, Rectangle, Renderer, Size, mouse};
+use iced::widget::{column, container, row};
+use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
+use std::time::{Duration, Instant};
 
-pub(super) fn render<'a>(
-    id: String,
-    provider: &str,
-    spec: &PanelSlider,
-    focused: bool,
-) -> Element<'a, Message> {
-    crate::surface::identity::identify(
-        id.clone(),
-        Element::new(NumericSlider {
-            id,
-            provider: provider.into(),
-            spec: spec.clone(),
-            focused,
-        }),
-    )
+/// How far the arrow keys move a track, in seconds.
+pub const SEEK_STEP: u16 = 5;
+/// How long a chosen position is shown while the player has not confirmed it.
+const SEEK_SETTLES: Duration = Duration::from_secs(2);
+
+/// The slider's place in a track: its value, in whole seconds, moves by itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Playback {
+    pub position: Position,
+    pub length_ms: u64,
 }
 
-struct NumericSlider {
-    id: String,
-    provider: String,
-    spec: PanelSlider,
-    focused: bool,
+impl Playback {
+    /// The second the track is in now.
+    pub fn seconds(self) -> u16 {
+        let ms = self.position.at(monotonic_ms(), self.length_ms);
+        u16::try_from(ms / 1000).unwrap_or(u16::MAX)
+    }
 }
+
+pub struct NumericSlider<'a> {
+    pub spec: PanelSlider,
+    /// Takes the arrow keys, Home and End.
+    pub focused: bool,
+    /// The message for a released value.
+    pub commit: Box<dyn Fn(u16) -> Option<Message> + 'a>,
+    /// Sent when a pointer takes the slider.
+    pub grabbed: Option<Message>,
+    /// Draw a track's progress with its times instead of a labelled level.
+    pub playback: Option<Playback>,
+}
+
+impl<'a> NumericSlider<'a> {
+    /// Another `id` starts over: its gesture and shown value are dropped.
+    pub fn identified(self, id: String) -> Element<'a, Message> {
+        super::identity::identify(id, Element::new(self))
+    }
+}
+
 struct State {
     value: u16,
     pointer: bool,
     keyboard: bool,
     submitted: Option<u16>,
+    /// Where a released seek leads until the player confirms it.
+    sought: Option<(Playback, Instant)>,
 }
 #[derive(Clone)]
 enum Input {
@@ -45,11 +65,41 @@ enum Input {
     Release,
 }
 
-impl NumericSlider {
+impl NumericSlider<'_> {
+    /// The value to show while no gesture holds it.
+    fn resting(&self, sought: Option<(Playback, Instant)>) -> u16 {
+        let sought = sought
+            .filter(|(_, since)| since.elapsed() < SEEK_SETTLES)
+            .map(|(playback, _)| playback);
+        match sought.or(self.playback) {
+            Some(playback) => playback.seconds().min(self.spec.max),
+            None => self.spec.value,
+        }
+    }
     fn content(&self, value: u16) -> Element<'static, Input> {
         let focused = self.focused;
-        container(
-            column![
+        let content = match self.playback {
+            Some(_) => {
+                let time = |seconds: u16| {
+                    crate::theme::text(canopa_i18n::format::playback_time(seconds.into()))
+                        .size(crate::theme::label_size())
+                        .style(canopa_ui::muted)
+                };
+                column![
+                    iced::widget::slider(self.spec.min..=self.spec.max, value, Input::Preview)
+                        .step(self.spec.step)
+                        .height(22)
+                        .style(crate::theme::level_style(false))
+                        .on_release(Input::Release),
+                    // Time runs left to right with the rail, in every language.
+                    row![
+                        time(value),
+                        iced::widget::Space::new().width(Length::Fill),
+                        time(self.spec.max)
+                    ],
+                ]
+            }
+            None => column![
                 row![
                     crate::theme::text(self.spec.label.clone())
                         .size(crate::theme::label_size())
@@ -69,52 +119,85 @@ impl NumericSlider {
                     .on_release(Input::Release),
             ]
             .spacing(4),
-        )
-        .padding(4)
-        .width(Length::Fill)
-        .style(move |theme: &Theme| container::Style {
-            border: iced::Border {
-                color: if focused {
-                    canopa_ui::colors(theme).accent
-                } else {
-                    iced::Color::TRANSPARENT
+        };
+        container(content)
+            .padding(4)
+            .width(Length::Fill)
+            .style(move |theme: &Theme| container::Style {
+                border: iced::Border {
+                    color: if focused {
+                        canopa_ui::colors(theme).accent
+                    } else {
+                        iced::Color::TRANSPARENT
+                    },
+                    width: 1.0,
+                    radius: 4.into(),
                 },
-                width: 1.0,
-                radius: 4.into(),
-            },
-            ..Default::default()
-        })
-        .into()
+                ..Default::default()
+            })
+            .into()
     }
     fn commit(&self, state: &mut State, shell: &mut Shell<'_, Message>) {
-        if state.value != state.submitted.unwrap_or(self.spec.value)
-            && let Some(element_id) = slider_value_action(&self.id, state.value)
+        if state.value != state.submitted.unwrap_or(self.resting(state.sought))
+            && let Some(message) = (self.commit)(state.value)
         {
-            shell.publish(Message::ExternalPanel(
-                ExternalPanelEvent::ButtonActivated {
-                    provider_name: self.provider.clone(),
-                    element_id,
-                },
-            ));
-            state.submitted = Some(state.value);
+            shell.publish(message);
+            match self.playback {
+                Some(playback) => {
+                    let position = Position {
+                        ms: u64::from(state.value) * 1000,
+                        at_ms: monotonic_ms(),
+                        ..playback.position
+                    };
+                    state.sought = Some((
+                        Playback {
+                            position,
+                            ..playback
+                        },
+                        Instant::now(),
+                    ));
+                }
+                None => state.submitted = Some(state.value),
+            }
+        }
+    }
+    /// Follow the track: show the second it is in and wake for the next one.
+    fn advance(&self, state: &mut State, now: Instant, shell: &mut Shell<'_, Message>) {
+        let Some(playback) = self.playback else {
+            return;
+        };
+        if state.pointer || state.keyboard {
+            return;
+        }
+        let value = self.resting(state.sought);
+        if value != state.value {
+            state.value = value;
+            shell.invalidate_layout();
+        }
+        let rate = playback.position.rate.unsigned_abs();
+        if rate > 0 && value < self.spec.max {
+            let ms = playback.position.at(monotonic_ms(), playback.length_ms) % 1000;
+            let wait = (1000 - ms) * 1000 / u64::from(rate);
+            shell.request_redraw_at(now + Duration::from_millis(wait.clamp(50, 1000)));
         }
     }
 }
 
-impl Widget<Message, Theme, Renderer> for NumericSlider {
+impl Widget<Message, Theme, Renderer> for NumericSlider<'_> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
         tree::State::new(State {
-            value: self.spec.value,
+            value: self.resting(None),
             pointer: false,
             keyboard: false,
             submitted: None,
+            sought: None,
         })
     }
     fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(self.content(self.spec.value).as_widget())]
+        vec![Tree::new(self.content(self.resting(None)).as_widget())]
     }
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
@@ -122,7 +205,7 @@ impl Widget<Message, Theme, Renderer> for NumericSlider {
             state.keyboard = false;
         }
         if !state.pointer && !state.keyboard && state.submitted.is_none() {
-            state.value = self.spec.value;
+            state.value = self.resting(state.sought);
         }
         let value = state.value;
         tree.diff_children(&[self.content(value)]);
@@ -169,6 +252,9 @@ impl Widget<Message, Theme, Renderer> for NumericSlider {
     ) {
         use iced::keyboard::{Event as KeyEvent, Key, key::Named};
         let state = tree.state.downcast_mut::<State>();
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            self.advance(state, *now, shell);
+        }
         if let Event::Keyboard(KeyEvent::KeyPressed {
             key: Key::Named(key),
             modifiers,
@@ -178,7 +264,11 @@ impl Widget<Message, Theme, Renderer> for NumericSlider {
         {
             if self.focused && modifiers.is_empty() && !state.pointer && (!repeat || state.keyboard)
             {
-                let step = self.spec.step;
+                let step = if self.playback.is_some() {
+                    SEEK_STEP
+                } else {
+                    self.spec.step
+                };
                 let next = match key {
                     Named::ArrowLeft | Named::ArrowDown => {
                         Some(state.value.saturating_sub(step).max(self.spec.min))
@@ -244,10 +334,9 @@ impl Widget<Message, Theme, Renderer> for NumericSlider {
                     | Event::Touch(iced::touch::Event::FingerPressed { .. })
             ) {
                 state.pointer = true;
-                shell.publish(Message::CanopaAccessibilityFocus {
-                    provider: self.provider.clone(),
-                    action_id: self.id.clone(),
-                });
+                if let Some(message) = self.grabbed.clone() {
+                    shell.publish(message);
+                }
             }
         }
         shell.request_redraw_at(local.redraw_request());

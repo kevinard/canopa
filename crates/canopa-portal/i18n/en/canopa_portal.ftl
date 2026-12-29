@@ -406,6 +406,8 @@ portal-print-paper-source = Paper source
 portal-print-paper-type = Paper type
 portal-print-quality = Print quality
 portal-print-resolution = Resolution
+# Below the printer settings, when the printer's CUPS queue has only one resolution.
+portal-print-resolution-limited = This printer may support other resolutions, but its queue offers only one.
 
 portal-close = Close
 

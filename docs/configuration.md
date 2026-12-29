@@ -44,7 +44,7 @@ Preferences window writes `files`. Hand edits and graphical edits can be mixed.
 - `schema-version 1` is required. The other top-level nodes are optional
   blocks, each at most once, with no arguments: `appearance`, `shell`,
   `notifications`, `files`, `wallpaper`, `lockscreen`, `greeter`, `polkit`,
-  `pinentry`. Any other top-level node is an error.
+  `pinentry`, `night-light`. Any other top-level node is an error.
 - A missing block means that application uses its embedded defaults. It still
   receives the shared `appearance`.
 - Syntax errors, envelope errors and `appearance` errors affect every application.
@@ -63,6 +63,7 @@ Preferences window writes `files`. Hand edits and graphical edits can be mixed.
 | `greeter` | `canopa-greeter` | `canopa-greeter check-config` | [Login screen](greeter.md) |
 | `polkit` | `canopa-polkit` | `canopa-polkit check-config` | [Polkit](polkit.md) |
 | `pinentry` | `canopa-pinentry` | `canopa-pinentry check-config` | [Pinentry](pinentry.md) |
+| `night-light` | `canopa-night-light` | `canopa-night-light check-config` | [Night light](session-tools.md#night-light) |
 
 The greeter does not read your file. It reads `/etc/canopa/greeter.kdl`, which uses
 the same format with an `appearance` and a `greeter` block.
@@ -95,7 +96,7 @@ checked against your file, not `/etc/canopa/greeter.kdl`; use
 `canopa greeter check-config` for the system file.
 
 `canopa` also forwards `settings`, `wallpaper`, `lock`, `greeter`, `polkit`,
-`pinentry` and `idle` to the matching `canopa-*` program, so `canopa lock` runs
+`pinentry`, `idle` and `night-light` to the matching `canopa-*` program, so `canopa lock` runs
 `canopa-lock`.
 
 ## Migrate legacy files
@@ -135,6 +136,7 @@ made in Settings.
 | Lock screen | At the next lock. Each lock reads the file again. |
 | Greeter | When the greeter starts. |
 | Polkit | When the agent starts: `systemctl --user restart canopa-polkit.service`. |
+| Night light | Automatically after a save. |
 | Pinentry | Each time a pinentry process starts (normally once per prompt). |
 | Settings portal (appearance) | On SIGHUP: `systemctl --user reload xdg-desktop-portal-canopa.service`. |
 
@@ -163,6 +165,7 @@ of discovery:
 | `canopa-notify daemon` | `--canopa-config PATH`, `--config PATH` (legacy format) |
 | `canopa-files` | `--config PATH` (alias `--canopa-config`), `--defaults` |
 | `canopa-wallpaper daemon`, `canopa-lock`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry` | `--canopa-config PATH`, `--defaults` |
+| `canopa-night-light run` | `--canopa-config PATH` |
 
 Each validator accepts the same options together with `--show-source`.
 
@@ -176,7 +179,7 @@ Shared by every application. Summary:
 | `accent` | `"#rrggbb"` | the scheme's accent |
 | `theme` | path to a theme file, relative to this file | none |
 | `palette { ROLE "#rrggbb" }` | color roles | the scheme's colors |
-| `typography { family …; body-size; label-size; title-size }` | fonts and sizes | `"Inter" "sans-serif"`, 14, 12, 20 |
+| `typography { family …; monospace; body-size; label-size; title-size }` | fonts and sizes | `"Inter" "sans-serif"`, fontconfig's, 14, 12, 20 |
 | `text-scale` | integer percentage, 100 to 150 | 100 |
 | `high-contrast` | `#true` / `#false` | `#false` |
 | `reduced-motion` | `#true` / `#false` | `#false` |
@@ -335,7 +338,7 @@ modules {
 
 Types: `airplane-mode`, `battery`, `button`, `clock`, `focused-window`,
 `idle-inhibitor`, `keyboard-layout`, `media`, `minimap`, `network`,
-`notifications`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
+`night-light`, `notifications`, `privacy`, `script`, `taskbar`, `tray`, `volume`, `workspaces`.
 
 Keys every module accepts:
 
@@ -388,7 +391,9 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `media` | | `{label}`, `{title}`, `{artist}`, `{player}`, `{state}` | `playing`, `paused`, `stopped` |
 | `minimap` | `size` 8–64 (18); `max-length` (240; 0 is unlimited) | | |
 | `network` | `provider "NAME"` or `provider #false`; `icons` | `{label}`, `{state}` | `full`, `limited`, `none` |
+| `night-light` | none (a Quick settings tile; hidden when no display can change its colors) | `{value}` (`Until 07:12`), `{label}`, `{state}` | |
 | `notifications` | | `{value}` (count, or `?`), `{state}`, `{label}` | `available`, `dnd`, `unavailable` |
+| `privacy` | none (hidden while nothing records) | | |
 | `script` | `command`; `interval` seconds, at least 1 | `{output}` | |
 | `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |
@@ -454,7 +459,7 @@ provider with a built-in name replaces the built-in one. See
 patterns. Without them, clocks follow the session language's formats and hour
 cycle (`14:30` in French, `2:30 PM` in US English). Settings' 12/24-hour switch
 writes explicit patterns. Invalid directives fail validation; write `%%` for a
-literal percent. Formats with seconds or fractions update every second; others
+literal percent. Names of days and months are in the formats' language. Formats with seconds or fractions update every second; others
 update at the minute. The clock's calendar starts weeks on the region's first
 weekday.
 
@@ -617,6 +622,19 @@ Both blocks accept only:
 
 See [polkit](polkit.md) and [pinentry](pinentry.md).
 
+## night-light
+
+```kdl
+night-light {
+    schedule "sunset"
+    temperature 3500
+}
+```
+
+`schedule` is `"off"` (default), `"sunset"` or `"times"`; `from` and `to` are the
+`"times"` hours (`"21:00"`, `"07:00"`); `temperature` is 1000 to 6500 kelvin (3500).
+See [Night light](session-tools.md#night-light).
+
 ## Other files
 
 Canopa keeps some settings outside `config.kdl`. Settings is the usual editor.
@@ -712,9 +730,9 @@ moving the pointer into the gap opens it into an arrow naming the next window, s
 it never takes clicks meant for the windows.
 When a panel appears or hides, the leftmost window in view keeps its place beside
 it.
-**Settings → Personalization → Window layout** writes this choice.
-Adjust gaps in **Settings → Personalization → Window layout** and animations in
-**Settings → Personalization → Motion**. Niri also reads custom `layout`, `window-rule`, `overview`, and `animations`
+**Settings → Windows** writes this choice, the gaps and how single applications
+open. Reduce animations in
+**Settings → Accessibility**. Niri also reads custom `layout`, `window-rule`, `overview`, and `animations`
 options from `niri-custom.kdl`.
 
 ## Known limitations

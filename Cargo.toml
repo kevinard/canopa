@@ -11,6 +11,7 @@ members = [
   "crates/canopa-greeter",
   "crates/canopa-polkit",
   "crates/canopa-pinentry",
+  "crates/canopa-screenshot",
   "crates/canopa-widgets",
   "crates/canopa-assets",
   "crates/canopa-capture",
@@ -105,6 +106,7 @@ qrcode = { version = "0.14", default-features = false }
 roxmltree = "0.20"
 resvg = "0.45.1"
 rodio = "0.22.2"
+pipewire = { version = "0.9.2", features = ["v0_3_64"] }
 rustix = { version = "1.1", features = ["event", "fs", "process", "rand"] }
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
@@ -125,7 +127,7 @@ wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 # Built from the compositor pin, like niri-ipc: the Shell speaks the protocol of the compositor it ships with.
-canopa-niri-protocol = { git = "https://github.com/kevinard/niri", rev = "9fd0033e8f89c5ff15a50f863349ca8903b307eb", features = ["client"] }
+canopa-niri-protocol = { git = "https://github.com/kevinard/niri", rev = "f1a11e6fa47915500f985f52f614e9dd255abf44", features = ["client"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 url = "2.5"
 base64 = "0.22"
@@ -162,7 +164,7 @@ iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev 
 iced_wayland_subscriber = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
 waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
 reis = { git = "https://github.com/kevinard/reis", rev = "c99f5a7195977bec7e4cc06861b7b3b447c75625" }
-niri-ipc = { git = "https://github.com/kevinard/niri", rev = "9fd0033e8f89c5ff15a50f863349ca8903b307eb" }
+niri-ipc = { git = "https://github.com/kevinard/niri", rev = "f1a11e6fa47915500f985f52f614e9dd255abf44" }
 
 # Keep file/line panic backtraces without duplicating full debugger data in
 # every integration-test executable. The test profile inherits these settings.

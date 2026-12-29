@@ -21,6 +21,7 @@ pub enum Page {
     DateTime,
     Notifications,
     DefaultApps,
+    Windows,
     Launcher,
     Shortcuts,
     Widgets,
@@ -111,7 +112,8 @@ pub enum Kind {
         documents: &'static [Document],
         apply: Apply,
     },
-    /// State comes from a system service and each change applies at once.
+    /// State comes from its owner (mostly a system service) and each change
+    /// applies at once.
     /// There is no footer; each control reports its own progress and errors.
     Live,
 }
@@ -156,6 +158,10 @@ pub static PAGES: &[Entry] = &[
             "arrangement",
             "profile",
             "dock",
+            "night light",
+            "blue light",
+            "color temperature",
+            "warm",
         ],
         kind: Kind::File {
             documents: &[Document::Displays],
@@ -181,6 +187,9 @@ pub static PAGES: &[Entry] = &[
             "tap to click",
             "natural scrolling",
             "left-handed",
+            "compose",
+            "caps lock",
+            "language",
         ],
         kind: Kind::File {
             documents: &[Document::Input],
@@ -320,11 +329,13 @@ pub static PAGES: &[Entry] = &[
             "clock",
             "text size",
             "font",
+            "icons",
+            "cursor",
             "motion",
             "animation",
         ],
         kind: Kind::File {
-            documents: &[Document::Common, Document::Niri],
+            documents: &[Document::Common],
             apply: Apply::Save,
         },
         hidden: false,
@@ -488,6 +499,9 @@ pub static PAGES: &[Entry] = &[
             "portal",
             "flatpak",
             "revoke",
+            "printing",
+            "lockdown",
+            "disable",
         ],
         kind: Kind::Live,
         hidden: false,
@@ -546,6 +560,26 @@ pub static PAGES: &[Entry] = &[
         hidden: false,
     },
     Entry {
+        page: Page::Windows,
+        id: "windows",
+        english: "Windows",
+        icon: "preferences-system-windows",
+        group: Group::Desktop,
+        keywords: &[
+            "window layout",
+            "gaps",
+            "columns",
+            "window width",
+            "maximized",
+            "floating",
+            "window rules",
+            "window bar",
+        ],
+        // Each choice is checked and applied by Niri at once.
+        kind: Kind::Live,
+        hidden: false,
+    },
+    Entry {
         page: Page::Launcher,
         id: "launcher",
         english: "Launcher",
@@ -577,6 +611,8 @@ pub static PAGES: &[Entry] = &[
             "hotkeys",
             "bindings",
             "keys",
+            "add shortcut",
+            "custom",
         ],
         kind: Kind::File {
             documents: &[Document::Shortcuts, Document::Niri],
@@ -623,6 +659,13 @@ pub static PAGES: &[Entry] = &[
             "disk",
             "storage",
             "firmware",
+            "firmware update",
+            "fwupd",
+            "bios",
+            "format",
+            "encrypt",
+            "usb",
+            "disks",
         ],
         kind: Kind::Live,
         hidden: false,
@@ -659,6 +702,7 @@ impl Entry {
             Page::Privacy => fl!("settings-page-privacy-title"),
             Page::Notifications => fl!("settings-page-notifications-title"),
             Page::DefaultApps => fl!("settings-page-default-apps-title"),
+            Page::Windows => fl!("settings-page-windows-title"),
             Page::Launcher => fl!("settings-page-launcher-title"),
             Page::Shortcuts => fl!("settings-page-shortcuts-title"),
             Page::Widgets => fl!("settings-page-widgets-title"),
@@ -686,6 +730,7 @@ impl Entry {
             Page::Privacy => fl!("settings-page-privacy-description"),
             Page::Notifications => fl!("settings-page-notifications-description"),
             Page::DefaultApps => fl!("settings-page-default-apps-description"),
+            Page::Windows => fl!("settings-page-windows-description"),
             Page::Launcher => fl!("settings-page-launcher-description"),
             Page::Shortcuts => fl!("settings-page-shortcuts-description"),
             Page::Widgets => fl!("settings-page-widgets-description"),
@@ -714,6 +759,7 @@ impl Entry {
             Page::Privacy => fl!("settings-page-privacy-keywords"),
             Page::Notifications => fl!("settings-page-notifications-keywords"),
             Page::DefaultApps => fl!("settings-page-default-apps-keywords"),
+            Page::Windows => fl!("settings-page-windows-keywords"),
             Page::Launcher => fl!("settings-page-launcher-keywords"),
             Page::Shortcuts => fl!("settings-page-shortcuts-keywords"),
             Page::Widgets => fl!("settings-page-widgets-keywords"),
@@ -786,6 +832,71 @@ impl std::str::FromStr for Page {
                 ids().collect::<Vec<_>>().join(", ")
             )
         })
+    }
+}
+
+/// The id of the Night light section.
+pub const NIGHT_LIGHT: &str = "night-light";
+
+/// Part of a page that launchers list and deep links open by its own id. The
+/// page shows it first.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Section {
+    /// Shares the page ids' namespace, and their promise to stay.
+    pub id: &'static str,
+    pub page: Page,
+    /// Lowercase English search terms beside the title.
+    pub keywords: &'static [&'static str],
+}
+
+pub static SECTIONS: &[Section] = &[Section {
+    id: NIGHT_LIGHT,
+    page: Page::Displays,
+    keywords: &[
+        "night light",
+        "blue light",
+        "color temperature",
+        "warm",
+        "sunset",
+    ],
+}];
+
+impl Section {
+    pub fn title(&self) -> String {
+        match self.id {
+            NIGHT_LIGHT => fl!("settings-night-light"),
+            id => unreachable!("section {id} has no title"),
+        }
+    }
+    pub fn description(&self) -> String {
+        match self.id {
+            NIGHT_LIGHT => fl!("settings-night-light-description"),
+            id => unreachable!("section {id} has no description"),
+        }
+    }
+}
+
+/// What a page id or a section id opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub page: Page,
+    pub section: Option<&'static Section>,
+}
+
+impl std::str::FromStr for Target {
+    type Err = String;
+
+    fn from_str(id: &str) -> Result<Self, String> {
+        match SECTIONS.iter().find(|section| section.id == id) {
+            Some(section) => Ok(Self {
+                page: section.page,
+                section: Some(section),
+            }),
+            None => id.parse().map(|page| Self {
+                page,
+                section: None,
+            }),
+        }
     }
 }
 
@@ -961,6 +1072,7 @@ mod tests {
             "bluetooth",
             "notifications",
             "default-apps",
+            "windows",
             "date-time",
             "about",
             "region",
@@ -996,6 +1108,7 @@ mod tests {
                 Page::About,
                 Page::Notifications,
                 Page::DefaultApps,
+                Page::Windows,
                 Page::Launcher,
                 Page::Shortcuts,
                 Page::Widgets,
