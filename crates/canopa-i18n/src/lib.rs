@@ -232,6 +232,7 @@ impl Loader {
         Messages {
             loader,
             pseudo: selection_is_pseudo(),
+            rtl: RTL.load(Ordering::Acquire),
         }
     }
 
@@ -296,12 +297,52 @@ fn selection_is_pseudo() -> bool {
 pub struct Messages<'a> {
     loader: &'a FluentLanguageLoader,
     pseudo: bool,
+    rtl: bool,
+}
+
+/// `text` with every line that holds right-to-left words also laid out from
+/// the right. A line takes the direction of its first letter, so one that
+/// opens with a name ("Orca غير مثبّت.") would run from the left instead; an
+/// invisible right-to-left mark in front of it settles that.
+fn right_to_left(text: String) -> String {
+    const MARK: char = '\u{200f}';
+    let is_rtl = |c: char| matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{feff}');
+    let opens_wrong = |line: &str| {
+        // What Fluent isolates (U+2068 to U+2069) has its own direction.
+        let mut isolated = 0;
+        line.chars().any(is_rtl)
+            && line
+                .chars()
+                .find(|c| {
+                    match c {
+                        '\u{2068}' => isolated += 1,
+                        '\u{2069}' => isolated -= 1,
+                        _ => {}
+                    }
+                    isolated == 0 && c.is_alphabetic()
+                })
+                .is_some_and(|c| !is_rtl(c))
+    };
+    if !text.lines().any(opens_wrong) {
+        return text;
+    }
+    text.split_inclusive('\n')
+        .map(|line| {
+            if opens_wrong(line) {
+                format!("{MARK}{line}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect()
 }
 
 impl Messages<'_> {
     fn finish(&self, text: String) -> String {
         if self.pseudo {
             pseudo::frame(&text)
+        } else if self.rtl {
+            right_to_left(text)
         } else {
             text
         }

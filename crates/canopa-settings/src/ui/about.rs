@@ -207,7 +207,7 @@ impl State {
     fn about_sections<'a>(&'a self, state: &'a AboutState) -> Element<'a, Message> {
         let info = &state.system;
         let name: Element<'_, Message> = match &state.host {
-            None => muted(fl!("settings-about-no-hostnamed-hint")),
+            None => kit::caption(fl!("settings-about-no-hostnamed-hint")),
             Some(host) => {
                 let current = host.pretty_or_static();
                 let typed = self.about_name.as_deref().unwrap_or(current);

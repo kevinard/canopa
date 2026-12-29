@@ -380,7 +380,7 @@ impl State {
                 }
                 kit::rows(rows)
             }
-            None => muted(fl!("settings-sound-alerts-unreadable")),
+            None => kit::caption(fl!("settings-sound-alerts-unreadable")),
         };
         column![
             self.sound

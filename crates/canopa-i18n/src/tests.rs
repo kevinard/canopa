@@ -66,6 +66,22 @@ fn plurals_follow_each_language() {
 }
 
 #[test]
+fn arabic_lines_read_from_the_right_even_when_a_name_opens_them() {
+    let mark = |text: &str| crate::right_to_left(text.to_owned());
+    assert_eq!(mark("غير متاح"), "غير متاح");
+    assert_eq!(mark("Orca غير مثبّت"), "\u{200f}Orca غير مثبّت");
+    assert_eq!(mark("تم\nWi-Fi متوقف"), "تم\n\u{200f}Wi-Fi متوقف");
+    // A name alone stays as it is, and an isolated value does not count.
+    assert_eq!(mark("Bluetooth"), "Bluetooth");
+    assert_eq!(
+        mark("\u{2068}Orca\u{2069} مفتوح"),
+        "\u{2068}Orca\u{2069} مفتوح"
+    );
+    let _guard = with("ar", "ar");
+    assert!(fl!("format-relative-now").chars().any(|c| c > '\u{600}'));
+}
+
+#[test]
 fn dates_and_times_follow_the_formats_locale() {
     let _guard = with("en", "en");
     assert_eq!(format::date(date()), "Nov 11, 2026");

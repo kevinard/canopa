@@ -24,10 +24,6 @@ pub(super) fn message(event: Event<RegionService>) -> Message {
     Message::Region(event)
 }
 
-fn muted<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
-    text(label).size(13).style(canopa_ui::muted).into()
-}
-
 fn fact<'a>(label: String, value: String) -> Element<'a, Message> {
     direction::row([
         text(label)
@@ -213,7 +209,7 @@ impl State {
             .and_then(|source| Input::read(source).ok())
             .unwrap_or_else(|| self.input.value.clone());
         let system: Element<'_, Message> = match &state.system {
-            None => muted(fl!("settings-region-no-localed")),
+            None => kit::caption(fl!("settings-region-no-localed")),
             Some(system) => {
                 let keyboard = if system.x11_layout.is_empty() {
                     fl!(

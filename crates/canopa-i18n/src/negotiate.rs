@@ -16,7 +16,7 @@ use unic_langid::LanguageIdentifier;
 
 /// The languages Canopa ships messages for. English is the source and the
 /// fallback for every message.
-pub const SHIPPED: &[&str] = &["en", "fr"];
+pub const SHIPPED: &[&str] = &["en", "fr", "ar"];
 
 /// Where a locale value came from; used to pair `LANGUAGE` with its locale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

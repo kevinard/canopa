@@ -494,6 +494,7 @@ settings-region-examples = Exemples
 settings-region-keyboard-detail = Écran de connexion : { $system }. Les vôtres : { $mine }.
 settings-region-system-permission = Les modifications du système demandent l’autorisation d’un administrateur.
 settings-language-name = { $code ->
+    [ar] arabe
     [fr] français
    *[en] anglais
 }

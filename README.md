@@ -21,7 +21,7 @@ needs on top of the compositor:
 
 All components share one configuration file, `~/.config/canopa/config.kdl`, one
 appearance (dark or light theme with an accent color) and one set of translations
-(English and French).
+(English, French and Arabic).
 
 ## Install
 

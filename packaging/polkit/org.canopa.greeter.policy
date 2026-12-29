@@ -7,8 +7,10 @@
   <action id="org.canopa.greeter.set-login-displays">
     <description>Set the login screen's display layout</description>
     <description xml:lang="fr">Définir la disposition des écrans de l’écran de connexion</description>
+    <description xml:lang="ar">ضبط ترتيب الشاشات في شاشة تسجيل الدخول</description>
     <message>Authentication is required to change the display layout of the login screen</message>
     <message xml:lang="fr">Une authentification est nécessaire pour modifier la disposition des écrans de l’écran de connexion</message>
+    <message xml:lang="ar">المصادقة مطلوبة لتغيير ترتيب الشاشات في شاشة تسجيل الدخول</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
