@@ -201,7 +201,7 @@ enum Message {
     NetworkForm(network::Edit),
     /// The default input's peak level, while the Sound page is shown.
     Level(Option<f32>),
-    AlertSounds(bool),
+    AlertSounds(crate::sound::AlertSounds),
     AlertSoundsStored(Result<(Snapshot, Snapshot), String>),
     LidClose(canopa_services::power_switches::LidAction),
     /// Leave the power button to logind (`true`) or to Niri's suspend.
@@ -302,7 +302,9 @@ struct State {
     privacy: privacy::PrivacyPage,
     printers: printers::PrintersPage,
     input_level: Option<f32>,
-    alert_sounds: Option<bool>,
+    /// As chosen here, which can be ahead of the file while `alerts_saving`.
+    alert_sounds: Option<crate::sound::AlertSounds>,
+    alerts_saving: bool,
     profile: String,
     idle_status: String,
     idle_available: bool,
@@ -586,6 +588,7 @@ impl State {
             printers: live_page::LivePage::new(Default::default()),
             input_level: None,
             alert_sounds: None,
+            alerts_saving: false,
             profile: "none".into(),
             idle_status: fl!("settings-idle-connecting"),
             idle_available: false,
@@ -1499,19 +1502,22 @@ impl State {
                 self.default_apps_query = query.chars().take(100).collect();
             }
             Message::Level(level) if self.page == Page::Sound => self.input_level = level,
-            Message::AlertSounds(enabled) if !self.busy && self.trial.is_none() => {
-                self.busy = true;
-                self.notice.clear();
-                let paths = self.paths.clone();
-                return task(
-                    move || crate::sound::set_alert_sounds(&paths, enabled),
-                    Message::AlertSoundsStored,
-                );
+            Message::AlertSounds(alerts)
+                if (!self.busy || self.alerts_saving) && self.trial.is_none() =>
+            {
+                self.alert_sounds = Some(alerts);
+                // Dragging sends many changes. Only the last one is saved after
+                // the save that is running.
+                if !self.alerts_saving {
+                    return self.save_alert_sounds(alerts);
+                }
             }
             Message::AlertSoundsStored(result) => {
                 self.busy = false;
+                self.alerts_saving = false;
                 match result {
                     Ok((previous, saved)) => {
+                        let wanted = self.alert_sounds;
                         self.alert_sounds = crate::sound::alert_sounds(&saved.text).ok();
                         self.notice = fl!("settings-alert-sounds-updated");
                         self.document_saved(
@@ -1519,8 +1525,15 @@ impl State {
                             Document::Common,
                             Some((&previous, &saved)),
                         );
+                        if let Some(wanted) = wanted.filter(|_| wanted != self.alert_sounds) {
+                            self.alert_sounds = Some(wanted);
+                            return self.save_alert_sounds(wanted);
+                        }
                     }
-                    Err(error) => self.notice = error,
+                    Err(error) => {
+                        self.notice = error;
+                        self.read_alert_sounds();
+                    }
                 }
             }
             Message::LidClose(action) => self.power_choices.value.lid_close = action,
@@ -1900,6 +1913,21 @@ impl State {
         }
     }
     /// Show `page`, loading what it needs.
+    fn save_alert_sounds(&mut self, alerts: crate::sound::AlertSounds) -> Task<Message> {
+        self.busy = true;
+        self.alerts_saving = true;
+        self.notice.clear();
+        let paths = self.paths.clone();
+        task(
+            move || crate::sound::set_alert_sounds(&paths, alerts),
+            Message::AlertSoundsStored,
+        )
+    }
+    fn read_alert_sounds(&mut self) {
+        self.alert_sounds = Snapshot::load(self.paths.common())
+            .ok()
+            .and_then(|source| crate::sound::alert_sounds(&source.text).ok());
+    }
     fn open_page(&mut self, page: Page) -> Task<Message> {
         if page != self.page {
             // Typed passwords do not outlive the page, and one page's
@@ -1924,10 +1952,8 @@ impl State {
         }
         self.idle_available = false;
         self.input_level = None;
-        if page == Page::Sound {
-            self.alert_sounds = Snapshot::load(self.paths.common())
-                .ok()
-                .and_then(|source| crate::sound::alert_sounds(&source.text).ok());
+        if page == Page::Sound && !self.alerts_saving {
+            self.read_alert_sounds();
         }
         if page == Page::Launcher && reread {
             return self.reload_page();
@@ -4631,6 +4657,32 @@ mod tests {
         assert!(state.closing);
         let _ = state.update(Message::ConfirmClose(false));
         assert!(!state.closing && state.personal.dirty());
+    }
+
+    #[test]
+    fn dragging_the_alert_volume_saves_the_last_value_after_the_running_save() {
+        let (root, mut state) = fresh();
+        let _ = state.update(Message::Page(Page::Sound));
+        let volume = |volume| crate::sound::AlertSounds {
+            enabled: true,
+            volume,
+        };
+        let stored = |text: &str| {
+            let path = root.path().join("stored.kdl");
+            std::fs::write(&path, text).unwrap();
+            let snapshot = Snapshot::load(path).unwrap();
+            Message::AlertSoundsStored(Ok((snapshot.clone(), snapshot)))
+        };
+        let _ = state.update(Message::AlertSounds(volume(80)));
+        let _ = state.update(Message::AlertSounds(volume(60)));
+        let _ = state.update(Message::AlertSounds(volume(40)));
+        assert_eq!(state.alert_sounds, Some(volume(40)));
+
+        let _ = state.update(stored("notifications { sound volume=80; }"));
+        assert!(state.alerts_saving, "the last value was not saved");
+        assert_eq!(state.alert_sounds, Some(volume(40)));
+        let _ = state.update(stored("notifications { sound volume=40; }"));
+        assert!(!state.alerts_saving && !state.busy);
     }
 
     #[test]

@@ -524,7 +524,8 @@ change the result.
   non-interactive full-screen request then completes without review.
   Interactive requests, areas, windows and colors are always reviewed.
 
-Screen and Area need a compositor with `wlr-screencopy` v3 and `xdg-output` v2.
+Screen and Area need a compositor with `ext-image-copy-capture-v1` (including its
+output sources) or `wlr-screencopy` v3, and with `xdg-output` v2.
 Several outputs are combined at the highest pixel density with transparent gaps.
 Screenshots never touch the clipboard.
 

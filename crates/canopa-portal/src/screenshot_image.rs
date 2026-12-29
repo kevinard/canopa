@@ -80,10 +80,15 @@ impl Snapshot {
             drop(original);
             let mut metadata = Vec::new();
             let mut offset = 0;
-            for frame in frames {
+            for (index, frame) in frames.into_iter().enumerate() {
                 let (width, height) = frame.pixels.dimensions();
+                let name = if frame.name.is_empty() {
+                    fl!("portal-display-numbered", number = index.saturating_add(1))
+                } else {
+                    frame.name
+                };
                 metadata.push(Frame {
-                    name: frame.name,
+                    name,
                     logical: frame.logical,
                     width,
                     height,

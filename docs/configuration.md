@@ -490,7 +490,7 @@ notifications {
         break-through alarms=#true calls=#true
         suppress fullscreen=#true screen-sharing=#true
     }
-    sound enabled=#true theme="freedesktop" default="message-new-instant"
+    sound enabled=#true theme="freedesktop" default="message-new-instant" volume=100
     cooldown limit=5 seconds=10
     icons scale=1
     banners { position "top-end"; ui { margin 4 0; }; }
@@ -502,7 +502,7 @@ notifications {
 | `rule ["ID"]` (repeatable) | `app=` (required), `outcome=` `"allow"`/`"shown"`, `"silence"`/`"silenced"` or `"drop"`/`"dropped"` (required), `category=`, `urgency=` `"low"`/`"normal"`/`"critical"` | none |
 | `app "ID"` (repeatable, up to 1024) | `sound=` bool, `lock-screen=` `"hidden"`, `"name-only"` or `"content"` | sound on, `"name-only"` |
 | `do-not-disturb { schedule …; break-through …; suppress …; }` | `schedule from="HH:MM" to="HH:MM" days="mon … sun"`; `break-through alarms= calls=`; `suppress fullscreen= screen-sharing=` | no schedule, no break-through, both suppressions on |
-| `sound` | `enabled=`, `theme=`, `default=` | `#true`, `"freedesktop"`, `"message-new-instant"` |
+| `sound` | `enabled=`, `theme=`, `default=`, `volume=` 0–100 | `#true`, `"freedesktop"`, `"message-new-instant"`, 100 |
 | `cooldown` | `enabled=`, `limit=` 1–100 (notifications one application may show), `seconds=` 1–3600 (within this time) | `#true`, 5, 10 |
 | `icons` | `theme=` (icon theme name), `scale=` 1–8 | the desktop icon theme, 1 |
 | `banners { position; ui; }` | `position` `"top-start"`, `"top-end"`, `"bottom-start"`, `"bottom-end"` | `"bottom-start"` |

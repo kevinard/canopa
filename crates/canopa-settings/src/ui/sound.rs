@@ -1,10 +1,10 @@
 //! The Sound page: outputs and inputs with default, volume, mute and balance,
 //! application streams, card profiles, a microphone level meter while the
-//! page is shown, and the notification sound switch.
+//! page is shown, and the notification sounds.
 use super::{Message, State, adjust, kit, live_page::LivePage, pick, settings_group, toggle};
 use crate::{
     live::Event,
-    sound::{SoundAction, SoundService},
+    sound::{AlertSounds, SoundAction, SoundService},
 };
 use canopa_services::audio::{AudioDevice, AudioSnapshot, DeviceKind, StreamKind};
 use canopa_ui::accessibility::{Node, semantic};
@@ -350,12 +350,36 @@ impl State {
 
     pub(super) fn sound_view(&self) -> Element<'_, Message> {
         let alerts: Element<'_, Message> = match self.alert_sounds {
-            Some(enabled) => toggle(
-                "sound-alerts",
-                fl!("settings-sound-alerts-toggle"),
-                enabled,
-                Message::AlertSounds(!enabled),
-            ),
+            Some(alerts) => {
+                let mut rows = vec![toggle(
+                    "sound-alerts",
+                    fl!("settings-sound-alerts-toggle"),
+                    alerts.enabled,
+                    Message::AlertSounds(AlertSounds {
+                        enabled: !alerts.enabled,
+                        ..alerts
+                    }),
+                )];
+                if alerts.enabled {
+                    rows.push(kit::slider_row(
+                        fl!("settings-sound-volume-label"),
+                        canopa_i18n::format::percent(f64::from(alerts.volume)),
+                        adjust(
+                            "sound-alerts-volume",
+                            0.0..=100.,
+                            f64::from(alerts.volume),
+                            5.,
+                            move |volume| {
+                                Message::AlertSounds(AlertSounds {
+                                    volume: volume.round() as u8,
+                                    ..alerts
+                                })
+                            },
+                        ),
+                    ));
+                }
+                kit::rows(rows)
+            }
             None => muted(fl!("settings-sound-alerts-unreadable")),
         };
         column![
