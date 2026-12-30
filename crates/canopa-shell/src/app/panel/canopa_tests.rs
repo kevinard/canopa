@@ -251,7 +251,7 @@ fn v1_background_updates_keep_the_existing_panel_window() {
 }
 
 #[test]
-fn provider_replacement_during_entry_reveals_new_controls_in_the_same_window() {
+fn provider_replacement_during_entry_shows_new_controls_without_ending_it() {
     use crate::surface::panel_motion::Presentation;
     let document = |id: &str| ExternalPanelDocument::Elements {
         elements: vec![ExternalPanelElement::Button {
@@ -271,12 +271,14 @@ fn provider_replacement_during_entry_reveals_new_controls_in_the_same_window() {
         app.foreground.panel_presentation(window),
         Presentation::Animated(_)
     ));
+    let captured = app.panel_revision;
     provider_update(&mut app, document("new"));
+    assert_ne!(app.panel_revision, captured, "the entry captures it again");
     assert_eq!(app.foreground.active_panel_window(), Some(window));
-    assert_eq!(
+    assert!(matches!(
         app.foreground.panel_presentation(window),
-        Presentation::Still
-    );
+        Presentation::Animated(_)
+    ));
     assert!(
         matches!(&displayed_content(&app).elements()[0], ExternalPanelElement::Button { id, .. } if id == "new")
     );

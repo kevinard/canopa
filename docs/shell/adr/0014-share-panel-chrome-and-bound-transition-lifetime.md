@@ -22,8 +22,13 @@ completion or a one-shot timeout removes it. Both identify the window; stale
 completion cannot remove new content. Replacement and origin removal discard it.
 
 Iced's renderer has no group-opacity primitive. A root widget therefore captures
-the panel once per transition at the window's scale and presents that image with
-translation and opacity. The live widget tree is retained for focus and scrolling;
+the panel at the window's scale and presents that image with translation and
+opacity. It captures once per transition. An entry captures again only when the
+panel's content may have changed: the App handled a message that can change a
+panel, or a widget asked to be redrawn, laid out again or moved focus. An exit
+keeps the content it had when it began to leave. Each capture is loaded into the
+renderer before it is drawn, because wgpu otherwise uploads an image of 2 MiB or
+more in the background and draws nothing until it is there. The live widget tree is retained for focus and scrolling;
 resting panels render directly and release the capture. Captures are capped at
 8,388,608 pixels (32 MiB of RGBA); larger surfaces render directly without motion. GPU
 working allocations are additional. This avoids a new renderer fork and per-frame
@@ -31,8 +36,8 @@ surface resizing, at the cost of a synchronous capture on transition start.
 
 Mouse/touch hit testing uses the inverse transform of the last displayed frame.
 Typing and scrolling settle entry immediately, and pointer release settles it
-after dispatching to the visible control. In-place provider updates also settle
-entry so new controls cannot sit behind an obsolete bitmap. Frames are requested
+after dispatching to the visible control. In-place content updates are captured
+again, so new controls never sit behind an obsolete bitmap. Frames are requested
 only while transitioning; no permanent animation subscription is introduced.
 
 The private desktop harness in `scripts/verify-panel-motion.py` warms the software renderer, then samples deliberately
