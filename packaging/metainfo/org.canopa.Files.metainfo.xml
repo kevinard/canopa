@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.canopa.Files</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Canopa Files</name>
+  <name xml:lang="fr">Fichiers Canopa</name>
+  <name xml:lang="ar">ملفات Canopa</name>
+  <summary>Browse and manage local files</summary>
+  <summary xml:lang="fr">Parcourir et gérer les fichiers locaux</summary>
+  <summary xml:lang="ar">تصفّح الملفات المحلية وإدارتها</summary>
+  <developer id="org.canopa">
+    <name>Canopa</name>
+  </developer>
+  <description>
+    <p>Canopa Files browses local folders, removable drives, network shares, phones and cameras. It is built for tiled windows, and every command works from the keyboard.</p>
+    <p xml:lang="fr">Fichiers Canopa parcourt les dossiers locaux, les disques amovibles, les partages réseau, les téléphones et les appareils photo. L’application est conçue pour les fenêtres en mosaïque, et chaque commande est utilisable au clavier.</p>
+    <p xml:lang="ar">يتصفّح تطبيق ملفات Canopa المجلدات المحلية والأقراص القابلة للإزالة والمشاركات الشبكية والهواتف والكاميرات. صُمّم للنوافذ المتجاورة، ويمكن تنفيذ كل أمر من لوحة المفاتيح.</p>
+    <ul>
+      <li>Column, list and icon views, with tabs</li>
+      <li xml:lang="fr">Affichages en colonnes, en liste et en icônes, avec des onglets</li>
+      <li xml:lang="ar">عرض بالأعمدة أو كقائمة أو كأيقونات، مع ألسنة</li>
+      <li>Quick Look previews of images, videos, PDF documents and text</li>
+      <li xml:lang="fr">Aperçu rapide des images, des vidéos, des documents PDF et du texte</li>
+      <li xml:lang="ar">معاينة سريعة للصور والفيديو ومستندات PDF والنصوص</li>
+      <li>Undo for copies, moves, renames and the trash, even after a restart</li>
+      <li xml:lang="fr">Annulation des copies, des déplacements, des renommages et des mises à la corbeille, même après un redémarrage</li>
+      <li xml:lang="ar">التراجع عن النسخ والنقل وإعادة التسمية والحذف إلى المهملات، حتى بعد إعادة التشغيل</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">org.canopa.Files.desktop</launchable>
+  <url type="homepage">https://github.com/kevinard/canopa</url>
+  <url type="bugtracker">https://github.com/kevinard/canopa/issues</url>
+  <url type="vcs-browser">https://github.com/kevinard/canopa</url>
+  <provides>
+    <binary>canopa-files</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+</component>

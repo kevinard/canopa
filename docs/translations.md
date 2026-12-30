@@ -154,7 +154,8 @@ not shown to people (a protocol string, a brand name, a debug tool) goes in
    (`machine-assisted, needs review` until a fluent speaker has read it).
 3. Add `Name[<tag>]`, `GenericName[<tag>]`, `Comment[<tag>]` and
    `Keywords[<tag>]` to the desktop entries in `packaging/applications/` and
-   the session entries in `packaging/wayland-sessions/` and `packaging/system/`.
+   the session entries in `packaging/wayland-sessions/` and `packaging/system/`,
+   and `xml:lang="<tag>"` texts to the files in `packaging/metainfo/`.
 4. Run the workspace tests: every crate's `check_catalog` test covers the new
    files. For a right-to-left language, also look at the main windows with
    `CANOPA_LANGUAGE=<tag>`, and use `CANOPA_PSEUDO_LOCALE=1` to compare.

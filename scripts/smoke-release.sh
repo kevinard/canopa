@@ -36,6 +36,8 @@ test -s "$bundle/share/canopa-files/LICENSE-APACHE"
 test -s "$bundle/share/canopa/files.md"
 desktop-file-validate "$bundle/share/applications/org.canopa.Files.desktop"
 desktop-file-validate "$bundle/share/applications/org.canopa.Settings.desktop"
+test -s "$bundle/share/metainfo/org.canopa.Files.metainfo.xml"
+test -s "$bundle/share/metainfo/org.canopa.Settings.metainfo.xml"
 "$bundle/bin/canopa-settings" --help > /dev/null
 desktop-file-validate "$bundle/share/applications/org.canopa.Screenshot.desktop"
 "$bundle/bin/canopa-screenshot" --help > /dev/null
@@ -214,8 +216,9 @@ result = subprocess.run([sys.argv[1]],
                              'CANOPA_WIFI_PROVIDER_BACKEND': 'none'}, check=True)
 message = initial_v5(result.stdout)
 assert message['protocol_version'] == 5 and message['revision'] == 1
-assert message['content']['kind'] == 'form'
-assert message['content']['body']['elements'][0]['title'] == 'Wi-Fi unavailable'
+assert message['content']['kind'] == 'rich'
+assert message['content']['body']['title'] == 'Wi-Fi'
+assert 'NetworkManager' in message['content']['body']['error']
 result = subprocess.run([sys.argv[2], '--protocol', 'canopa-v5'],
                         input=b'{"type":"close","protocol_version":5}\n',
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
