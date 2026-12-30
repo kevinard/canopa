@@ -18,9 +18,14 @@ pub struct Request {
     pub prompt: String,
     pub ok: String,
     pub cancel: String,
+    /// The agent worded the refusal itself, so it is an answer to a question.
+    pub own_cancel: bool,
     pub notok: String,
     pub error: String,
     pub repeat: Option<String>,
+    /// The caller asks again before it takes an empty new passphrase, as GnuPG
+    /// does.
+    pub confirms_empty: bool,
     pub repeat_error: String,
     pub timeout: u64,
     pub focus_cancel: bool,
@@ -46,9 +51,11 @@ impl Default for Request {
             prompt: fl!("pinentry-default-prompt"),
             ok: fl!("pinentry-default-ok"),
             cancel: fl!("pinentry-default-cancel"),
+            own_cancel: false,
             notok: String::new(),
             error: String::new(),
             repeat: None,
+            confirms_empty: true,
             repeat_error: fl!("pinentry-default-repeat-error"),
             timeout: 120,
             focus_cancel: false,
@@ -61,6 +68,18 @@ impl Default for Request {
             constraints_hint_short: String::new(),
             owner: None,
             requester: None,
+        }
+    }
+}
+impl Request {
+    /// What GnuPG sends to unlock a key, for previews.
+    pub fn sample() -> Self {
+        Self {
+            description: "Please enter the passphrase to unlock the OpenPGP secret key:\n\"Alex Morgan <alex@example.org>\"\n255-bit EDDSA key, ID C6C41BA52B00921E,\ncreated 2024-03-02.\n".into(),
+            prompt: "Passphrase:".into(),
+            ok: "OK".into(),
+            requester: Some("git".into()),
+            ..Default::default()
         }
     }
 }
@@ -199,7 +218,10 @@ pub fn serve_agent(
             "SETTITLE" => request.title = value,
             "SETPROMPT" => request.prompt = value,
             "SETOK" => request.ok = value,
-            "SETCANCEL" => request.cancel = value,
+            "SETCANCEL" => {
+                request.cancel = value;
+                request.own_cancel = true;
+            }
             "SETNOTOK" => request.notok = value,
             "SETERROR" => request.error = value,
             "SETREPEAT" => request.repeat = Some(value),

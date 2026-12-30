@@ -101,38 +101,31 @@ def verify(binary,session):
     painted(colors[1],colors[1],'slideshow-timer.png')
     ctl('stop-slideshow');assert ctl('status')['slideshow'] is None
     stop();start();painted(colors[1],colors[1],'stopped-slide-restored.png')
-    # The visual picker renders monitor-aspect previews without changing assignments.
-    def node(name,*args):return a11y.request(session,'--window','Canopa Wallpaper','--name',name,*args)
+    # The picker applies a choice at once, to every display or one of them, and can revert it.
+    def node(name,*args):return a11y.request(session,'--window','Wallpaper','--name',name,*args)
     def picker(image,label):
         process=session.start([str(binary),'pick',str(image)],label+'.log')
-        node('Apply wallpaper')
+        node('Revert')
         return process
     def close_picker(process):
-        node('Close','--click');assert process.wait(timeout=8)==0;session.processes.remove(process)
-    def preview(color,name):
-        def visible():
-            image=session.capture(name)
-            pixels=image.get_flattened_data() if hasattr(image,'get_flattened_data') else image.getdata()
-            return sum(tuple(pixel[:3])==color for pixel in pixels)>5000
-        session.wait_for(visible,'rendered monitor preview')
-    selected=picker(red,'picker-cancel')
-    preview(colors[0],'picker-all-preview.png')
-    assert all(Path(o['background']['image']).name=='02.png' for o in outputs())
-    close_picker(selected);painted(colors[1],colors[1],'picker-cancel-preserves.png')
-    selected=picker(gold,'picker-apply')
-    preview(colors[2],'picker-gold-preview.png')
-    node('Monitor: All monitors   · ↑/↓','--click')
-    node('Monitor: HEADLESS-1   · ↑/↓','--click')
-    node('Monitor: HEADLESS-2   · ↑/↓')
-    for fit in ['Fill','Fit','Stretch','Center']:
-        node('Fit: '+fit+'   · F','--click')
-    preview(colors[2],'picker-selected-preview.png')
-    node('Apply wallpaper','--click')
-    session.wait_for(lambda:any(o['name']=='HEADLESS-2' and o['background']['image']==str(gold) for o in outputs()),'picker apply to selected display')
-    close_picker(selected);painted(colors[1],colors[2],'picker-selected-applied.png')
-    selected=picker(slides/'03.png','picker-invalid')
-    time.sleep(.3);node('Apply wallpaper','--click');time.sleep(.2)
-    close_picker(selected);painted(colors[1],colors[2],'picker-invalid-preserves.png')
+        session.run([str(keyboard),'key','Escape']);assert process.wait(timeout=8)==0;session.processes.remove(process)
+    def background(output):return next(o['background'] for o in outputs() if o['name']==output)
+    def shows(output,image):return Path(background(output)['image'] or '')==image
+    opened=picker(images,'picker-browse')
+    time.sleep(1);assert all(shows(o['name'],slides/'02.png') for o in outputs())
+    close_picker(opened);painted(colors[1],colors[1],'picker-close-preserves.png')
+    opened=picker(gold,'picker-named')
+    session.wait_for(lambda:shows('HEADLESS-1',gold) and shows('HEADLESS-2',gold),'named picture on every display')
+    node('Revert','--click')
+    session.wait_for(lambda:shows('HEADLESS-1',slides/'02.png') and shows('HEADLESS-2',slides/'02.png'),'reverted choice')
+    node('Virtual display (HEADLESS-2)','--click');node('Gold','--click')
+    session.wait_for(lambda:shows('HEADLESS-2',gold),'choice for one display')
+    assert shows('HEADLESS-1',slides/'02.png')
+    for fit in ['Fit','Stretch','Center','Fill']:
+        node(fit,'--click');session.wait_for(lambda:background('HEADLESS-2')['fit']==fit.lower(),'fit '+fit)
+    close_picker(opened);painted(colors[1],colors[2],'picker-chosen.png')
+    opened=picker(slides/'03.png','picker-invalid');node('03 cannot be shown. Choose another picture.')
+    close_picker(opened);painted(colors[1],colors[2],'picker-invalid-preserves.png')
     time.sleep(.5)
     def ticks():return sum(map(int,Path(f'/proc/{daemon.pid}/stat').read_text().split(') ',1)[1].split()[11:13]))
     before=ticks();time.sleep(2);idle_ticks=ticks()-before;assert idle_ticks<=1,idle_ticks
@@ -143,7 +136,7 @@ def verify(binary,session):
         'atomic image replacement is watched','invalid changed image preserves displayed pixels','image recovery is watched',
         'configuration updates preserve manual overlay','invalid configuration preserves pixels','explicit reload restores configured assignments',
         'output retirement and reappearance','assignment while output absent','optional slideshow starts and advances','invalid slide rollback',
-        'bad slide is skipped on subsequent advance','timer advances slideshow','stop removes timer and retains image across restart','no idle polling CPU ticks','visual all-monitor previews','preview/cancel leaves assignments intact','monitor selector and fit controls','picker applies only to selected monitor','invalid picker image cannot apply','native accessible picker controls','PAM and authenticated unlock while another monitor sleeps','second-resolution clock does not stall the active output','lock output retirement and reappearance']}
+        'bad slide is skipped on subsequent advance','timer advances slideshow','stop removes timer and retains image across restart','no idle polling CPU ticks','closing the picker leaves assignments intact','a named picture applies at once','revert restores the opening choices','display selector and fit controls','picker applies only to the selected display','invalid picker image cannot apply','native accessible picker controls','PAM and authenticated unlock while another monitor sleeps','second-resolution clock does not stall the active output','lock output retirement and reappearance']}
     (session.output/'summary.json').write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2))
 
 def verify_lock_outputs(binary,session,keyboard):

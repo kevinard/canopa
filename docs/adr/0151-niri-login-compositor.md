@@ -49,8 +49,8 @@ The handoff is made as smooth as greetd allows:
 - `canopa-login` no longer depends on Cage; it installs the display helper and
   its polkit action. The greeter's configuration and authentication are unchanged.
 - The login screen shows on the focused output only; other outputs show the
-  background colour. Built-in touchpad workspace gestures can scroll the greeter
-  out of view until the user swipes back.
+  background colour. Built-in touchpad gestures can scroll the greeter
+  out of view or open the overview; the reporter keeps running in Niri and undoes both.
 - Niri uses more memory than Cage for the same greeter.
 - Whether the last frame survives until the session's first frame depends on the
   kernel (CLOSEFB, Linux 6.9), on fbcon and on greetd switching the VT to text

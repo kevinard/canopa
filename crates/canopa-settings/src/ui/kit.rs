@@ -1,8 +1,13 @@
 //! Settings' visual vocabulary: the type scale, sections and cards, buttons,
 //! fields and the page glyphs. Pages compose these instead of styling
-//! widgets themselves, so every page reads the same way.
+//! widgets themselves, so every page reads the same way. What other Canopa
+//! windows draw too lives in `canopa_ui::controls`.
 use super::Message;
 use canopa_ui::colors;
+pub(super) use canopa_ui::controls::{
+    CARD_RADIUS, CONTROL_RADIUS, Treatment, blend, button_style, hairline, on_selection, selection,
+};
+use canopa_ui::controls::{dark, field_surface, segment_track};
 use canopa_ui::direction;
 use iced::{
     Alignment, Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector,
@@ -23,8 +28,6 @@ pub(super) mod size {
 }
 /// The widest a page's content column grows; wider windows centre it.
 pub(super) const CONTENT_WIDTH: f32 = 680.0;
-pub(super) const CARD_RADIUS: f32 = 12.0;
-pub(super) const CONTROL_RADIUS: f32 = 8.0;
 /// Horizontal inset of a card's rows.
 pub(super) const ROW_PADDING: [u16; 2] = [12, 16];
 /// The least height of a row's content inside a card.
@@ -49,23 +52,6 @@ pub(super) fn strong_font(weight: Weight) -> Font {
     Font { weight, ..font() }
 }
 
-/// `from` moved `amount` of the way toward `to`, opaque.
-pub(super) fn blend(from: Color, to: Color, amount: f32) -> Color {
-    Color {
-        r: from.r + (to.r - from.r) * amount,
-        g: from.g + (to.g - from.g) * amount,
-        b: from.b + (to.b - from.b) * amount,
-        a: 1.0,
-    }
-}
-fn dark(theme: &Theme) -> bool {
-    theme.extended_palette().is_dark
-}
-/// A divider quiet enough to separate rows inside a card.
-pub(super) fn hairline(theme: &Theme) -> Color {
-    let p = colors(theme);
-    blend(p.surface, p.border, if dark(theme) { 0.45 } else { 0.5 })
-}
 /// A switch whose off state still reads against a card.
 pub(super) fn switch_style(
     theme: &Theme,
@@ -114,29 +100,6 @@ pub(super) fn footer<'a>(actions: iced::widget::Row<'a, Message>) -> Element<'a,
         })
         .into()
 }
-/// The accent washed into a surface: selected rows and segments.
-pub(super) fn selection(theme: &Theme) -> Color {
-    let p = colors(theme);
-    blend(p.surface, p.accent, if dark(theme) { 0.26 } else { 0.2 })
-}
-/// Foreground for text drawn on [`selection`]: the accent when it reads
-/// there, the text colour otherwise.
-pub(super) fn on_selection(theme: &Theme) -> Color {
-    let p = colors(theme);
-    let rgb = |c: Color| {
-        canopa_theme::Rgb(
-            (c.r * 255.0).round() as u8,
-            (c.g * 255.0).round() as u8,
-            (c.b * 255.0).round() as u8,
-        )
-    };
-    if rgb(p.accent).contrast(rgb(selection(theme))) >= 4.5 {
-        p.accent
-    } else {
-        p.text
-    }
-}
-
 pub(super) fn card(theme: &Theme) -> container::Style {
     let p = colors(theme);
     container::Style {
@@ -290,18 +253,7 @@ pub(super) fn segmented<'a>(
 ) -> Element<'a, Message> {
     container(direction::row(segments).spacing(2))
         .padding(3)
-        .style(|theme: &Theme| {
-            let p = colors(theme);
-            container::Style {
-                background: Some(field_surface(theme).into()),
-                border: Border {
-                    color: blend(hairline(theme), p.border, 0.2),
-                    width: 1.0,
-                    radius: (CONTROL_RADIUS + 2.0).into(),
-                },
-                ..Default::default()
-            }
-        })
+        .style(segment_track)
         .into()
 }
 
@@ -539,106 +491,6 @@ pub(super) fn caption<'a>(value: impl Into<String>) -> Element<'a, Message> {
         .into()
 }
 
-/// How a push button presents itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Treatment {
-    /// The one action a section or page leads with.
-    Primary,
-    /// Every other action: a filled, outlined button.
-    Secondary,
-    /// The chosen segment of a segmented control.
-    Selected,
-    /// An action that removes or forgets something.
-    Destructive,
-    /// A borderless action inside dense rows.
-    Flat,
-}
-impl From<canopa_ui::Action> for Treatment {
-    fn from(action: canopa_ui::Action) -> Self {
-        match action {
-            canopa_ui::Action::Primary => Treatment::Primary,
-            canopa_ui::Action::Normal => Treatment::Secondary,
-            canopa_ui::Action::Quiet => Treatment::Secondary,
-            canopa_ui::Action::Destructive => Treatment::Destructive,
-        }
-    }
-}
-
-pub(super) fn button_style(
-    theme: &Theme,
-    status: button::Status,
-    treatment: Treatment,
-) -> button::Style {
-    let p = colors(theme);
-    let disabled = status == button::Status::Disabled;
-    let hovered = status == button::Status::Hovered;
-    let pressed = status == button::Status::Pressed;
-    let lean = if pressed {
-        0.14
-    } else if hovered {
-        0.08
-    } else {
-        0.0
-    };
-    let (background, foreground, border) = match treatment {
-        // Unavailable actions lose their fill and most of their contrast.
-        // A faint fill without a border: plainly not pressable.
-        _ if disabled && treatment != Treatment::Selected => (
-            blend(p.surface, p.text, 0.04),
-            p.disabled,
-            Color::TRANSPARENT,
-        ),
-        Treatment::Primary => (
-            blend(p.accent, p.text, lean * if dark(theme) { 1.6 } else { 0.9 }),
-            p.on_accent,
-            Color::TRANSPARENT,
-        ),
-        Treatment::Selected => (
-            selection(theme),
-            on_selection(theme),
-            blend(p.surface, p.accent, 0.5),
-        ),
-        Treatment::Secondary | Treatment::Destructive => (
-            blend(p.raised, p.text, lean),
-            if disabled {
-                p.disabled
-            } else if treatment == Treatment::Destructive {
-                p.danger
-            } else {
-                p.text
-            },
-            if disabled {
-                hairline(theme)
-            } else {
-                blend(p.raised, p.border, 0.45)
-            },
-        ),
-        Treatment::Flat => (
-            if lean > 0.0 {
-                blend(p.surface, p.text, lean * 0.8)
-            } else {
-                Color::TRANSPARENT
-            },
-            if disabled { p.disabled } else { p.text },
-            Color::TRANSPARENT,
-        ),
-    };
-    button::Style {
-        background: Some(background.into()),
-        text_color: foreground,
-        border: Border {
-            color: border,
-            width: if border == Color::TRANSPARENT {
-                0.0
-            } else {
-                1.0
-            },
-            radius: CONTROL_RADIUS.into(),
-        },
-        ..Default::default()
-    }
-}
-
 /// A sidebar entry: a quiet row, filled with the accent wash when selected.
 pub(super) fn navigation_style(
     theme: &Theme,
@@ -668,16 +520,6 @@ pub(super) fn navigation_style(
             ..Default::default()
         },
         ..Default::default()
-    }
-}
-
-/// The surface of a text field and a closed pick list.
-fn field_surface(theme: &Theme) -> Color {
-    let p = colors(theme);
-    if dark(theme) {
-        blend(p.background, p.surface, 0.55)
-    } else {
-        p.surface
     }
 }
 

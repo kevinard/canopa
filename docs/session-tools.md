@@ -12,7 +12,7 @@ Four programs from the `canopa-session` crate run alongside the Shell:
 `canopa SUBCOMMAND ...` runs the sibling binary installed next to `canopa`, passing
 every argument through (including `--help`). The lock screen and picker use Iced’s
 standard wgpu compositor with tiny-skia software fallback. The wallpaper daemon
-submits static images without a GPU device. The wallpaper needs a compositor
+submits images without a GPU device. The wallpaper needs a compositor
 with wlr-layer-shell, the locker one with ext-session-lock-v1, and Night light one with
 wlr-gamma-control. Niri has all three.
 
@@ -55,7 +55,7 @@ canopa wallpaper pick
 | --- | --- |
 | `daemon [--canopa-config FILE \| --defaults]` | Run the daemon in the foreground (what the unit runs). |
 | `set IMAGE (--output NAME \| --all) [--fit MODE] [--temporary]` | Show an image. `--fit` defaults to `fill`. Stops a running slideshow. |
-| `pick [IMAGES...]` | Open the graphical picker. |
+| `pick [IMAGES...]` | Open the [picker](#picker). A single picture is applied as it opens. |
 | `slideshow DIR (--output NAME \| --all) [--interval S] [--fit MODE]` | Cycle through a folder. |
 | `next` | Advance the slideshow now. |
 | `stop-slideshow` | Stop the slideshow and keep (and save) the current image. |
@@ -67,6 +67,7 @@ canopa wallpaper pick
 
 Output names are the compositor's connector names (`DP-1`, `eDP-1`); `status` lists
 them. A choice for a disconnected output is kept and applied when it reappears.
+A new wallpaper fades in over the old one, unless reduced motion is on.
 `--all` replaces the default image and clears every per-output choice, so monitors
 connected later get it too.
 
@@ -103,28 +104,47 @@ decoder memory. All prepared monitor surfaces together are limited to 256 MiB.
 ### Picker
 
 `canopa wallpaper pick` (or **Choose wallpaper…** on the Settings Personalization
-page) opens a window that previews the selected monitor, or all of them, at their real
-proportions. Previewing and closing do not change anything; **Apply** sets and saves
-the choice through the daemon.
+page) shows your displays, as they are arranged, above your pictures. Point at a
+picture for its name. Choosing a picture or a fit mode changes the desktop at once and
+is saved. A picture, even the one shown, ends a slideshow running there; a fit mode
+applies to its next pictures too. **Revert** (**Revert all** with several displays) goes
+back to what was there when the window opened; a slideshow that moved on by itself is no change.
+
+A slideshow on every display has one fit mode, offered when all of them are selected.
+When one of two displays gets its own picture, the slideshow goes on on the other. With
+more, it ends and the others keep the picture they show. A picture set with
+`set --temporary` stays temporary when you change another display.
+
+With several displays, a choice applies to all of them until you select one, by its
+name or by clicking it in the preview; clicking it again selects them all. When the
+displays show different pictures, the picker opens on one of them, and with all selected
+no picture is marked. When the window is too narrow
+for their names, or there are more than three, select displays in the preview.
+
+**Your pictures** are those under your home folder; **Installed** are the others, led by
+Canopa's own wallpaper. **Add pictures…** opens the file chooser and uses the first
+picture you pick; pictures from other folders are copied to `~/.local/share/backgrounds`
+(under `$XDG_DATA_HOME`). When the wallpaper service is not running, **Start**
+starts it, or says that it could not.
 
 | Key | Action |
 | --- | --- |
-| Left / Right (Page Up / Page Down) | Previous / next image |
-| Up / Down | Cycle the monitor selection (one monitor or all) |
-| F | Cycle the fit mode |
-| Tab | Move between controls |
-| Enter | Activate the control |
-| F5 | Rescan images and monitors |
-| Escape | Close |
+| Arrow keys | Choose the next picture in that direction, or the next display or fit mode |
+| Home, End, Page Up, Page Down | Choose the first or last picture, or one a page away |
+| Tab, Shift+Tab | Move between pictures, Add pictures, displays, fit modes and Revert |
+| F | Next fit mode |
+| Ctrl+O | Add pictures |
+| Ctrl+Z | Take back the last change |
+| F5 | Look at the folders and displays again |
+| Escape, Ctrl+W, Ctrl+Q | Close, once the last choice is saved |
 
-Without arguments the picker offers the active wallpapers plus the PNG and JPEG
-pictures in the pictures folder (`XDG_PICTURES_DIR` from `user-dirs.dirs`, else
-`~/Pictures`) and its `Wallpapers` folder, `~/.local/share/backgrounds` and
-`wallpapers`, and the `backgrounds` and `wallpapers` folders of each `XDG_DATA_DIRS`
-entry (`/usr/share/backgrounds`…). Arguments (files or folders, up to 256) replace
-that list; when the first is a file, the picker starts on it. Folders are searched
-two levels of subfolders deep, skipping hidden ones; scans stop after 4096 entries
-and 512 images.
+The picker looks for PNG and JPEG pictures in the pictures folder (`XDG_PICTURES_DIR`
+from `user-dirs.dirs`, else `~/Pictures`) and its `Wallpapers` folder,
+`~/.local/share/backgrounds` and `wallpapers`, and the `backgrounds` and `wallpapers`
+folders of each `XDG_DATA_DIRS` entry (`/usr/share/backgrounds`…). Arguments (files or
+folders, up to 256) replace that list. Folders are searched two levels of subfolders
+deep, skipping hidden ones; the scan of each stops after 4096 entries and keeps 512
+images. Thumbnails are kept in the desktop's shared thumbnail cache.
 
 ### Slideshow
 
@@ -193,24 +213,33 @@ The lock screen opens at rest: a large clock and date, "Press any key or click t
 unlock" under them, then the notification card, and the media card on the bottom
 row, over a clearer wallpaper. A key press, a
 click or a scroll shows the password form as the wallpaper softens; the key that woke
-it is typed into the field, except Enter and Escape. After `rest-after` seconds
+it is typed into the field, except Space, Tab, F6, Enter and Escape. The screen fades in
+from the desktop's wallpaper, and back to it when you unlock. After `rest-after` seconds
 (20 by default) without input, with nothing typed and no check in progress, the screen rests
 again; `rest-after 0` keeps the form shown and never rests. While a
 PAM module waits without asking anything (a fingerprint reader), its message replaces
 the invitation. The resting view needs the default layout, where the clock, date and
-form share the center column; other layouts keep the form shown. With reduced motion
-the views change without movement.
+form share the center column; other layouts keep the form shown. A password shown with
+the eye button is masked again after `rest-after` seconds without input (30 when it is 0).
+Before the computer sleeps, the screen clears what was typed, abandons a response that
+is not accepted yet and rests. With reduced
+motion the views change without movement.
 
-Type the response and press Enter. Escape clears the field; on an empty field it
-cancels the PAM attempt, and Enter starts a new one. Both PAM authentication and the
-account check must succeed. After a failure, the next attempt waits until two seconds
-after the previous one started, on top of PAM's own delays. `auth-timeout` (default
-120 s) bounds each whole attempt.
+Type the response and press Enter. The field is always ready: what you type or submit
+before PAM asks answers its first question, if that is the one shown; another one is
+asked first. Escape clears the field, goes back from a
+later question or a check, and returns an empty form to rest; **Cancel** does the same
+for a later question, and for a check that takes more than three seconds. Both PAM
+authentication and the account check must succeed. After a failure the next attempt
+starts by itself, two seconds after the previous one started and after PAM's own
+delays. `auth-timeout` (default 120 s) bounds each attempt, counted from the last key.
+An attempt that ends while it waits for you, such as during sleep, says nothing; the
+next one starts when you type.
 
 PAM can ask several questions in turn (password, PIN, one-time code); each gets a
 fresh field. Authentication starts as soon as the lock is confirmed, so a fingerprint
 or security key works without typing; the module's message appears while it waits.
-Cancellation, timeout or a crashed worker keep the screen locked. If PAM reports an
+Cancellation, timeout or a crashed worker keeps the screen locked. If PAM reports an
 expired password, the lock screen asks before running the PAM password stack; the
 change and a fresh account check must both succeed to unlock. Cancel keeps the
 session locked.
@@ -268,8 +297,10 @@ The lock screen, login screen and the polkit and pinentry dialogs follow the
 roles, fonts, text scale, high contrast and reduced motion. Their shapes come from the
 theme's `ui` kinds: `button` for buttons and chips, `input` for fields, `menu-row` for
 chooser rows, `card` for the notification, media and request cards and `panel` for
-choosers and power options. Initials pictures take tones around the accent, and
-destructive actions use the `danger` role.
+choosers and power options. With large text on a small display, the login and lock
+screens make room for it: the form closes up, the clock keeps its usual size, and a card
+takes the clock's place. Each account keeps one tone, turned from the accent, for
+its initials picture, and destructive actions use the `danger` role.
 
 Passive widgets, each optional:
 
@@ -440,17 +471,24 @@ The lock screen, login screen, polkit agent and pinentry share one input field.
 | Backspace / Delete | Delete the selection or the adjacent character |
 | Ctrl+A | Select all |
 | Ctrl+U | Clear |
+| Tab / Shift+Tab | Move between the field and the buttons; typing returns to the field |
+| Enter / Space | Press the highlighted button |
 | F6 | Cycle the keyboard layouts the compositor provides |
 
-Buttons show hover and pressed feedback and activate on release. Moving away
-before releasing cancels the activation. Long choosers scroll with the mouse
-wheel or touchpad, and icon controls show a tooltip on hover. Click in a response
-field to place the caret, or drag to select complete characters. Unavailable
-actions are disabled.
+Holding an editing or arrow key repeats it at the compositor's rate; letters, Enter
+and the other keys act once. Buttons show hover and pressed feedback and activate on
+release. Moving away before releasing cancels the activation. Long choosers scroll with
+the mouse wheel or touchpad and keep the highlighted choice in view, and icon controls
+show a tooltip on hover. A finger works like the pointer. Click in a response field to
+place the caret, or drag to select complete characters. Unavailable actions are
+disabled; the default one waits for a response.
+
+Pasting is not offered. Other programs can read a copied password, and clipboard history
+may keep it, so these fields do not encourage it.
 
 Secret fields have an eye button (also an accessibility action) that shows the typed
-text; each new prompt starts masked. The layout selector only changes how this field
-interprets keys; configure the layouts themselves in the compositor (Settings,
+text on the display in use only; each new question starts masked. The layout selector
+only changes how this field interprets keys; configure the layouts themselves in the compositor (Settings,
 Keyboard & pointer). Text uses complex-script shaping, bidirectional layout and font
 fallback; install fonts for the scripts you need.
 

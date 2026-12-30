@@ -103,8 +103,10 @@ lockscreen {{
         # Niri's virtual seat time to enter that surface before injecting keys.
         time.sleep(1.5)
         return before,int(line.split()[1])
-    def retry(expect='Password:'):
-        before=mark();key('Return');wait_event(expect,before);return before
+    def retry():
+        # The next attempt starts by itself; its question is then the last event.
+        session.wait_for(lambda:events()[-1].endswith('Password:'),'next attempt')
+        time.sleep(.4);return mark()-1
     def unlocked():session.wait_for(lambda:not state()['locked'],'authenticated LockedHint clear')
     def finished(process):
         # Waits report any tracked process that ended, so a locker that is meant
@@ -142,14 +144,16 @@ lockscreen {{
     # Without a screen reader the tree can be read, but nothing acts through it.
     attempts=len(events())
     a11y.request(session,'--window','Canopa Lock','--name','Password:','--value','canopa-fixture-password')
-    a11y.request(session,'--window','Canopa Lock','--name','Submit response','--click')
+    # Unlock can be pressed once there is a response.
+    key('Left');session.run(['wtype','x']);time.sleep(.3)
+    a11y.request(session,'--window','Canopa Lock','--name','Unlock','--click')
     time.sleep(1);assert len(events())==attempts,'an accessibility client acted without a screen reader'
     a11y.screen_reader(session)
     a11y.request(session,'--window','Canopa Lock','--name','Password:','--value','canopa-fixture-password')
     time.sleep(.2)
     protected=json.loads(a11y.request(session,'--window','Canopa Lock','--name','Password:'))
     assert protected['role']=='password text' and 'canopa-fixture-password' not in protected['text'],protected
-    a11y.request(session,'--window','Canopa Lock','--name','Submit response','--click')
+    a11y.request(session,'--window','Canopa Lock','--name','Unlock','--click')
     wait_event('One-time code:',before)
     assert state()['locked'] and alive(pid)
     answer('000000');time.sleep(2.3);assert state()['locked'] and alive(pid)
@@ -171,9 +175,9 @@ lockscreen {{
     wait_event('password expired',before)
     time.sleep(.5)
     assert not any(line.endswith('password change called') for line in events()[before:])
-    a11y.request(session,'--window','Canopa Lock','--name','Cancel password change','--click')
+    a11y.request(session,'--window','Canopa Lock','--name','Cancel','--click')
     time.sleep(.4);assert state()['locked']
-    before=retry();answer('canopa-fixture-password');wait_event('password expired',before)
+    before=retry();answer('canopa-fixture-password');wait_event('password expired',before);time.sleep(.5)
     a11y.request(session,'--window','Canopa Lock','--name','Change password','--click')
     wait_event('Current password:',before);answer('canopa-fixture-password')
     wait_event('New password:',before);answer('canopa-fixture-new-password')
@@ -182,9 +186,9 @@ lockscreen {{
     before,pid=request('expired-fail');answer('canopa-fixture-password');wait_event('password expired',before)
     key('Return');wait_event('Current password:',before);answer('canopa-fixture-password')
     wait_event('New password:',before);answer('canopa-fixture-new-password')
-    wait_event('Repeat new password:',before);answer('canopa-fixture-new-password')
+    wait_event('Repeat new password:',before);policy('password');answer('canopa-fixture-new-password')
     time.sleep(2.3);assert state()['locked'], 'failed password change unlocked'
-    policy('password');retry();answer('canopa-fixture-password');unlocked()
+    retry();answer('canopa-fixture-password');unlocked()
 
     # Hardware-touch flow remains locked after password until PAM accepts the device.
     before,pid=request('token',True);wait_event('Password:',before)
@@ -205,9 +209,9 @@ lockscreen {{
     cue=wait_event('Touch your security key',before);worker_pid=int(cue.split()[0])
     session.wait_for(lambda:not alive(worker_pid),'timed-out worker reap')
     (root/'touch').touch();time.sleep(.5);assert state()['locked'] and alive(pid)
+    # The field is still there: typing in it starts the next attempt.
     (root/'touch').unlink();before=mark()
-    a11y.request(session,'--window','Canopa Lock','--name','Try again','--click')
-    wait_event('Password:',before);answer('canopa-fixture-password');wait_event('Touch your security key',before)
+    answer('canopa-fixture-password');wait_event('Touch your security key',before)
     (root/'touch').touch();unlocked()
 
     # A failed worker never authorizes unlock; another loginctl request can recover.

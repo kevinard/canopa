@@ -51,6 +51,8 @@ greeter {{
     def power_events():
         return [e for e in json.loads((root/'logind-state.json').read_text())['events'] if 'power' in e]
     def key(value):session.run([str(keyboard),'key',value])
+    # Only the account list offers it.
+    card='Enter a username'
     def node(name,*args):return a11y.request(session,'--window','Canopa Login','--name',name,*args)
     def start(name,refused=False,manual=False):
         (root/'greetd-control.json').write_text(json.dumps({'mode':'password','start-refused':refused}))
@@ -65,29 +67,35 @@ greeter {{
             node('Password:')
             if manual:
                 key('Escape')
-                node('Username:')
+                node(card)
         else:
-            node('Username:')
+            node(card)
         return process,before
     def prompt(before):
         session.wait_for(lambda:any(e['event']=='prompt' and e['text']=='Password:' for e in events()[before:]),'fresh password prompt')
     def authenticate():
         node('Password:','--value','canopa-fixture-password');time.sleep(.1)
-        node('Submit response','--click')
+        node('Sign in','--click')
+    def desktop_entry(name):
+        nodes=json.loads(a11y.request(session,'--window','Canopa Login','--dump'))
+        current=next(label for _,label,_ in nodes if label.startswith('Desktop: '))
+        if current=='Desktop: '+name:return
+        node(current,'--click');time.sleep(.3);node(name,'--click');time.sleep(.3);node('Desktop: '+name)
     def completed(process):
         assert process.wait(timeout=10)==0;session.processes.remove(process)
     app,before=start('first')
     assert not state.exists()
-    key('Down');key('Tab');key('Return');prompt(before)
-    node('Password:','--value','wrong');time.sleep(.1);node('Submit response','--click');time.sleep(2.2)
+    key('Down');desktop_entry('Other');key('Return');prompt(before)
+    node('Password:','--value','wrong');time.sleep(.1);node('Sign in','--click');time.sleep(2.2)
     assert not state.exists(),'failed authentication persisted a choice'
-    key('Return');prompt(len(events())-1);authenticate();completed(app)
+    # The field stays: another response starts the next attempt.
+    authenticate();completed(app)
     saved=json.loads(state.read_text());assert saved=={'last_user':'bob','sessions':{'bob':'other'}},saved
     assert state.stat().st_mode&0o777==0o600
     app,before=start('remembered')
     assert any(e['event']=='begin' and e['user']=='bob' for e in events()[before:])
     node('Desktop: Other')
-    key('Escape');node('Username:')
+    key('Escape');node(card)
     key('Up');node('Desktop: Canopa')
     key('Return');prompt(before);authenticate();completed(app)
     saved=json.loads(state.read_text());assert saved['sessions']=={'alice':'canopa','bob':'other'}
@@ -95,6 +103,7 @@ greeter {{
     # AccountsService changes refresh labels without replacing typed canonical input.
     (root/'accounts-control.json').write_text(json.dumps({'revision':1,'real_names':{'alice':'Alice Updated'},'extra_user':True}))
     node('Sign in as Alice Updated (alice)')
+    node('Enter a username','--click');time.sleep(.3)
     node('Username:','--value','carol');time.sleep(.2);node('Choose account · Carol Example (carol)')
     node('Username:','--value','bob');time.sleep(.2)
     def avatar(color,name):
@@ -108,30 +117,30 @@ greeter {{
     avatar((30,190,80),'avatar-after.png')
     # A newly installed desktop appears without restarting the frontend.
     third=sessions/'third.desktop';third.write_text('[Desktop Entry]\nType=Application\nName=Third\nExec=/usr/bin/true\n')
-    time.sleep(.3);key('Tab');key('Tab');node('Desktop: Third')
+    time.sleep(.3);desktop_entry('Third')
     at=len(events());key('Return');prompt(at)
     third.unlink()
     session.wait_for(lambda:any(e['event']=='cancel' for e in events()[at:]),'catalog removal cancels active authentication')
-    node('Username:')
+    node(card)
     assert not any(e['event']=='handoff' for e in events()[before:])
     assert json.loads(state.read_text())==saved,'catalog changes or cancellation changed saved preferences'
     # Frontend confirmation and a fresh backend CanPowerOff check both precede a call.
     control=root/'logind-control.json'
     control.write_text(json.dumps({'power':'yes','power-revision':1}))
-    node('Power   · F10','--click');node('Shut down','--click');node('Confirm shut down')
+    node('Power   · F10','--click');node('Shut down','--click');node('Shut down this computer?')
     assert not power_events()
     control.write_text(json.dumps({'power':'no','power-revision':1}))
-    node('Confirm shut down','--click');time.sleep(.3)
-    node('Username:');assert not power_events(),'power request bypassed the fresh policy check'
+    node('Shut down','--click');time.sleep(.3)
+    node(card);assert not power_events(),'power request bypassed the fresh policy check'
     control.write_text(json.dumps({'power':'yes','power-revision':2}))
-    node('Power   · F10','--click');node('Restart','--click');node('Confirm restart','--click')
+    node('Power   · F10','--click');node('Restart','--click');node('Restart this computer?');node('Restart','--click')
     session.wait_for(power_events,'confirmed logind request')
     assert power_events()==[{'power':'Reboot','interactive':False,'permitted':True}],power_events()
     session.retire(app)
     assert json.loads(state.read_text())==saved
     # A refused session launch cannot overwrite the previous successful selection.
     app,before=start('refused',True,manual=True)
-    key('Down');key('Tab');key('Return');prompt(before);authenticate()
+    key('Down');desktop_entry('Other');key('Return');prompt(before);authenticate()
     session.wait_for(lambda:any(e['event']=='start-refused' for e in events()[before:]),'refused handoff')
     assert json.loads(state.read_text())==saved;session.retire(app)
     result={'status':'passed','checks':['failed login does not persist','success-only last user','private atomic preference file',

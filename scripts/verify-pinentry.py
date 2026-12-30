@@ -121,23 +121,26 @@ def verify(binary, session):
         # A rejected CHECKPIN keeps the dialog open and never returns the candidate.
         key('Return');assert peer.line()==b'INQUIRE CHECKPIN weak+%2B%25'
         peer.send('D Please%20use%20a%20longer%20passphrase');peer.send('END');time.sleep(.3)
-        assert windows() and not select.select([peer.process.stdout],[],[],.1)[0]
-        a11y.request(session,'--window','Canopa Pinentry','--name','Generate passphrase','--click')
+        # It stays in the field, which the agent rates again.
+        assert windows() and peer.line()==b'INQUIRE QUALITY weak+%2B%25'
+        peer.send('D -40');peer.send('END');time.sleep(.25)
+        a11y.request(session,'--window','Passphrase','--name','Generate passphrase','--click')
         assert peer.line()==b'INQUIRE GENPIN'
         peer.send('D generated+phrase%25');peer.send('END');time.sleep(.3)
         key('Left');key('End');key('BackSpace')
         session.run([str(keyboard),'type','%'])
         key('Return');time.sleep(.15)
         assert not select.select([peer.process.stdout],[],[],.1)[0], 'unrevealed generated phrase accepted'
-        a11y.request(session,'--window','Canopa Pinentry','--name','Reveal generated passphrase','--click')
-        visible=json.loads(a11y.request(session,'--window','Canopa Pinentry','--name','Passphrase:'))
-        assert visible['text']=='generated+phrase%' and visible['role']=='entry',visible
-        a11y.request(session,'--window','Canopa Pinentry','--name','Hide generated passphrase','--click')
+        a11y.request(session,'--window','Passphrase','--name','Show typed text','--click');time.sleep(.2)
+        # Shown on screen, the phrase still never enters the accessibility tree.
+        shown=json.loads(a11y.request(session,'--window','Passphrase','--name','Passphrase:'))
+        assert shown['role']=='password text' and 'generated' not in shown['text'],shown
+        a11y.request(session,'--window','Passphrase','--name','Hide typed text','--click')
         key('Return');assert peer.line()==b'INQUIRE CHECKPIN generated%2Bphrase%25'
         peer.send('END');assert peer.read()==[b'D generated+phrase%25',b'OK'];retired()
         # Missing inquiry replies have a fixed deadline and do not block Cancel.
         peer.command('RESET');peer.command('SETGENPIN Generate passphrase');peer.send('GETPIN');dialog()
-        a11y.request(session,'--window','Canopa Pinentry','--name','Generate passphrase','--click')
+        a11y.request(session,'--window','Passphrase','--name','Generate passphrase','--click')
         assert peer.line()==b'INQUIRE GENPIN'
         key('Escape');retired();assert code(peer.read())==99
         peer.close();peers.remove(peer)
@@ -149,7 +152,7 @@ def verify(binary, session):
         peer.send('GETPIN')
         dialog()
         session.capture('passphrase.png')
-        args = ['--window', 'Canopa Pinentry', '--name', 'Passphrase:']
+        args = ['--window', 'Passphrase', '--name', 'Passphrase:']
         a11y.request(session, *args, '--value', 'canopaXfixture')
         time.sleep(.2)
         accessible = json.loads(a11y.request(session, *args))
@@ -161,7 +164,7 @@ def verify(binary, session):
         session.run([str(keyboard), 'type', 'q'])
         key('Left')
         key('Delete')
-        a11y.request(session, '--window', 'Canopa Pinentry', '--name', 'Submit response', '--click')
+        a11y.request(session, '--window', 'Passphrase', '--name', 'Unlock', '--click')
         assert peer.read() == [b'D canopa%25fixture', b'OK']
         retired()
         peer.send('GETPIN')
@@ -215,7 +218,7 @@ def verify(binary, session):
         peer.send('CONFIRM')
         dialog()
         session.capture('confirmation.png')
-        key('Tab')
+        # The keyboard starts on the refusal the agent names.
         key('Return')
         assert code(peer.read()) == 114
         retired()
@@ -226,6 +229,7 @@ def verify(binary, session):
         retired()
         peer.send('CONFIRM')
         dialog()
+        key('Tab')
         key('Return')
         assert peer.read() == [b'OK']
         retired()
@@ -237,6 +241,16 @@ def verify(binary, session):
             retired()
         peer.command('SETTIMEOUT 1')
         peer.send('GETPIN')
+        assert code(peer.read()) == 62
+        retired()
+        # The limit counts from the last key, so typing keeps the dialog.
+        peer.command('SETTIMEOUT 2')
+        peer.send('GETPIN')
+        dialog()
+        for letter in 'abc':
+            session.run([str(keyboard), 'type', letter])
+            time.sleep(1)
+        assert windows()
         assert code(peer.read()) == 62
         retired()
         peer.command('SETTIMEOUT 0')

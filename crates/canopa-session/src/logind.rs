@@ -153,7 +153,11 @@ pub struct Tracker {
     thread: Option<std::thread::JoinHandle<()>>,
 }
 impl Tracker {
-    pub fn start(selected: Option<String>) -> Self {
+    /// `on_sleep` runs before the computer sleeps, which waits until it answers.
+    pub fn start(
+        selected: Option<String>,
+        on_sleep: impl Fn(tokio::sync::oneshot::Sender<()>) + Send + 'static,
+    ) -> Self {
         let (sender, mut receiver) = mpsc::unbounded_channel::<Report>();
         let thread = std::thread::spawn(move || {
             let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
@@ -174,6 +178,7 @@ impl Tracker {
                         && let Ok(Ok(mut owners)) =
                             tokio::time::timeout(DEADLINE, proxy.receive_owner_changed()).await
                     {
+                        let mut sleep = Sleep::watch(&target).await.ok();
                         loop {
                             let success = target.set_locked(locked).await.is_ok();
                             if let Some(ack) = ack.take() {
@@ -188,6 +193,12 @@ impl Tracker {
                                     None => return,
                                 },
                                 _ = owners.next() => break,
+                                watching = async {
+                                    match sleep.as_mut() {
+                                        Some(sleep) => sleep.next(&on_sleep).await,
+                                        None => std::future::pending().await,
+                                    }
+                                } => if watching.is_err() { sleep = None; },
                             }
                         }
                     }
@@ -231,6 +242,42 @@ impl Drop for Tracker {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+/// Holds sleep back until the lock screen shows nothing typed.
+struct Sleep<'a> {
+    manager: Proxy<'a>,
+    signals: zbus::proxy::SignalStream<'a>,
+    inhibitor: Option<std::os::fd::OwnedFd>,
+}
+impl<'a> Sleep<'a> {
+    async fn watch(target: &'a Target) -> Result<Self> {
+        let manager = manager(target).await?;
+        let signals = tokio::time::timeout(DEADLINE, manager.receive_signal("PrepareForSleep"))
+            .await
+            .context("sleep signal timed out")??;
+        let inhibitor = Some(sleep_inhibitor(&manager).await?);
+        Ok(Self {
+            manager,
+            signals,
+            inhibitor,
+        })
+    }
+    async fn next(
+        &mut self,
+        on_sleep: &(impl Fn(tokio::sync::oneshot::Sender<()>) + Send),
+    ) -> Result<()> {
+        let event = self.signals.next().await.context("sleep signal lost")?;
+        if event.body().deserialize()? {
+            let (ready, painted) = tokio::sync::oneshot::channel();
+            on_sleep(ready);
+            let _ = tokio::time::timeout(Duration::from_secs(1), painted).await;
+            self.inhibitor = None;
+        } else {
+            self.inhibitor = Some(sleep_inhibitor(&self.manager).await?);
+        }
+        Ok(())
     }
 }
 

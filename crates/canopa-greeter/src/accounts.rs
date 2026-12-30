@@ -293,6 +293,8 @@ impl Worker {
                             _=&mut stopped=>return,
                             result=selected(source,&policy,&flag,avatars)=>result,
                         };
+                        // The first answer is given even when nothing could be read.
+                        let result=result.or_else(|error|if last.is_none() {Ok(Vec::new())}else{Err(error)});
                         if !flag.load(Ordering::Acquire) && let Ok(accounts)=result && last.as_ref()!=Some(&accounts) {
                             last=Some(accounts.clone());notify(accounts);
                         }

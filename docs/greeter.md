@@ -176,11 +176,14 @@ contain would run as the greeter account.
 ### Interface
 
 The login screen uses the shared Iced session controls: hover feedback,
-release-to-activate buttons, scrollable choosers and pointer selection in text
-fields. Its wgpu renderer falls back to tiny-skia when GPU initialization is
+release-to-activate buttons and pointer selection in text fields. Its wgpu renderer falls back to tiny-skia when GPU initialization is
 unavailable. The `--renderer` launcher option selects the login compositor's
 renderer; `ICED_BACKEND` selects the interface renderer. See
 [shared authentication input](session-tools.md#shared-authentication-input).
+
+The account and desktop choosers are one scrolling list: Up and Down move through it,
+and typing a letter goes to the next choice that starts with it. Going back from the
+account list to a password that was being asked for asks for it again.
 
 ## Configuration
 
@@ -271,7 +274,8 @@ A username can always be typed. In addition, the chooser lists accounts:
 These are display filters only. greetd and PAM decide who may log in.
 
 Each source has a two-second deadline (up to four seconds in `auto` with fallback),
-and the screen does not wait for it. At most 128 accounts are listed. The greeter
+during which the screen says "Looking for accounts…" and offers **Enter a username**
+unless it already knows an account. At most 128 accounts are listed. The greeter
 follows AccountsService signals and changes to `/etc/passwd`, `/etc/nsswitch.conf` and
 `/etc/login.defs`. Press **F5** to refresh, for example for remote NSS sources.
 
@@ -347,32 +351,43 @@ AccountsService.
 | Key | Action |
 | --- | --- |
 | Enter | Continue or submit |
-| Escape | Clear the field, then cancel the attempt and return to the account list |
-| Up / Down | Move in the account list or chooser |
-| Tab | Next desktop session |
+| Escape | Clear the field, then go back to the account list; cancel a check |
+| Up / Down | Move in the account list or chooser (not while typing a name) |
+| Tab, Shift+Tab | Move between the field, its eye button and the other buttons |
+| Space | Press the highlighted button |
 | F5 | Refresh users, sessions and avatars |
 | F6 | Next keyboard layout |
-| F10 | Power menu (shut down, restart) |
+| F10 | Power options (suspend, shut down, restart) |
 
-With known accounts, the screen opens on a **Choose an account** card listing up to
-four of them; clicking one or pressing Enter on it starts signing in. Typing or
-**Use another account** shows a username field. With two or three accounts, the
-password step offers the others under the field, each with its picture and name:
-clicking one ends the attempt and signs in as that account, and **Another account**
-shows a username field. With more accounts, **Switch account** below the field (or **Choose an account** while typing a
-name) opens the full list, which also offers **Use another account**. These are
-unavailable while a response is being checked. After
-a rejected password the field stays: type again and press Enter. The desktop chooser
-is in the bottom-left corner; keyboard layout, battery and power are in the
-bottom-right, and they stay in place, unavailable, while a chooser or the power
-options are open. When a layout region uses those corners, they move into the
-sign-in column.
+A single known account, without `default-user`, opens on its password. With several, the
+screen opens on a **Choose an account** card, which scrolls after four; clicking one or
+pressing Enter on it starts signing in. **Enter a username** shows a username field;
+typing on the card goes to the account whose first name, last name or username starts
+with it, and never shows what is typed. Until the accounts are known, the screen says
+that it is looking for them and Enter opens the username field. With two or
+three accounts, the password step offers the others under the field, each with its
+picture and name: clicking one ends the attempt and signs in as that account, and
+**Enter a username** shows a username field. The password can be typed as soon as an
+account is chosen, before PAM asks for it; Enter then sends it when PAM does, unless PAM
+asks for something else first. At the password step with four or more, **Switch account**
+below the field (or **Choose an account** while typing a name) opens the list, where
+choosing an account signs in as it at once, and which also offers **Enter a username**.
+These are unavailable while a response is being checked. A question after the password
+(a verification code) and a check that takes more than three seconds have **Cancel**
+there instead. After a rejected password the
+field stays: type again and press Enter. The desktop chooser is in the bottom-left
+corner; keyboard layout, battery and power are in the bottom-right, and they stay in
+place, unavailable, while a chooser or the power options are open; only the keyboard
+layout can still be changed in a chooser. When a layout region
+uses those corners, they move into the sign-in column.
 
-The power options open with keyboard focus on **Back**: Enter returns to sign-in,
-and the arrow keys or Tab move to Shut down and Restart. The confirmation step asks
-"Shut down this computer?" (or "Restart this computer?") in its heading, warns that
-unsaved work in other sessions may be lost, and offers **Cancel** (focused), which returns
-to the power options, beside **Shut down** or **Restart**.
+The power options open with keyboard focus on **Back**: Enter returns to sign-in, and
+the arrow keys or Tab move to Suspend, Shut down and Restart. Suspend acts at once, and
+the screen is back at the step you left when the computer wakes. For the others, while someone is
+logged in, or when logind does not say, a confirmation step asks "Shut down this
+computer?" (or "Restart this computer?") in its heading, warns that unsaved work in
+other sessions may be lost, and offers **Cancel** (focused), which returns to the power
+options, beside **Shut down** or **Restart**.
 
 With `remember-selection #true` the greeter saves the last user who logged in and
 each user's last session, only after greetd confirms the session started. At the next
@@ -382,19 +397,21 @@ start it opens directly on that user's password prompt with their session select
 (`/var/lib/canopa-greeter/.local/state/canopa/greeter.json` for the Arch account). It
 holds no credentials or commands.
 
-The power menu appears when logind answers `yes` to `CanPowerOff` or `CanReboot` for
-the greeter account. Each action asks for confirmation. `power-controls #false` hides
-it.
+The power menu appears when logind answers `yes` to `CanSuspend`, `CanPowerOff` or
+`CanReboot` for the greeter account. `power-controls #false` hides it.
 
 ## Authentication
 
-The greeter passes greetd's questions through in order: passwords, PINs, one-time
-codes, visible questions and messages. Each prompt gets a fresh field. A fingerprint
-or security key can complete without typing. `auth-timeout` (5–600 s, default 120)
-limits each attempt; after a failure the next attempt waits two seconds from the start
-of the previous one. A desktop starts only for the attempt currently on screen, and
-the session command chosen at the start of the attempt is the one greetd receives; if
-that entry changes or disappears meanwhile, the attempt is cancelled.
+The greeter passes greetd's questions through in order: passwords, PINs, one-time codes,
+visible questions and messages. Each prompt gets a fresh field. A fingerprint or
+security key can complete without typing. `auth-timeout` (5–600 s, default 120) limits
+each attempt; after a failure the next attempt waits two seconds from the start of the
+previous one. A response submitted meanwhile is kept and sent when it starts. When time
+runs out, the field stays with what was typed for 30 seconds after the last key, and
+submitting starts the next attempt. A
+desktop starts only for the attempt currently on screen, and the session command chosen
+at the start of the attempt is the one greetd receives; if that entry changes or
+disappears meanwhile, the attempt is cancelled.
 
 ## Troubleshooting and recovery
 
@@ -425,6 +442,6 @@ that entry changes or disappears meanwhile, the attempt is cancelled.
 - Expired-password changes at login work only if greetd's PAM conversation offers them.
 - Some greetd versions wait for a blocked PAM module before cancelling; give device modules finite timeouts.
 - `packaging/greetd/config.toml`, `config-cage.toml` and `config-weston.toml` use `/usr/local/bin` and the `greeter` account, not the Arch layout.
-- With Niri, the login screen shows on one output only, and touchpad workspace swipes can move it out of view until you swipe back.
+- With Niri, the login screen shows on one output only. Niri's touchpad gestures cannot be turned off; the login screen comes back by itself after one.
 - The last frame is kept only by the Canopa Niri build on Linux 6.9 or later; the text console of greetd's VT can still appear between the login screen and the desktop.
 - Display layouts from Settings name outputs by connector (`DP-1`); after moving a monitor to another port, apply the layout again.

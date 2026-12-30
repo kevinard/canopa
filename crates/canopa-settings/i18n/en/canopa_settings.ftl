@@ -186,10 +186,6 @@ settings-displays-changed-while-editing = Displays changed while you were editin
 settings-displays-positions-hint = Positions use logical pixels.
 settings-display-enabled = Enabled
 settings-display-numbered = { $number } · { $name }
-settings-display-built-in = Built-in display
-settings-display-virtual = Virtual display
-settings-display-hdmi = HDMI display
-settings-display-displayport = DisplayPort display
 settings-display-mode = Resolution & refresh rate
 # A display mode. $width and $height are pixels, $refresh the refresh rate in hertz.
 settings-display-mode-option = { $width } × { $height } · { $refresh } Hz

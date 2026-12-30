@@ -41,23 +41,38 @@ them); an owner from another host is ignored.
 
 | Key | Action |
 | --- | --- |
-| Enter | Activate the highlighted button |
-| Tab | Next button |
-| Escape, closing the window | Cancel |
-| Page Down | Open the request details (when there is more to show) |
-| F6 | Next keyboard layout |
+| Enter | Submit, or press the highlighted button |
+| Tab, Shift+Tab | Move between the field, its eye button and the other buttons |
+| Space | Press the highlighted button |
+| Escape | Go back from details or from repeating a new passphrase, close a message, otherwise cancel |
+| Closing the window | Cancel |
+| Page Down | Open the request details (when there is more to show), after the end of a request too long for the window |
+| Up, Down, Page Up, Page Down | Scroll the details, or a request too long for the window |
+| F6 | Next keyboard layout (also a button above the field when there are several) |
 
 Editing keys are the shared ones, see
 [shared authentication input](session-tools.md#shared-authentication-input).
-Opening details clears both passphrase fields. Holding a key does not repeat it.
+Opening details clears both passphrase fields. Shown text is hidden again when the
+window loses the keyboard. GnuPG's "Bad Passphrase" and "Bad PIN" are translated and
+say how many attempts are left; other errors keep the agent's words.
 
-- **New passphrases** ask twice; a mismatch clears both.
+A request about an OpenPGP key shows whose key it is and its ID on a card, in every
+language GnuPG speaks. Unlocking and deleting one have headings of their own; for
+anything else, such as importing or exporting it, the heading is GnuPG's own sentence.
+
+- **New passphrases** ask twice; a mismatch clears both, and **Back** returns to the
+  first one. An empty one is sent as it is: gpg-agent then asks whether you want no
+  protection. The keyring does not ask, so there it is left empty twice.
 - **Quality**: when the agent sends `SETQUALITYBAR`, the dialog asks the agent for a
   score while you type and shows it as a four-step strength meter with a rating.
 - **Confirmations** that delete or remove something show the accept button in the
-  danger color and start with Cancel highlighted.
+  danger color and start with Cancel highlighted. Those about an OpenPGP key also start
+  with Cancel highlighted, as do those where the agent names
+  both answers, such as "Take this one anyway" and "Enter new passphrase".
 - **Constraints**: with `OPTION constraints-enforce`, the passphrase is accepted only
-  after the agent's `CHECKPIN` check succeeds. Checked passphrases are limited to
+  after the agent's `CHECKPIN` check succeeds. A new one is checked before you repeat
+  it, and the agent's short hint is shown under the field. A refused one stays in the field,
+  selected, to change or type over. Checked passphrases are limited to
   300 bytes; otherwise passphrases can be up to 2048 characters.
 - **Generate**: with `SETGENPIN`, the agent generates a passphrase. It starts masked
   and must be revealed (the eye button) before you can accept it, so you can write
@@ -87,8 +102,8 @@ pinentry {
 | `auth-timeout` | 5–600 seconds | 120 |
 | `font` | family name | the first `appearance` typography family |
 
-`auth-timeout` is the dialog timeout until the agent sends `SETTIMEOUT`, which
-replaces it (0 disables it).
+`auth-timeout` closes a dialog nobody has typed, clicked or scrolled in for that long.
+The agent's `SETTIMEOUT` replaces it (0 disables it).
 
 ```sh
 canopa pinentry --defaults check-config

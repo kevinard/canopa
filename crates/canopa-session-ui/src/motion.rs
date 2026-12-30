@@ -15,12 +15,23 @@ const STAGE: Duration = Duration::from_millis(320);
 const SHAKE: Duration = Duration::from_millis(560);
 /// The lock screen settling into its glance view, or waking to the form.
 const REST: Duration = Duration::from_millis(460);
-/// A spinner shows only when waiting lasts long enough to notice.
-const SPINNER_DELAY: Duration = Duration::from_millis(0);
+/// The accepted surface giving way to what lies behind it.
+const LEAVE: Duration = Duration::from_millis(280);
+/// A typed character's bullet springing in.
+const TYPED: Duration = Duration::from_millis(150);
+/// The caret's half period, and how long it blinks once typing stops.
+const BLINK: Duration = Duration::from_millis(530);
+const BLINKING: Duration = Duration::from_secs(12);
 const SPINNER_TURN: f32 = 0.95;
 
 fn ease_out_cubic(t: f32) -> f32 {
     1. - (1. - t.clamp(0., 1.)).powi(3)
+}
+
+/// Past its size a little, then back: a small spring.
+fn ease_out_back(t: f32) -> f32 {
+    let t = t.clamp(0., 1.) - 1.;
+    1. + 2.7 * t.powi(3) + 1.7 * t.powi(2)
 }
 
 #[derive(Default)]
@@ -38,6 +49,18 @@ pub struct Motion {
     busy: Cell<Option<Instant>>,
     /// Whether the surface rests, and when that last changed.
     rest: Cell<Option<(bool, Instant)>>,
+    /// The response field while it takes input: its content's revision and
+    /// length, when that last changed and whether it grew.
+    input: Cell<Option<Input>>,
+    left: Cell<Option<Instant>>,
+}
+
+#[derive(Clone, Copy)]
+struct Input {
+    revision: u64,
+    length: usize,
+    changed: Instant,
+    grew: bool,
 }
 
 /// The values a scene applies at one moment.
@@ -50,12 +73,20 @@ pub struct Frame {
     /// Opacity and offset of the authentication content (a new step).
     pub stage_opacity: f32,
     pub stage_rise: f32,
+    /// How far the new step has replaced the previous one, 1 once it has.
+    pub stage: f32,
     /// Horizontal offset of the field and its message.
     pub shake: f32,
     /// Spinner angle in radians, while waiting.
     pub spinner: Option<f32>,
     /// From 0 (the form) to 1 (the glance view of a resting lock screen).
     pub rest: f32,
+    /// Opacity of the desktop's own picture: what the surface appears from
+    /// and gives way to.
+    pub clear: f32,
+    /// Size of the newest bullet, 1 once it settled.
+    pub typed: f32,
+    pub caret: bool,
 }
 
 impl Motion {
@@ -84,6 +115,11 @@ impl Motion {
         self.entered.set(Some(self.now()));
     }
 
+    /// When the current step began.
+    pub(crate) fn step(&self) -> Option<Instant> {
+        self.stage.get().map(|(_, at)| at)
+    }
+
     /// Note whether the surface rests; the first state applies at once.
     pub fn observe_rest(&self, resting: bool) {
         let now = self.now();
@@ -92,6 +128,60 @@ impl Motion {
             Some(_) => self.rest.set(Some((resting, now))),
             None => self.rest.set(Some((resting, now - REST))),
         }
+    }
+
+    /// Rest, or wake, at once.
+    pub fn settle_rest(&self, resting: bool) {
+        self.rest.set(Some((resting, self.now() - REST)));
+    }
+
+    /// Give way to what lies behind the surface. Returns how long that takes;
+    /// nothing with motion off.
+    pub fn leave(&self) -> Duration {
+        if !self.enabled.get() || self.reduced.get() {
+            return Duration::ZERO;
+        }
+        self.left.set(Some(self.now()));
+        LEAVE
+    }
+    pub fn leaving(&self) -> bool {
+        self.left.get().is_some()
+    }
+
+    /// Note the response field: its content's revision and length while it
+    /// takes input.
+    pub fn observe_input(&self, input: Option<(u64, usize)>) {
+        let now = self.now();
+        self.input.set(match (input, self.input.get()) {
+            (Some((revision, _)), Some(old)) if old.revision == revision => Some(old),
+            (Some((revision, length)), old) => Some(Input {
+                revision,
+                length,
+                changed: now,
+                // Only typing springs in; a paste or a kept response is there at once.
+                grew: old.is_some_and(|old| length == old.length + 1),
+            }),
+            (None, _) => None,
+        });
+    }
+
+    /// When the caret next appears or disappears; None while it is steady.
+    pub fn next_blink(&self) -> Option<Instant> {
+        let input = self.input.get()?;
+        let since = self.now().saturating_duration_since(input.changed);
+        let phase = (since.as_millis() / BLINK.as_millis()) as u32;
+        (self.enabled.get() && !self.reduced.get() && since < BLINKING)
+            .then(|| input.changed + BLINK * (phase + 1))
+    }
+
+    fn caret(&self, now: Instant) -> bool {
+        self.input.get().is_none_or(|input| {
+            let since = now.saturating_duration_since(input.changed);
+            !self.enabled.get()
+                || self.reduced.get()
+                || since >= BLINKING
+                || (since.as_millis() / BLINK.as_millis()).is_multiple_of(2)
+        })
     }
 
     fn rest_progress(&self, now: Instant) -> (f32, bool) {
@@ -144,10 +234,14 @@ impl Motion {
                 rise: 0.,
                 stage_opacity: 1.,
                 stage_rise: 0.,
+                stage: 1.,
                 shake: 0.,
                 // A still frame still shows that the system is working.
                 spinner: self.busy.get().map(|_| -std::f32::consts::FRAC_PI_4),
                 rest: self.rest_progress(self.now()).0,
+                clear: 0.,
+                typed: 1.,
+                caret: true,
             };
         }
         let now = self.now();
@@ -162,11 +256,37 @@ impl Motion {
         let entrance = ease_out_cubic(progress(self.entered.get(), ENTRANCE));
         let stage = ease_out_cubic(progress(self.stage.get().map(|(_, at)| at), STAGE));
         let shake = progress(self.shake.get(), SHAKE);
+        let left = self
+            .left
+            .get()
+            .map_or(0., |at| ease_out_cubic(progress(Some(at), LEAVE)));
+        let typed = self.input.get().filter(|input| input.grew && !reduced);
         Frame {
-            opacity: if reduced { 1. } else { entrance },
-            rise: if reduced { 0. } else { (1. - entrance) * 22. },
-            // A new step starts partly visible, so a change never blinks.
-            stage_opacity: 0.35 + 0.65 * stage,
+            opacity: if reduced {
+                1.
+            } else {
+                // The content leaves before the picture has fully cleared.
+                entrance * (1. - left * 1.4).max(0.)
+            },
+            rise: if reduced {
+                0.
+            } else {
+                (1. - entrance) * 22. - left * 14.
+            },
+            clear: if reduced {
+                0.
+            } else {
+                (1. - entrance).max(left)
+            },
+            typed: typed.map_or(1., |input| {
+                // Visible from its first frame, so the caret never leads a gap.
+                0.6 + 0.4 * ease_out_back(progress(Some(input.changed), TYPED))
+            }),
+            caret: self.caret(now),
+            // A new step starts partly visible. Between two cards, the card
+            // itself stays (see `SessionView::carry_card`).
+            stage_opacity: if reduced { 1. } else { 0.35 + 0.65 * stage },
+            stage: if reduced { 1. } else { stage },
             stage_rise: if reduced { 0. } else { (1. - stage) * 12. },
             shake: if reduced || shake >= 1. {
                 0.
@@ -174,7 +294,6 @@ impl Motion {
                 13. * (shake * std::f32::consts::TAU * 3.).sin() * (1. - shake).powi(2)
             },
             spinner: since(self.busy.get())
-                .filter(|elapsed| *elapsed >= SPINNER_DELAY)
                 .map(|elapsed| elapsed.as_secs_f32() / SPINNER_TURN * std::f32::consts::TAU),
             rest: self.rest_progress(now).0,
         }
@@ -185,6 +304,10 @@ impl Motion {
         if !self.enabled.get() {
             return false;
         }
+        if self.reduced.get() {
+            // Only the spinner still moves.
+            return self.busy.get().is_some();
+        }
         let now = self.now();
         let running = |start: Option<Instant>, length: Duration| {
             start.is_some_and(|start| now.saturating_duration_since(start) < length)
@@ -192,6 +315,14 @@ impl Motion {
         running(self.entered.get(), ENTRANCE)
             || running(self.stage.get().map(|(_, at)| at), STAGE)
             || running(self.shake.get(), SHAKE)
+            || running(self.left.get(), LEAVE)
+            || running(
+                self.input
+                    .get()
+                    .filter(|input| input.grew)
+                    .map(|input| input.changed),
+                TYPED,
+            )
             || self.busy.get().is_some()
             || self.rest_progress(now).1
     }
@@ -204,7 +335,7 @@ impl Motion {
                 .as_millis() as u64
                 | 1 << 63
         } else {
-            0
+            u64::from(self.caret(self.now()))
         }
     }
 }
@@ -267,6 +398,56 @@ mod tests {
         motion.observe_rest(true);
         motion.observe_rest(false);
         assert_eq!(motion.frame().rest, 0., "reduced motion wakes at once");
+    }
+
+    #[test]
+    fn typing_springs_in_then_the_caret_blinks_until_it_is_left_alone() {
+        let motion = Motion::default();
+        let start = Instant::now();
+        let at = |ms| motion.set_clock(Some(start + Duration::from_millis(ms)));
+        at(0);
+        motion.enable();
+        motion.observe(1, false, false);
+        at(1000);
+        motion.observe_input(Some((1, 0)));
+        assert!(!motion.animating(), "an empty field alone does not animate");
+        motion.observe_input(Some((2, 1)));
+        assert!(motion.frame().typed < 0.7 && motion.animating());
+        at(1200);
+        assert!(motion.frame().typed == 1. && !motion.animating());
+        assert!(motion.frame().caret);
+        let shown = motion.revision();
+        at(1600);
+        assert!(!motion.frame().caret);
+        assert_ne!(motion.revision(), shown);
+        assert_eq!(
+            motion.next_blink(),
+            Some(start + Duration::from_millis(2060))
+        );
+        at(20_000);
+        assert!(motion.frame().caret && motion.next_blink().is_none());
+    }
+
+    #[test]
+    fn an_accepted_surface_gives_way_unless_motion_is_reduced() {
+        let motion = Motion::default();
+        let start = Instant::now();
+        motion.set_clock(Some(start));
+        assert_eq!(
+            motion.leave(),
+            Duration::ZERO,
+            "a still surface leaves at once"
+        );
+        motion.enable();
+        motion.observe(1, false, false);
+        motion.set_clock(Some(start + Duration::from_secs(1)));
+        let length = motion.leave();
+        assert!(motion.animating() && motion.frame().clear == 0.);
+        motion.set_clock(Some(start + Duration::from_secs(1) + length));
+        let frame = motion.frame();
+        assert_eq!((frame.opacity, frame.clear), (0., 1.));
+        motion.set_reduced(true);
+        assert_eq!(motion.leave(), Duration::ZERO);
     }
 
     #[test]

@@ -20,9 +20,9 @@ session-notifications-more = { $count ->
     [one] +{ $count } autre
    *[other] +{ $count } autres
 }
-session-input-description = { $layout }. Entrée valide. Échap annule.
-session-input-description-caps = { $layout }. Verrouillage des majuscules activé. Entrée valide. Échap annule.
-session-status-error = { $message }. Erreur d’authentification
+session-input-description = { $layout }. Appuyez sur Entrée pour valider.
+session-input-description-caps = { $layout }. Verrouillage des majuscules activé. Appuyez sur Entrée pour valider.
+session-status-error = Erreur : { $message }
 session-action-submit = Envoyer la réponse
 session-action-cancel = Annuler l’authentification
 session-current-selection = Sélection actuelle
@@ -30,15 +30,12 @@ session-current-selection-detail = Sélection actuelle. { $detail }
 session-account = Compte : { $name }
 session-requested-by = Demandé par
 session-authenticating-as = Authentification en tant que
-session-fingerprint = Empreinte
 session-key-identity = Identité de la clé
-session-back-label = { $arrow } { $label }
 session-current = Actuel
-session-chooser-shortcuts = ↑ ↓ pour se déplacer · Entrée pour sélectionner
 
 session-verifying = Vérification…
 # Title of the account list on the sign-in screen.
-session-choose-account = Choisissez un compte
+session-choose-account = Choisir un compte
 # Inside the submit button while the system checks a response.
 session-checking = Vérification…
 # The instruction above the field while a response is checked.
@@ -49,3 +46,4 @@ session-notifications-count = { $count ->
     [one] 1 notification
    *[other] { $count } notifications
 }
+session-not-accepted = Réponse refusée. Réessayez.

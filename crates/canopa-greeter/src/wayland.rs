@@ -2,7 +2,7 @@
 use crate::{
     accounts, avatars,
     config::Config,
-    controller::{Controller, Phase},
+    controller::{Controller, Phase, Switch},
     protocol::{self, Command},
 };
 use anyhow::{Result, bail};
@@ -12,7 +12,14 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
-use canopa_session_ui::{background, widgets};
+use canopa_session_ui::{
+    background,
+    presentation::{Cursor, Pointer},
+    repeat::Repeat,
+    touch::Touch,
+    view::FocusKey,
+    widgets,
+};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     output::{OutputHandler, OutputState},
@@ -20,7 +27,7 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers, RepeatInfo},
         pointer::{PointerEvent, PointerHandler, ThemeSpec, ThemedPointer},
     },
     shell::{
@@ -43,6 +50,8 @@ enum Update {
     Catalog(Vec<crate::config::Session>, bool),
     Accounts(Vec<accounts::Account>),
     Avatar(u64, Option<std::sync::Arc<image::RgbaImage>>),
+    /// The picture of a listed account, `None` when it has none.
+    Picture(u64, Option<std::sync::Arc<image::RgbaImage>>),
     Auth(protocol::Event),
     Widget(widgets::Update),
 }
@@ -69,9 +78,18 @@ struct App {
     avatars: Option<avatars::Worker>,
     avatar_key: Option<(String, Vec<PathBuf>)>,
     avatar_generation: u64,
+    /// Loads the pictures of the listed accounts, one at a time.
+    pictures: Option<avatars::Worker>,
+    picture_request: Option<(u64, String)>,
     keyboards: Vec<(wl_seat::WlSeat, wl_keyboard::WlKeyboard)>,
     pointers: Vec<(wl_seat::WlSeat, ThemedPointer)>,
+    touch: Touch,
+    repeat: Repeat,
     cursor_cache: canopa_session_ui::presentation::CursorCache,
+    /// A timer waits to clear a response nobody finished.
+    forgetting: bool,
+    /// A timer waits for the check to be a slow one.
+    following: bool,
     width: u32,
     height: u32,
     scale: i32,
@@ -121,6 +139,12 @@ pub fn run(config: Config, socket: PathBuf, ready_socket: Option<PathBuf>) -> Re
     let avatars = config.avatars_enabled().then(|| {
         avatars::Worker::start(move |generation, image| {
             let _ = avatar_sender.send(Update::Avatar(generation, image));
+        })
+    });
+    let picture_sender = sender.clone();
+    let pictures = config.avatars_enabled().then(|| {
+        avatars::Worker::start(move |generation, image| {
+            let _ = picture_sender.send(Update::Picture(generation, image));
         })
     });
     let catalog_sender = sender.clone();
@@ -185,9 +209,16 @@ pub fn run(config: Config, socket: PathBuf, ready_socket: Option<PathBuf>) -> Re
         avatars,
         avatar_key: None,
         avatar_generation: 0,
+        pictures,
+        picture_request: None,
         keyboards: Vec::new(),
         pointers: Vec::new(),
+
+        touch: Touch::default(),
+        repeat: Repeat::default(),
         cursor_cache: Default::default(),
+        forgetting: false,
+        following: false,
         width: 1280,
         height: 800,
         scale: 1,
@@ -230,7 +261,8 @@ pub fn run(config: Config, socket: PathBuf, ready_socket: Option<PathBuf>) -> Re
                         app.controller.power_capabilities = capabilities
                     }
                     Update::Power(crate::power::Update::Finished(success)) => {
-                        app.controller.power_finished(success)
+                        let command = app.controller.power_finished(success);
+                        app.send(command);
                     }
                     Update::Catalog(sessions, invalidate) => {
                         let command = app.controller.apply_sessions(sessions.clone());
@@ -241,14 +273,32 @@ pub fn run(config: Config, socket: PathBuf, ready_socket: Option<PathBuf>) -> Re
                                 avatars.invalidate();
                             }
                             app.avatar_key = None;
+                            if let Some(pictures) = &app.pictures {
+                                pictures.invalidate();
+                            }
+                            app.picture_request = None;
+                            app.controller.pictures.clear();
                         }
                     }
-                    Update::Accounts(users) => app.controller.apply_accounts(&app.config, users),
+                    Update::Accounts(users) => {
+                        app.picture_request = None;
+                        app.controller.apply_accounts(&app.config, users);
+                        let command = app.controller.start_remembered();
+                        app.send(command);
+                    }
                     Update::Avatar(generation, image) => {
                         if generation != app.avatar_generation {
                             return;
                         }
                         app.controller.ui.set_user_avatar(image);
+                    }
+                    Update::Picture(generation, image) => {
+                        if let Some((_, username)) = app
+                            .picture_request
+                            .take_if(|(requested, _)| *requested == generation)
+                        {
+                            app.controller.pictures.insert(username, image);
+                        }
                     }
                     Update::Auth(event) => {
                         let command = app.controller.event(event, &app.config);
@@ -259,7 +309,7 @@ pub fn run(config: Config, socket: PathBuf, ready_socket: Option<PathBuf>) -> Re
                             {
                                 eprintln!("greeter: could not save the successful login selection");
                             }
-                            app.hand_off();
+                            app.leave();
                         }
                         if app.controller.phase == Phase::Fatal {
                             app.error = true;
@@ -323,6 +373,25 @@ pub fn run(config: Config, socket: PathBuf, ready_socket: Option<PathBuf>) -> Re
 /// Upper bound on waiting for the neutral frame before exiting anyway.
 const HANDOFF_TIMEOUT: Duration = Duration::from_millis(500);
 impl App {
+    /// The session was accepted: the login screen fades to the plain colour the
+    /// desktop starts on.
+    fn leave(&mut self) {
+        if self.controller.ui.motion().leaving() {
+            return;
+        }
+        let fade = self.controller.ui.motion().leave();
+        if fade.is_zero()
+            || self
+                .handle
+                .insert_source(Timer::from_duration(fade), |_, _, app| {
+                    app.hand_off();
+                    TimeoutAction::Drop
+                })
+                .is_err()
+        {
+            self.hand_off();
+        }
+    }
     /// greetd starts the desktop once the greeter exits. First replace the
     /// login screen with its plain background colour, which the compositor fills
     /// other outputs with and may leave on screen until the desktop's first
@@ -356,6 +425,19 @@ impl App {
     fn redraw(&mut self) {
         self.controller.ui.changed();
         self.dirty = true;
+        // A check that takes long gets a Cancel button.
+        if let Some(at) = self.controller.ui.follow_check()
+            && !self.following
+        {
+            self.following = self
+                .handle
+                .insert_source(Timer::from_deadline(at), |_, _, app: &mut App| {
+                    app.following = false;
+                    app.redraw();
+                    TimeoutAction::Drop
+                })
+                .is_ok();
+        }
     }
 
     fn accessible(&mut self, request: canopa_session_ui::accessibility::Request) {
@@ -377,20 +459,27 @@ impl App {
         }
         match request.operation {
             Operation::Control(id) => self.action(id),
-            Operation::Submit if self.controller.choosing() => self.controller.confirm_choice(),
-            Operation::Cancel if self.controller.choosing() => self.controller.close_chooser(),
+            Operation::Submit if self.controller.choosing() => {
+                let command = self.controller.confirm_choice();
+                self.send(command);
+            }
+            Operation::Cancel if self.controller.choosing() => {
+                let command = self.controller.close_chooser();
+                self.send(command);
+            }
             Operation::Submit => {
                 let cmd = self.controller.submit();
                 self.send(cmd);
+            }
+            Operation::Cancel if self.controller.power_menu != crate::power::Menu::Closed => {
+                self.leave_power();
             }
             Operation::Cancel => {
                 let cmd = self.controller.escape();
                 self.send(cmd);
             }
             Operation::Replace(secret) => {
-                if !self.controller.choosing()
-                    && matches!(self.controller.phase, Phase::User | Phase::Prompt)
-                {
+                if !self.controller.choosing() && self.controller.editable() {
                     self.controller.clear_input();
                     self.controller.input(secret.text());
                 }
@@ -400,9 +489,7 @@ impl App {
                 focus,
                 echo,
             } => {
-                if !self.controller.choosing()
-                    && matches!(self.controller.phase, Phase::User | Phase::Prompt)
-                {
+                if !self.controller.choosing() && self.controller.editable() {
                     select(&mut self.controller.ui.secret, anchor, focus, echo);
                 }
             }
@@ -417,16 +504,35 @@ impl App {
             self.error = true;
             self.exit = true;
         }
+        if let Some(at) = self.controller.held_until() {
+            // A stale timer finds nothing held, or releases it on time.
+            let _ = self
+                .handle
+                .insert_source(Timer::from_deadline(at), |_, _, app| {
+                    let command = app.controller.release();
+                    app.send(command);
+                    app.redraw();
+                    TimeoutAction::Drop
+                });
+        }
     }
     fn action(&mut self, id: usize) {
         if id == canopa_session_ui::input::REVEAL_CONTROL {
-            self.controller.ui.toggle_reveal();
+            self.controller.reveal();
             self.redraw();
             return;
         }
         if self.controller.choosing() && id != canopa_session_ui::input::LAYOUT_CONTROL {
-            self.controller.chooser_action(id);
+            let command = self.controller.chooser_action(id);
+            self.send(command);
             self.redraw();
+            return;
+        }
+        // F10 does what the control it stands for can do now.
+        let offered = |control: &canopa_session_ui::view::Control| control.id == 20;
+        if id == 20
+            && (self.controller.ui.checking() || !self.controller.ui.controls.iter().any(offered))
+        {
             return;
         }
         if id == 20
@@ -438,7 +544,7 @@ impl App {
             self.redraw();
             return;
         }
-        if (20..=25).contains(&id) && self.config.power_controls {
+        if (20..=26).contains(&id) && self.config.power_controls {
             if let Some(action) = self.controller.power_action(id)
                 && !self
                     .power
@@ -447,12 +553,16 @@ impl App {
             {
                 self.controller.power_finished(false);
             }
+            let command = self.controller.resume();
+            self.send(command);
             self.redraw();
             return;
         }
 
         if id == canopa_session_ui::input::LAYOUT_CONTROL {
-            self.input.cycle();
+            if self.controller.ui.layout_ready() {
+                self.input.cycle();
+            }
             self.redraw();
             return;
         }
@@ -463,18 +573,18 @@ impl App {
                         .open_chooser(crate::controller::Choice::Account);
                     None
                 } else {
-                    self.controller.cancel()
+                    self.controller.switch_to(Switch::List)
                 }
             }
-            2 if matches!(self.controller.phase, Phase::User | Phase::Prompt) => {
+            2 => {
                 self.controller
                     .open_chooser(crate::controller::Choice::Desktop);
                 None
             }
-            2 => self.controller.session_next(&self.config),
             3 => self.controller.submit(),
+            crate::controller::CANCEL_CHECK => self.controller.escape(),
             crate::controller::ENTER_USERNAME if self.controller.phase != Phase::User => {
-                self.controller.switch_to(None)
+                self.controller.switch_to(Switch::Username)
             }
             crate::controller::ENTER_USERNAME => {
                 self.controller.enter_username();
@@ -482,7 +592,7 @@ impl App {
             }
             id if id >= crate::controller::SWITCH_ACCOUNT => self
                 .controller
-                .switch_to(Some(id - crate::controller::SWITCH_ACCOUNT)),
+                .switch_to(Switch::Account(id - crate::controller::SWITCH_ACCOUNT)),
             id if id >= crate::controller::FIRST_ACCOUNT => self
                 .controller
                 .sign_in_as(id - crate::controller::FIRST_ACCOUNT),
@@ -491,105 +601,47 @@ impl App {
         self.send(command);
         self.redraw();
     }
-    fn repeated_key(&mut self, event: KeyEvent) {
-        if event.keysym == Keysym::BackSpace
-            || event
-                .utf8
-                .as_ref()
-                .is_some_and(|s| !s.is_empty() && !s.chars().any(char::is_control))
-        {
-            self.key(event);
-        }
+    /// One step back from the power options: from the confirmation, its Cancel.
+    fn leave_power(&mut self) {
+        let confirming = matches!(self.controller.power_menu, crate::power::Menu::Confirm(_));
+        self.action(if confirming { 25 } else { 23 });
     }
     fn key(&mut self, mut event: KeyEvent) {
+        use crate::power::Menu;
         let (symbol, text) = self
             .input
             .translate(event.raw_code, event.keysym, event.utf8.take());
         event.keysym = symbol;
-        if self.controller.choosing() {
+        // Keys act on the controls as they are now, not as last drawn.
+        self.controller.refresh(&self.config);
+        let choosing = self.controller.choosing();
+        if choosing || self.controller.power_menu != Menu::Closed {
             match event.keysym {
-                Keysym::Escape => self.controller.close_chooser(),
-                Keysym::Return | Keysym::KP_Enter => self.controller.confirm_choice(),
-                Keysym::Up | Keysym::ISO_Left_Tab => self.controller.move_choice(true),
-                Keysym::Down | Keysym::Tab => self.controller.move_choice(false),
-                Keysym::F6 => self.action(canopa_session_ui::input::LAYOUT_CONTROL),
-                _ => {}
+                Keysym::Escape if choosing => {
+                    let command = self.controller.close_chooser();
+                    self.send(command);
+                }
+                Keysym::Escape => self.leave_power(),
+                Keysym::F6 if choosing => {
+                    self.action(canopa_session_ui::input::LAYOUT_CONTROL);
+                }
+                // Up and Down go through the choices; Tab goes through every control.
+                Keysym::Up if choosing => self.controller.move_choice(true),
+                Keysym::Down if choosing => self.controller.move_choice(false),
+                Keysym::space if choosing && self.controller.searching() => {
+                    self.controller.find_choice(&text);
+                }
+                key => match self.controller.ui.focus_key(key) {
+                    FocusKey::Press(id) => self.action(id),
+                    FocusKey::Other => self.controller.find_choice(&text),
+                    FocusKey::Moved => self.controller.end_search(),
+                },
             }
             self.redraw();
             return;
         }
         if text.as_str() == "\u{15}" {
             self.controller.clear_input();
-            self.redraw();
-            return;
-        }
-        use crate::power::{Action, Menu};
-        if self.controller.power_menu != Menu::Closed {
-            match event.keysym {
-                // In the confirmation, going back means its Cancel: one step back.
-                Keysym::Escape if matches!(self.controller.power_menu, Menu::Confirm(_)) => {
-                    self.action(25)
-                }
-                Keysym::Escape => self.action(23),
-                Keysym::Return | Keysym::KP_Enter if self.controller.power_focus_back => self
-                    .action(if matches!(self.controller.power_menu, Menu::Confirm(_)) {
-                        25
-                    } else {
-                        23
-                    }),
-                Keysym::Return | Keysym::KP_Enter => match self.controller.power_menu {
-                    Menu::Choose(Action::Shutdown) => self.action(21),
-                    Menu::Choose(Action::Restart) => self.action(22),
-                    Menu::Confirm(_) => self.action(24),
-                    _ => {}
-                },
-                Keysym::Up
-                | Keysym::Down
-                | Keysym::Left
-                | Keysym::Right
-                | Keysym::Tab
-                | Keysym::ISO_Left_Tab => {
-                    // Focus moves through the actions and Back, starting on Back.
-                    let backward = matches!(
-                        event.keysym,
-                        Keysym::Up | Keysym::Left | Keysym::ISO_Left_Tab
-                    );
-                    match self.controller.power_menu {
-                        Menu::Choose(action) => {
-                            let mut stops: Vec<Option<Action>> =
-                                [Action::Shutdown, Action::Restart]
-                                    .into_iter()
-                                    .filter(|a| self.controller.power_capabilities.allows(*a))
-                                    .map(Some)
-                                    .collect();
-                            stops.push(None);
-                            let current = if self.controller.power_focus_back {
-                                None
-                            } else {
-                                Some(action)
-                            };
-                            let at = stops.iter().position(|s| *s == current).unwrap_or(0);
-                            let next = if backward {
-                                (at + stops.len() - 1) % stops.len()
-                            } else {
-                                (at + 1) % stops.len()
-                            };
-                            match stops[next] {
-                                Some(action) => {
-                                    self.controller.power_focus_back = false;
-                                    self.controller.power_menu = Menu::Choose(action);
-                                }
-                                None => self.controller.power_focus_back = true,
-                            }
-                        }
-                        Menu::Confirm(_) => {
-                            self.controller.power_focus_back = !self.controller.power_focus_back;
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {}
-            }
             self.redraw();
             return;
         }
@@ -608,7 +660,24 @@ impl App {
             self.action(canopa_session_ui::input::LAYOUT_CONTROL);
             return;
         }
-        if let Some(edit) = self.input.edit(event.keysym) {
+        // Up and Down go through the accounts; Tab goes through every control.
+        // Space is part of a name being typed to find it.
+        let searching = event.keysym == Keysym::space && self.controller.searching();
+        if !searching && !matches!(event.keysym, Keysym::Up | Keysym::Down) {
+            match self.controller.ui.focus_key(event.keysym) {
+                FocusKey::Moved => {
+                    self.controller.end_search();
+                    self.redraw();
+                    return;
+                }
+                FocusKey::Press(id) => {
+                    self.action(id);
+                    return;
+                }
+                FocusKey::Other => {}
+            }
+        }
+        if let Some(edit) = self.input.edit(event.keysym, self.controller.ui.mirrored()) {
             self.controller.edit(edit);
             self.redraw();
             return;
@@ -616,7 +685,6 @@ impl App {
         let command = match event.keysym {
             Keysym::Escape => self.controller.escape(),
             Keysym::Return | Keysym::KP_Enter => self.controller.submit(),
-            Keysym::Tab | Keysym::ISO_Left_Tab => self.controller.session_next(&self.config),
             Keysym::Up => {
                 self.controller.user_next(true);
                 None
@@ -664,6 +732,32 @@ impl App {
                 self.avatar_key = Some(key);
             }
         }
+        if let Some(worker) = &self.pictures
+            && self.picture_request.is_none()
+            && let Some((username, paths)) = self.controller.missing_picture(&self.config)
+        {
+            self.picture_request = Some((worker.request(paths), username));
+        }
+        if !self.forgetting
+            && let Some(at) = self.controller.forget_at()
+        {
+            // The timer follows typing, and clears what is left.
+            self.forgetting = self
+                .handle
+                .insert_source(Timer::from_deadline(at), |now, _, app: &mut App| {
+                    match app.controller.forget_at() {
+                        Some(at) if at > now => return TimeoutAction::ToInstant(at),
+                        Some(_) => {
+                            app.controller.forget();
+                            app.redraw();
+                        }
+                        None => {}
+                    }
+                    app.forgetting = false;
+                    TimeoutAction::Drop
+                })
+                .is_ok();
+        }
         let width = self.width.saturating_mul(self.scale as u32);
         let height = self.height.saturating_mul(self.scale as u32);
         background::dimensions(width, height)?;
@@ -687,7 +781,8 @@ impl App {
                 )
                 .unwrap_or_else(|_| solid())
             };
-            self.background = Some(canopa_session_ui::presentation::Background::from_rgb(image));
+            self.background =
+                Some(canopa_session_ui::presentation::Background::from_rgb(image).over(color));
         }
         let surface = self.window.wl_surface();
         surface.set_buffer_scale(self.scale);
@@ -700,9 +795,7 @@ impl App {
                 output: "",
                 width,
                 height,
-                scale: (width as f32 / 1280.)
-                    .min(height as f32 / 800.)
-                    .clamp(0.2, 3.),
+                scale: canopa_session_ui::view::screen_scale(width, height),
                 background: self.background.clone(),
             },
         ) {
@@ -826,13 +919,7 @@ impl SeatHandler for App {
     ) {
         if c == Capability::Keyboard
             && !self.keyboards.iter().any(|(s, _)| s == &seat)
-            && let Ok(k) = self.seats.get_keyboard_with_repeat(
-                qh,
-                &seat,
-                None,
-                self.handle.clone(),
-                Box::new(|app, _, event| app.repeated_key(event)),
-            )
+            && let Ok(k) = self.seats.get_keyboard(qh, &seat, None)
         {
             self.keyboards.push((seat.clone(), k));
         }
@@ -846,7 +933,13 @@ impl SeatHandler for App {
                 ThemeSpec::default(),
             )
         {
-            self.pointers.push((seat, p));
+            self.pointers.push((seat.clone(), p));
+        }
+        if c == Capability::Touch
+            && !self.touch.has(&seat)
+            && let Ok(touch) = self.seats.get_touch(qh, &seat)
+        {
+            self.touch.add(seat, touch);
         }
     }
     fn remove_capability(
@@ -866,6 +959,9 @@ impl SeatHandler for App {
                 }
             });
         }
+        if capability == Capability::Touch {
+            self.touch.remove(&seat);
+        }
         if capability == Capability::Pointer {
             self.redraw();
             self.controller.ui.cancel_interactions();
@@ -881,7 +977,8 @@ impl SeatHandler for App {
     }
     fn remove_seat(&mut self, conn: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         self.remove_capability(conn, qh, seat.clone(), Capability::Keyboard);
-        self.remove_capability(conn, qh, seat, Capability::Pointer);
+        self.remove_capability(conn, qh, seat.clone(), Capability::Pointer);
+        self.remove_capability(conn, qh, seat, Capability::Touch);
     }
 }
 impl KeyboardHandler for App {
@@ -904,6 +1001,10 @@ impl KeyboardHandler for App {
         _: &wl_surface::WlSurface,
         _: u32,
     ) {
+        self.repeat.stop(&self.handle);
+        // Whoever comes back sees the field as it first appears.
+        self.controller.ui.mask_response();
+        self.redraw();
     }
     fn press_key(
         &mut self,
@@ -913,6 +1014,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
+        self.repeat.press(&self.handle, &event, Self::key);
         self.key(event);
     }
     fn repeat_key(
@@ -923,7 +1025,12 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
-        self.repeated_key(event);
+        // From a compositor that repeats keys itself.
+        if canopa_session_ui::repeat::repeats(event.keysym) {
+            self.key(event);
+        } else {
+            drop(event.utf8.map(zeroize::Zeroizing::new));
+        }
     }
     fn release_key(
         &mut self,
@@ -931,8 +1038,18 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        self.repeat.release(&self.handle, &event);
+    }
+    fn update_repeat_info(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        info: RepeatInfo,
+    ) {
+        self.repeat.pace(info);
     }
     fn update_modifiers(
         &mut self,
@@ -993,25 +1110,42 @@ impl PointerHandler for App {
     ) {
         use canopa_session_ui::presentation::native_pointer;
         for event in events {
-            if !(&event.surface == self.window.wl_surface()) {
-                continue;
-            }
-            for input in native_pointer(event, self.scale as f32) {
-                let interaction = self.controller.ui.pointer(&self.config.view, "", input);
-                if let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer) {
-                    self.cursor_cache.set(conn, p, event, interaction.cursor);
-                }
-                if let Some((anchor, cursor)) = interaction.selection {
-                    self.controller.select_input(anchor, cursor);
-                }
-                for id in interaction.controls {
-                    self.action(id);
-                }
-                self.dirty |= interaction.redraw || interaction.selection.is_some();
+            let cursor = self.pointed(&event.surface, |scale| native_pointer(event, scale));
+            if let Some(cursor) = cursor
+                && let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer)
+            {
+                self.cursor_cache.set(conn, p, event, cursor);
             }
         }
     }
 }
+impl App {
+    /// The pointer or a finger did something. Returns the cursor to show.
+    fn pointed(
+        &mut self,
+        surface: &wl_surface::WlSurface,
+        inputs: impl Fn(f32) -> Vec<Pointer>,
+    ) -> Option<Cursor> {
+        if surface != self.window.wl_surface() {
+            return None;
+        }
+        let mut shown = None;
+        for input in inputs(self.scale as f32) {
+            let interaction = self.controller.ui.pointer(&self.config.view, "", input);
+            shown = Some(interaction.cursor);
+            if let Some((anchor, cursor)) = interaction.selection {
+                self.controller.select_input(anchor, cursor);
+                self.controller.ui.set_focus(None);
+            }
+            for id in interaction.controls {
+                self.action(id);
+            }
+            self.dirty |= interaction.redraw || interaction.selection.is_some();
+        }
+        shown
+    }
+}
+canopa_session_ui::touch_as_pointer!(App);
 impl ProvidesRegistryState for App {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry

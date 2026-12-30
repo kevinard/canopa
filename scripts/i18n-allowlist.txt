@@ -26,3 +26,5 @@ crates/canopa-files/src/operations/saved_stage/forward.rs: *  # saved-version pr
 crates/canopa-settings/src/ui/live_example.rs: *  # the live-page pattern's example on a simulated service, debug builds only (ui.rs cfg(debug_assertions))
 crates/canopa-settings/src/ui/about.rs: "Canopa"  # product name beside its version on the About page
 crates/canopa-settings/src/ui/bluetooth.rs: "Bluetooth"  # the Bluetooth trademark as the adapter group's title, the same in every language
+crates/canopa-pinentry/src/protocol.rs: "Please enter the passphrase to unlock the OpenPGP secret key:\n\"Alex Morgan <alex@example.org>\"\n255-bit EDDSA key, ID C6C41BA52B00921E,\ncreated 2024-03-02.\n"  # what GnuPG itself sends, for previews; only the key details in it are shown
+crates/canopa-pinentry/src/protocol.rs: "Passphrase:"  # what GnuPG itself sends, for previews; Canopa's own label is shown

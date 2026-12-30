@@ -24,7 +24,8 @@ the git history at commit cb300936 under docs/adr/.
 | `canopa-session-ui` | (library) | Iced presentation for the interactive surfaces above | — |
 
 The interactive surfaces use Iced widget trees and its standard wgpu compositor,
-with tiny-skia software fallback when GPU initialization is unavailable. Frames
+with tiny-skia software fallback when GPU initialization is unavailable. Dialogs start
+with tiny-skia, which opens them sooner than a GPU device would (ADR 0189). Frames
 present directly to their native Wayland surfaces, without CPU readback. Prepared
 backgrounds consume their RGB source and retain one shared RGBA allocation across
 the host and widget tree. Each surface retains its widget tree and bounded
@@ -43,7 +44,7 @@ at the graphics boundary; failed outputs select software independently. A deferr
 output re-arms its retry after an earlier wakeup. Presentation failures leave
 authentication conversations and the compositor's lock intact. The shared compositor retains
 only a display connection, so retired windows and outputs release their roles.
-The wallpaper daemon submits static images directly without initializing Iced
+The wallpaper daemon submits its images directly without initializing Iced
 graphics. Rendering, clock and passive-data updates remain event driven.
 
 Visual tokens (`canopa-session-ui/src/view/style.rs`) derive from the appearance:
@@ -58,13 +59,15 @@ and a spinner turns while the system checks a response. A resting lock screen
 (`SessionView::resting`, set by the locker) morphs between its glance view and the
 form: the clock and date grow and rise, the form and the notification card give way
 to each other while the media card stays on the bottom row, and the presentation fades a clearer copy of the wallpaper
-(`Background::with_rest`) over the softened one. Hosts enable motion; a
+over the softened one. The lock appears from the desktop's own wallpaper and gives way
+to it after an accepted response, before the locker unlocks; the login screen does the
+same with its background colour (`Background::for_lock`, `Background::over`). Hosts enable motion; a
 surface asks for the next frame callback only while an effect runs or it waits,
 and stays idle otherwise. Reduced motion keeps the spinner and drops movement.
 Dialogs leave their opening to the compositor. Previews fix the motion clock to
-render any moment. After a rejected response the lock, login and polkit surfaces
-keep the field: a response typed there is kept while the conversation restarts
-and answers its first secret prompt. Public labels strip controls, cap length, fit their
+render any moment. The lock, login and polkit surfaces keep the field in front of
+PAM: a response typed there while a conversation starts or restarts answers its first
+secret prompt (ADR 0188). Public labels strip controls, cap length, fit their
 available width and clip to their bounds. Fingerprints retain monospace hex groups
 and their key-identity caption, and 12-hour clocks mirror part order in RTL.
 `canopa-session` re-exports the presentation modules of `canopa-session-ui` under its old paths.
@@ -168,10 +171,18 @@ candidate, and only when an output shows them. `status` marks those outputs with
 One inotify observer (`canopa_file::watch`) covers the configuration, its theme file,
 the discovered `config.kdl` path (even when absent), the images and the slideshow
 folder. It coalesces events while a candidate is being admitted. Automatic reloads keep
-the overlay; the explicit `reload` request resets it and writes an empty state.
+the overlay, and so does the `reload` request; `reset` writes an empty one.
 
-The picker is a separate xdg window that renders previews with the same code and
-applies through the daemon's socket.
+A changed output cross-fades: `fade.rs` draws the new image on a subsurface with rising
+opacity, one step per frame callback, over the surface that still shows the old one,
+then commits it to that surface and removes the subsurface. A timer ends a fade whose
+callbacks stop, on a sleeping output.
+
+The picker (`src/picker/`) is an ordinary Iced window (ADR 0189). It renders display
+previews with the daemon's code (`library.rs`), keeps thumbnails in the shared cache
+through `canopa-assets`, and sends its whole set of choices with `Request::Choose`. One
+request is on its way at a time and only the latest choice follows it. `Response.saved`
+at opening is what Revert sends back.
 
 ## Lock screen
 
@@ -214,6 +225,10 @@ flock prevents a second listener. It:
   delay, at most five times per 60 s) unless another locker took over;
 - reconnects to logind without stopping the locker, and reports readiness with
   `sd_notify` after subscribing, binding the socket and taking the inhibitor.
+
+A locker holds a delay inhibitor of its own: on `PrepareForSleep` it masks and clears
+what was typed, stops an attempt that was given a response, and lets go once that frame
+is committed (at most a second later).
 
 Lockers set `LockedHint` after the compositor confirms and clear it after an
 authenticated unlock. The hint is advisory; the compositor lock is the boundary. The
@@ -339,7 +354,7 @@ outputs from Niri IPC, not its draft
 
 Remembered choices are written to the greeter account's
 `$XDG_STATE_HOME/canopa/greeter.json` only after greetd acknowledges the start. Power
-actions use logind `CanPowerOff`/`CanReboot` (`yes` only) and are re-checked after
+actions use logind `CanSuspend`/`CanPowerOff`/`CanReboot` (`yes` only) and are re-checked after
 confirmation.
 
 ## Polkit agent
@@ -392,7 +407,8 @@ D-Bus activation file.
   pill field with an inline submit button and an eye control, status lines.
   *Sheet* (choosers, power, password change): a card with a heading. *Dialog*
   (polkit, pinentry): heading, request card and footer actions; dialogs report their
-  natural height and the client grows the window when a later step needs room.
+  natural size for the text scale and the client grows the window when a later step
+  needs room, up to the height the compositor says there is.
   System controls sit as chips in the bottom corners unless a layout region uses them.
   Buttons use `canopa-ui` treatments, icon controls have tooltips and oversized
   chooser/sheet content scrolls inside its output instead of shrinking every row.
@@ -401,7 +417,15 @@ D-Bus activation file.
 - **Input** (`input.rs`, `secret.rs`): bounded UTF-8 editing by grapheme with
   selection; secrets in dedicated anonymous mappings with best-effort `mlock` and
   `MADV_DONTDUMP`, erased on edit and teardown; local XKB group selection from the
-  compositor's keymap.
+  compositor's keymap. Left and Right follow the drawn direction in mirrored fields.
+- **Focus** (`SessionView::focus_key`): Tab goes through the field, its eye button and
+  every enabled control; typing returns to the field. Consumers act on the control it
+  reports as pressed.
+- **Key repeat** (`repeat.rs`): which held keys repeat, at the compositor's rate. It
+  keeps no text: each repeat goes through the host's own key handling.
+- **Touch** (`touch.rs`): the first finger down acts as the pointer in every host.
+- **Conversation** (`conversation.rs`): what PAM or greetd said during an attempt, and the
+  one line shown when it is refused.
 - **Accessibility** (`accessibility.rs`): an AT-SPI tree through accesskit. Hidden
   responses publish only bullets; incoming actions carry a presentation revision and
   are re-validated by the consumer before they act. The lock screen also drops actions
@@ -562,5 +586,5 @@ starting so they pick up the Canopa environment.
 ## Known limitations
 
 - Physical DRM/VT handoff, suspend/resume and distribution PAM policy are not covered by the automated tests; the kept last frame in particular has not been checked on hardware.
-- With Niri, the login screen shows on the focused output only, and touchpad workspace swipes can move it out of view.
+- With Niri, the login screen shows on the focused output only. The display reporter stays in Niri and returns to it after a workspace swipe or the overview.
 - `canopa-session` keeps its own logind client instead of the one in `canopa-services`.

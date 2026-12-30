@@ -39,40 +39,46 @@ sessions and greeter sessions are refused.
 
 Nothing is shown while idle. A request opens an `org.canopa.Polkit` window titled
 "Authentication required"; the packaged Niri configuration opens it floating. The
-dialog shows the request's description, the account being authenticated and the
-program that asked: its name, the file it runs from and the package that installed
-it. It warns when the program is not an installed one or cannot be identified, and says so
-when the file was updated or removed since the program started. Python, shells and
-similar programs run any script, so for them check what you started. Cancel a request
-you did not expect.
+dialog's heading is the request's description (a long one follows a general heading). It
+shows the account being authenticated and the program that asked: its name, the file it
+runs from and the package it comes from. It warns when the program is not an installed
+one or cannot be identified, or when the request names none, and says so when the file
+was updated or removed since the program started. Python, shells and similar programs
+run any script, so for them check what you started. Cancel a request you did not expect.
 
-The dialog is an ordinary window and never covers the screen, so a password manager
-stays usable. Another
-program can imitate it, so be wary of a prompt that appears out of nowhere.
+The dialog is an ordinary window and never covers the screen, so you can look up a
+password in another window while it is open. Another program can imitate it, so be wary
+of a prompt that appears out of nowhere.
 
-**Request details** lists the request, action ID, account, requesting program with
-its process ID, and policy source; long values scroll. There, **Back** takes the
-place of **Request details** and has keyboard focus.
+**Request details** lists a long request in full, the requesting program with its
+process ID, the account, action ID and policy source; long values scroll. There,
+**Back** takes the place of **Request details** and has keyboard focus.
 
 | Key | Action |
 | --- | --- |
 | Enter | Submit, or go back from details |
-| Escape | Cancel the request |
-| Tab | Next permitted account (clears the field and starts over) |
-| Page Down | Open request details |
-| F6 | Next keyboard layout |
+| Escape | Go back from details, otherwise cancel the request |
+| Tab, Shift+Tab | Move between the field, its eye button and the other buttons |
+| Space | Press the highlighted button |
+| Page Down | Open request details, after the end of a request too long for the window |
+| Up, Down, Page Up, Page Down | Scroll the details, or a request too long for the window |
+| F6 | Next keyboard layout (also a button above the field when there are several) |
 
-Only the accounts polkit offers can be chosen; there is no free username field. They
-are labeled "Your account", `root`, or by name and picture from AccountsService (NSS
-as a fallback). The UID is what polkit authenticates.
+Only the accounts polkit offers can be chosen; there is no free username field. They are
+labeled "Your account", `root`, or by name and picture from AccountsService (NSS as a
+fallback). The UID is what polkit authenticates. With several, they appear side by side
+above the field with the current one marked; choosing another clears the field and starts
+over.
 
 Secret prompts are masked; visible prompts (one-time codes) follow polkit's echo flag.
 Messages from PAM modules are shown, and device factors such as fingerprints can
-complete without typing. While polkit checks a response the field stays in place
-with a spinner. After a failed attempt the field stays open: type again and press
-Enter, and the dialog restarts authentication and sends the new response when polkit
-asks, no sooner than two seconds after the failure. How many attempts are allowed is
-up to polkit and PAM. Opening request details clears unsent input.
+complete without typing. The password can be typed as soon as the dialog opens, before
+PAM asks for it. While polkit checks a response the field stays in place with a spinner.
+After a failed attempt the field stays open: type again and press Enter. The dialog
+restarts authentication by itself two seconds after the failure and sends the new
+response when polkit asks. How many attempts are allowed is up to PAM: the dialog stays
+until a response is accepted, you cancel or its time is up. Opening request details
+clears unsent input, and shown text is hidden again when the window loses the keyboard.
 
 One request is handled at a time; overlapping requests are refused. Cancelling,
 timing out or logging out cancels the request. If the native library hangs while
@@ -97,7 +103,7 @@ polkit {
 
 | Key | Value | Default |
 | --- | --- | --- |
-| `auth-timeout` | 5–600 seconds per request | 120 |
+| `auth-timeout` | 5–600 seconds per request, counted from the last key, click or scroll | 120 |
 | `font` | family name | the first `appearance` typography family |
 
 No other keys exist; the layout and widgets are fixed. `canopa config check` validates

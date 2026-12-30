@@ -3,10 +3,11 @@ use canopa_assets::{
     DecoderAllocation, FileAccess, Formats, RasterBatch, RasterBudget, RasterPolicy,
 };
 use canopa_theme::Rgb;
-use image::{
-    RgbImage, RgbaImage,
-    imageops::{self, FilterType},
+use fast_image_resize::{
+    FilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
+    images::{Image, ImageRef},
 };
+use image::{RgbImage, RgbaImage};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -92,52 +93,104 @@ pub fn render_source(
 ) -> Result<RgbImage> {
     dimensions(width, height)?;
     let mut target = RgbImage::from_pixel(width, height, image::Rgb([color.0, color.1, color.2]));
-    if let Some(source) = source {
-        let (sw, sh) = source.dimensions();
-        let resized = match fit {
-            Fit::Fill => {
-                // Crop before resizing, so a very wide source never allocates a huge intermediate.
-                let ratio = f64::from(width) / f64::from(height);
-                let cw = sw.min((f64::from(sh) * ratio).round().max(1.) as u32);
-                let ch = sh.min((f64::from(sw) / ratio).round().max(1.) as u32);
-                imageops::resize(
-                    &*imageops::crop_imm(source, (sw - cw) / 2, (sh - ch) / 2, cw, ch),
-                    width,
-                    height,
-                    FilterType::Triangle,
-                )
-            }
-            Fit::Fit => {
-                let ratio =
-                    (f64::from(width) / f64::from(sw)).min(f64::from(height) / f64::from(sh));
-                imageops::resize(
-                    source,
-                    (f64::from(sw) * ratio).round().clamp(1., f64::from(width)) as u32,
-                    (f64::from(sh) * ratio).round().clamp(1., f64::from(height)) as u32,
-                    FilterType::Triangle,
-                )
-            }
-            Fit::Stretch => imageops::resize(source, width, height, FilterType::Triangle),
-            Fit::Center => imageops::crop_imm(
-                source,
-                sw.saturating_sub(width) / 2,
-                sh.saturating_sub(height) / 2,
-                sw.min(width),
-                sh.min(height),
+    let Some(source) = source else {
+        return Ok(target);
+    };
+    let (sw, sh) = source.dimensions();
+    let (crop, rw, rh) = match fit {
+        Fit::Fill => {
+            // Crop before resizing, so a very wide source never allocates a huge intermediate.
+            let ratio = f64::from(width) / f64::from(height);
+            let cw = sw.min((f64::from(sh) * ratio).round().max(1.) as u32);
+            let ch = sh.min((f64::from(sw) / ratio).round().max(1.) as u32);
+            (((sw - cw) / 2, (sh - ch) / 2, cw, ch), width, height)
+        }
+        Fit::Fit => {
+            let ratio = (f64::from(width) / f64::from(sw)).min(f64::from(height) / f64::from(sh));
+            let side =
+                |value: u32, limit| (f64::from(value) * ratio).round().clamp(1., limit) as u32;
+            (
+                (0, 0, sw, sh),
+                side(sw, f64::from(width)),
+                side(sh, f64::from(height)),
             )
-            .to_image(),
-        };
-        let (rw, rh) = resized.dimensions();
-        for (x, y, pixel) in resized.enumerate_pixels() {
-            let alpha = u32::from(pixel[3]);
-            let dst = target.get_pixel_mut(x + (width - rw) / 2, y + (height - rh) / 2);
-            for i in 0..3 {
-                dst[i] = ((u32::from(pixel[i]) * alpha + u32::from(dst[i]) * (255 - alpha) + 127)
-                    / 255) as u8;
+        }
+        Fit::Stretch => ((0, 0, sw, sh), width, height),
+        Fit::Center => {
+            let (cw, ch) = (sw.min(width), sh.min(height));
+            (((sw - cw) / 2, (sh - ch) / 2, cw, ch), cw, ch)
+        }
+    };
+    let resized = scale(source, crop, rw, rh)?;
+    let (left, top) = ((width - rw) as usize / 2, (height - rh) as usize / 2);
+    let blend = |pixel: u8, under: u8, alpha: u32| {
+        ((u32::from(pixel) * alpha + u32::from(under) * (255 - alpha) + 127) / 255) as u8
+    };
+    for (from, to) in resized
+        .chunks_exact(rw as usize * 4)
+        .zip(target.chunks_exact_mut(width as usize * 3).skip(top))
+    {
+        for (from, to) in from.chunks_exact(4).zip(to.chunks_exact_mut(3).skip(left)) {
+            let alpha = u32::from(from[3]);
+            if alpha == 255 {
+                to.copy_from_slice(&from[..3]);
+            } else {
+                for (to, from) in to.iter_mut().zip(from) {
+                    *to = blend(*from, *to, alpha);
+                }
             }
         }
     }
     Ok(target)
+}
+
+/// Resize the `(x, y, width, height)` part of an image. Vectorized: preparing a
+/// 4K picture for a display takes milliseconds.
+pub fn scale(
+    source: &RgbaImage,
+    (x, y, crop_width, crop_height): (u32, u32, u32, u32),
+    width: u32,
+    height: u32,
+) -> Result<RgbaImage> {
+    let crop = [x, y, crop_width, crop_height].map(f64::from);
+    let mut output = RgbaImage::new(width, height);
+    resample(
+        (source, source.dimensions()),
+        crop,
+        (&mut output, (width, height)),
+        PixelType::U8x4,
+    )?;
+    Ok(output)
+}
+
+/// Resize a whole opaque image.
+pub fn scale_opaque(source: &RgbImage, width: u32, height: u32) -> Result<RgbImage> {
+    let crop = [0, 0, source.width(), source.height()].map(f64::from);
+    let mut output = RgbImage::new(width, height);
+    resample(
+        (source, source.dimensions()),
+        crop,
+        (&mut output, (width, height)),
+        PixelType::U8x3,
+    )?;
+    Ok(output)
+}
+
+fn resample(
+    (source, (source_width, source_height)): (&[u8], (u32, u32)),
+    [x, y, crop_width, crop_height]: [f64; 4],
+    (target, (width, height)): (&mut [u8], (u32, u32)),
+    pixel: PixelType,
+) -> Result<()> {
+    Resizer::new().resize(
+        &ImageRef::new(source_width, source_height, source, pixel)?,
+        &mut Image::from_slice_u8(width, height, target, pixel)?,
+        &ResizeOptions::new()
+            .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
+            .use_alpha(false)
+            .crop(x, y, crop_width, crop_height),
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -162,19 +215,14 @@ mod tests {
 
 /// Soften an image with three box passes (a close Gaussian approximation).
 /// `radius` is in pixels; large radii blur a reduced copy, then enlarge it.
-pub fn soften(image: &mut RgbImage, radius: f32) {
+pub fn soften(image: &mut RgbImage, radius: f32) -> Result<()> {
     if radius < 1. {
-        return;
+        return Ok(());
     }
     let (width, height) = image.dimensions();
     let factor = (radius / 6.).floor().clamp(1., 8.) as u32;
     let mut work = if factor > 1 {
-        imageops::resize(
-            image,
-            (width / factor).max(1),
-            (height / factor).max(1),
-            FilterType::Triangle,
-        )
+        scale_opaque(image, (width / factor).max(1), (height / factor).max(1))?
     } else {
         image.clone()
     };
@@ -184,10 +232,11 @@ pub fn soften(image: &mut RgbImage, radius: f32) {
         box_pass(&mut work, radius, false);
     }
     *image = if factor > 1 {
-        imageops::resize(&work, width, height, FilterType::Triangle)
+        scale_opaque(&work, width, height)?
     } else {
         work
     };
+    Ok(())
 }
 
 fn box_pass(image: &mut RgbImage, radius: usize, horizontal: bool) {
@@ -249,7 +298,7 @@ mod soften_tests {
                 image::Rgb([255; 3])
             }
         });
-        soften(&mut image, 12.);
+        soften(&mut image, 12.).unwrap();
         assert_eq!(image.dimensions(), (200, 100));
         assert!(image.get_pixel(2, 50)[0] < 8);
         assert!(image.get_pixel(197, 50)[0] > 247);

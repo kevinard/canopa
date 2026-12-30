@@ -325,20 +325,7 @@ pub fn text_width(content: &str, size: f32) -> f32 {
 }
 
 pub fn text_width_in_font(content: &str, size: f32, font: iced::Font) -> f32 {
-    use iced::advanced::text::{self, Paragraph};
-    iced::advanced::graphics::text::Paragraph::with_text(text::Text {
-        content,
-        bounds: iced::Size::new(f32::INFINITY, f32::INFINITY),
-        size: iced::Pixels(size),
-        line_height: text::LineHeight::default(),
-        font,
-        align_x: text::Alignment::Default,
-        align_y: iced::alignment::Vertical::Top,
-        shaping: text::Shaping::Advanced,
-        wrapping: text::Wrapping::None,
-    })
-    .min_bounds()
-    .width
+    canopa_ui::text_width(content, size, font)
 }
 
 /// A round, icon-only control (Close, Back) shared by every panel header so the
@@ -450,24 +437,7 @@ pub fn level_slider<'a, Message: Clone + 'a>(
 
 /// `text` shortened with a trailing ellipsis to fit `width` at `size`.
 pub fn ellipsize(text: &str, width: f32, size: f32) -> String {
-    if text_width(text, size) <= width {
-        return text.to_owned();
-    }
-    let mut chars: Vec<char> = text.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        // Never end on a separator such as "Notes —…".
-        let candidate: String = chars
-            .iter()
-            .collect::<String>()
-            .trim_end_matches(|c: char| c.is_whitespace() || "—–-·:,;|/".contains(c))
-            .to_owned()
-            + "…";
-        if text_width(&candidate, size) <= width {
-            return candidate;
-        }
-    }
-    "…".into()
+    canopa_ui::ellipsize(text, size, width, font())
 }
 
 /// How much of a glass surface's own fill covers the blurred background.

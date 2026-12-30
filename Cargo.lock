@@ -1065,6 +1065,7 @@ dependencies = [
  "image",
  "kdl 6.7.1",
  "libc",
+ "niri-ipc",
  "serde",
  "serde_json",
  "shlex 2.0.1",
@@ -1329,16 +1330,19 @@ dependencies = [
  "assert_cmd",
  "calloop 0.14.4",
  "calloop-wayland-source 0.4.1",
+ "canopa-assets",
  "canopa-config",
  "canopa-file",
  "canopa-i18n",
  "canopa-services",
  "canopa-session-ui",
  "canopa-theme",
+ "canopa-ui",
  "canopa-widgets",
  "chrono",
  "clap",
  "futures-util",
+ "iced",
  "image",
  "kdl 6.7.1",
  "libc",
@@ -1375,6 +1379,7 @@ dependencies = [
  "chrono",
  "clap",
  "cosmic-text",
+ "fast_image_resize",
  "iced",
  "iced_renderer",
  "iced_runtime",
@@ -2354,6 +2359,18 @@ name = "fallible-streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
+name = "fast_image_resize"
+version = "6.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f056f6b866ac980e0ebf973c6579170fa03285cb79d448435bd4d8fa2a74b511"
+dependencies = [
+ "cfg-if",
+ "document-features",
+ "num-traits",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "fastrand"

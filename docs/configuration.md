@@ -578,7 +578,8 @@ uses a solid backdrop.
 ## lockscreen
 
 The lock screen and other session interfaces use Iced’s standard wgpu compositor
-with tiny-skia software fallback. Existing appearance, font, layout and per-output
+with tiny-skia software fallback; the polkit and pinentry dialogs are drawn in
+software from the start. Existing appearance, font, layout and per-output
 keys apply; no renderer setting is required. For diagnostics, `ICED_BACKEND=tiny-skia`
 forces software rendering, while `ICED_BACKEND=wgpu,tiny-skia` explicitly requests
 the default preference order. A single `ICED_BACKEND=wgpu` requests GPU

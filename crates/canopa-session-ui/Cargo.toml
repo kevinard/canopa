@@ -28,6 +28,7 @@ anyhow.workspace = true
 clap.workspace = true
 chrono.workspace = true
 image.workspace = true
+fast_image_resize = "6.2"
 kdl.workspace = true
 shlex.workspace = true
 libc.workspace = true

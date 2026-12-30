@@ -2,12 +2,23 @@ use crate::native::{Event, Runtime};
 use canopa_session_ui::{
     process::{self, Program},
     settings::Settings,
-    view::{
-        AuthenticationPanel, Control, ControlKind, Emblem, Prompt, Requester, SessionView,
-        request_summary,
-    },
+    view::{AuthenticationPanel, Control, ControlKind, Emblem, Prompt, Requester, SessionView},
 };
-use std::time::{Duration, Instant};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+
+/// How long the agent refuses another attempt after a failure.
+pub const RETRY_DELAY: Duration = Duration::from_secs(2);
+/// Characters a request may have to be the dialog's heading.
+const LONGEST_HEADING: usize = 110;
+/// The accounts to choose from: this plus the account's index.
+pub const FIRST_ACCOUNT: usize = 100;
+
+/// How a permitted account is shown, once its name is known.
+struct Account {
+    username: String,
+    name: String,
+    picture: Option<Arc<image::RgbaImage>>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Phase {
@@ -24,8 +35,8 @@ pub struct Controller {
     pub serial: u64,
     uids: Vec<u32>,
     selected: usize,
-    identity: Option<crate::identity::Identity>,
-    retry_after: Instant,
+    /// The accounts looked up for this request; `None` without a name.
+    accounts: HashMap<u32, Option<Account>>,
     action: String,
     description: String,
     subject_pid: Option<u32>,
@@ -34,11 +45,19 @@ pub struct Controller {
     policy_publisher: String,
     notice: String,
     prompt: Option<Prompt>,
-    details: Option<usize>,
-    /// After a failure the field stays open: a response typed there is kept
-    /// across the restarted conversation and sent when its prompt arrives.
+    /// What this conversation asked first, asked again after a failure.
+    first_prompt: Option<Prompt>,
+    said: canopa_session_ui::conversation::Said,
+    details: bool,
+    /// After a failure the field stays open while the next conversation
+    /// starts: what is typed meanwhile is kept for its prompt.
     carry: bool,
+    /// The kept response was submitted; it is sent when the prompt arrives.
     submit_on_prompt: bool,
+    /// Something was answered in this conversation.
+    answered: bool,
+    /// The keyboard focus to return to from the details.
+    focus: Option<usize>,
 }
 impl Controller {
     pub fn new(settings: &Settings) -> anyhow::Result<Self> {
@@ -49,7 +68,7 @@ impl Controller {
             subtitle: fl!("polkit-subtitle"),
             emblem: Emblem::Shield,
             dialog: true,
-            choices: &[(1, Emblem::Cycle)],
+            choices: &[],
             utilities: &[4],
             disclosure: Some(4),
             list_actions: false,
@@ -59,6 +78,7 @@ impl Controller {
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
+            question: None,
         });
         Ok(Self {
             ui,
@@ -67,8 +87,7 @@ impl Controller {
             serial: 0,
             uids: Vec::new(),
             selected: 0,
-            identity: None,
-            retry_after: Instant::now(),
+            accounts: HashMap::new(),
             action: String::new(),
             description: String::new(),
             subject_pid: None,
@@ -76,9 +95,13 @@ impl Controller {
             policy_publisher: String::new(),
             notice: String::new(),
             prompt: None,
-            details: None,
+            first_prompt: None,
+            said: Default::default(),
+            details: false,
             carry: false,
             submit_on_prompt: false,
+            answered: false,
+            focus: None,
         })
     }
     pub fn selected_uid(&self) -> Option<u32> {
@@ -87,17 +110,42 @@ impl Controller {
             .copied()
             .filter(|_| self.active())
     }
-    pub fn identity(&mut self, mut identity: crate::identity::Identity) {
-        if Some(identity.uid) == self.selected_uid() {
-            self.ui.set_user_avatar(
-                identity
+    /// The next permitted account to look up: the selected one first.
+    pub fn unknown_uid(&self) -> Option<u32> {
+        self.selected_uid()
+            .into_iter()
+            .chain(self.uids.iter().copied().filter(|_| self.active()))
+            .find(|uid| !self.accounts.contains_key(uid))
+    }
+    /// Name a permitted account. Metadata never adds one.
+    pub fn identity(&mut self, uid: u32, identity: Option<crate::identity::Identity>) {
+        if !self.active() || !self.uids.contains(&uid) {
+            return;
+        }
+        let account = identity
+            .filter(|identity| identity.uid == uid)
+            .map(|identity| Account {
+                username: identity.username,
+                name: identity.name,
+                picture: identity
                     .rgba
-                    .take()
                     .and_then(|bytes| image::RgbaImage::from_raw(128, 128, bytes))
-                    .map(std::sync::Arc::new),
-            );
-            self.identity = Some(identity);
-            self.refresh();
+                    .map(Arc::new),
+            });
+        self.accounts.insert(uid, account);
+        self.refresh();
+    }
+    fn account(&self, uid: u32) -> Option<&Account> {
+        self.accounts.get(&uid)?.as_ref()
+    }
+    /// The account's name, else what is known about its number.
+    fn label(&self, uid: u32) -> String {
+        match self.account(uid) {
+            Some(account) if account.name.is_empty() => account.username.clone(),
+            Some(account) => account.name.clone(),
+            None if uid == 0 => "root".into(),
+            None if own(uid) => fl!("polkit-your-account"),
+            None => fl!("polkit-user-id", uid = uid.to_string()),
         }
     }
     pub fn active(&self) -> bool {
@@ -113,14 +161,20 @@ impl Controller {
                 uids,
                 selected,
             } if generation > self.generation => {
-                self.identity = None;
-                self.ui.set_user_avatar(None);
+                self.accounts.clear();
                 self.generation = generation;
                 self.serial = 0;
+                self.answered = false;
+                self.ui.set_focus(None);
                 self.uids = uids;
                 self.selected = selected.min(self.uids.len().saturating_sub(1));
+                // Prompts are numbered from the start again: one that was
+                // revealed says nothing about these.
+                self.ui.mask_response();
                 self.ui.secret.clear();
-                self.prompt = None;
+                self.first_prompt = None;
+                self.prompt = Some(self.first_question());
+                self.said = Default::default();
                 self.action = action;
                 self.subject_pid = subject_pid;
                 self.subject = None;
@@ -129,11 +183,11 @@ impl Controller {
                     .chars()
                     .map(|c| if c.is_control() { ' ' } else { c })
                     .collect();
-                self.details = None;
-                self.carry = false;
+                self.details = false;
+                self.carry = true;
                 self.submit_on_prompt = false;
                 self.phase = Phase::Waiting;
-                self.notice = fl!("polkit-waiting-for-authentication");
+                self.notice.clear();
                 self.ui.failed = false;
             }
             Event::Waiting {
@@ -166,18 +220,33 @@ impl Controller {
                 && self.phase != Phase::Cancelling =>
             {
                 self.serial = serial;
-                self.ui.mask_response();
-                let carried = std::mem::take(&mut self.carry);
+                let prompt = Prompt {
+                    id: serial,
+                    text,
+                    echo,
+                };
+                // What was typed already answers only the question it was typed
+                // for: the last one after a failure, before that the password.
+                let same = match &self.first_prompt {
+                    Some(first) => first.text == prompt.text,
+                    None => prompt.is_password(),
+                };
+                let carried = std::mem::take(&mut self.carry) && !echo && same;
+                if carried && !self.submit_on_prompt {
+                    self.ui.carry_reveal(serial);
+                } else {
+                    self.ui.mask_response();
+                }
                 if !carried {
+                    self.submit_on_prompt = false;
                     self.ui.secret.clear();
                     self.notice.clear();
                     self.ui.failed = false;
                 }
-                self.prompt = Some(Prompt {
-                    id: serial,
-                    text,
-                    echo,
-                });
+                if !echo && !self.answered {
+                    self.first_prompt = Some(prompt.clone());
+                }
+                self.prompt = Some(prompt);
                 self.phase = Phase::Prompt;
                 if std::mem::take(&mut self.submit_on_prompt) {
                     self.submit();
@@ -192,7 +261,7 @@ impl Controller {
                 && generation == self.generation
                 && self.phase != Phase::Cancelling =>
             {
-                self.notice = text;
+                self.notice = self.said.say(text);
                 self.ui.failed = error;
             }
             Event::Failed { generation }
@@ -200,13 +269,17 @@ impl Controller {
                     && generation == self.generation
                     && self.phase != Phase::Cancelling =>
             {
+                // A fingerprint that did not match is no wrong password.
+                let password =
+                    self.answered && self.prompt.as_ref().is_some_and(Prompt::is_password);
                 self.ui.secret.clear();
                 self.ui.mask_response();
-                self.carry = false;
+                self.carry = true;
+                self.answered = false;
                 self.submit_on_prompt = false;
                 self.phase = Phase::Failed;
-                self.retry_after = Instant::now() + Duration::from_secs(2);
-                self.notice = fl!("polkit-failed");
+                self.notice = self.said.refusal(password, fl!("polkit-failed"));
+                self.prompt = Some(self.first_question());
                 self.ui.failed = true;
             }
             Event::PolicyPublisher { generation, name }
@@ -236,46 +309,74 @@ impl Controller {
         self.subject_pid = None;
         self.subject = None;
         self.policy_publisher.clear();
-        self.details = None;
+        self.details = false;
         self.notice.clear();
         self.ui.username.clear();
         self.uids.clear();
-        self.identity = None;
+        self.accounts.clear();
+        self.first_prompt = None;
         self.ui.set_user_avatar(None);
     }
     pub fn refresh(&mut self) {
         self.ui.interaction_epoch = (self.generation, self.serial);
+        let selected_uid = self.selected_uid();
+        let own_account = selected_uid.is_some_and(own);
+        let picture = selected_uid.and_then(|uid| self.account(uid)?.picture.clone());
+        self.ui.set_user_avatar(picture);
         let panel = self.ui.authentication_panel.as_mut().expect("dialog panel");
-        panel.disclosure = self.details.is_none().then_some(4);
-        // The decision stays the heading in the details; they are its subtitle.
-        panel.heading = if self.details.is_some() && !self.description.is_empty() {
-            self.description.clone()
-        } else if self.details.is_some() {
-            fl!("polkit-request-details")
-        } else {
-            fl!("polkit-heading")
+        panel.disclosure = (!self.details).then_some(4);
+        // What is asked is the heading, unless it is too long for one: then
+        // the dialog starts with it and the details have it whole.
+        let request = Some(self.description.trim())
+            .filter(|text| !text.is_empty() && !text.contains('\n'))
+            .filter(|text| text.chars().count() <= LONGEST_HEADING);
+        panel.heading = match request {
+            // A heading takes no full stop.
+            Some(request) => match request.strip_suffix('.') {
+                Some(text) if !text.ends_with('.') => text.to_owned(),
+                _ => request.to_owned(),
+            },
+            None if self.details => fl!("polkit-request-details"),
+            None => fl!("polkit-heading"),
         };
+        let heads = request.is_some();
+        self.ui.accepts_empty = self.answered;
         panel.account = None;
         // Who asked comes first, under what is asked.
-        panel.requester = self.subject.as_ref().map(Subject::requester);
-        panel.subtitle = if self.details.is_some() {
+        // A request that names no process says so; one that is still looked at
+        // has no card yet.
+        let unknown = Subject {
+            name: String::new(),
+            program: Program::Unknown,
+            package: None,
+        };
+        let subject = (self.subject.as_ref()).or_else(|| {
+            (self.phase != Phase::Idle && self.subject_pid.is_none()).then_some(&unknown)
+        });
+        // In the details it is one of the facts.
+        panel.requester = subject.filter(|_| !self.details).map(Subject::requester);
+        panel.subtitle = if self.details && !heads {
+            String::new()
+        } else if self.details {
             // The details keep the decision in view; the requester is a row there.
             fl!("polkit-request-details")
         } else {
-            fl!("polkit-subtitle")
+            // Their own approval needs no explanation, nor does a choice of
+            // accounts under what is asked.
+            if self.uids.iter().all(|uid| own(*uid)) || (heads && self.uids.len() > 1) {
+                String::new()
+            } else {
+                fl!("polkit-subtitle")
+            }
         };
         self.ui.custom.clear();
-        self.ui.prompt = if self.details.is_none() {
+        self.ui.prompt = if !self.details {
             self.prompt.as_ref().map(|p| Prompt {
                 id: p.id,
-                // PAM's plain "Password:" asks for an administrator's password here.
-                text: if !p.echo
-                    && p.text
-                        .trim()
-                        .trim_end_matches(':')
-                        .trim()
-                        .eq_ignore_ascii_case("password")
-                {
+                // PAM's plain "Password:" does not say whose.
+                text: if p.is_password() && own_account {
+                    fl!("polkit-your-password")
+                } else if p.is_password() {
                     fl!("polkit-admin-password")
                 } else {
                     p.text.clone()
@@ -286,38 +387,45 @@ impl Controller {
             None
         };
         panel.facts.clear();
-        let selected_uid = self.selected_uid();
         let mut facts = Vec::new();
-        let display = if self.details.is_some() {
-            let account = self
-                .identity
-                .as_ref()
-                .filter(|i| Some(i.uid) == selected_uid)
-                // The person first; the login name and UID on a secondary line.
-                .map(|identity| {
-                    let secondary = fl!(
-                        "polkit-identity",
-                        username = identity.username.as_str(),
-                        uid = identity.uid.to_string()
-                    );
-                    if identity.name.is_empty() || identity.name == identity.username {
-                        secondary
-                    } else {
-                        format!("{}\n{secondary}", identity.name)
-                    }
-                })
-                .or_else(|| selected_uid.map(|uid| fl!("polkit-uid", uid = uid.to_string())))
-                .unwrap_or_default();
-            let process = self.subject_pid.map_or_else(String::new, |pid| {
-                let process = fl!("polkit-process", pid = pid.to_string());
-                match &self.subject {
-                    // The program first; the process on the last line.
-                    Some(subject) => format!("{}\n{process}", subject.lines()),
-                    None => process,
+        let display = if self.details {
+            // The person first; the login name and UID on a secondary line.
+            let account = selected_uid.map_or_else(String::new, |uid| {
+                let Some(account) = self.account(uid) else {
+                    return fl!("polkit-uid", uid = uid.to_string());
+                };
+                let secondary = fl!(
+                    "polkit-identity",
+                    username = account.username.as_str(),
+                    uid = uid.to_string()
+                );
+                if account.name.is_empty() || account.name == account.username {
+                    secondary
+                } else {
+                    format!("{}\n{secondary}", account.name)
                 }
             });
+            let process = self.subject_pid.map_or_else(
+                || unknown.lines(),
+                |pid| {
+                    let process = fl!("polkit-process", pid = pid.to_string());
+                    match &self.subject {
+                        // The program first; the process on the last line.
+                        Some(subject) => format!("{}\n{process}", subject.lines()),
+                        None => process,
+                    }
+                },
+            );
             // What is asked, by whom and as whom first; identifiers after.
             facts = [
+                (
+                    fl!("polkit-fact-description"),
+                    if heads {
+                        String::new()
+                    } else {
+                        self.description.clone()
+                    },
+                ),
                 (fl!("polkit-fact-requester"), process),
                 (fl!("polkit-fact-account"), account),
                 (fl!("polkit-fact-action"), self.action.clone()),
@@ -328,23 +436,10 @@ impl Controller {
             .collect();
             Vec::new()
         } else {
-            self.ui.custom.insert("action".into(), self.action.clone());
-            if let Some(subject) = &self.subject {
-                self.ui.custom.insert(
-                    "subject-name".into(),
-                    fl!("polkit-requested-by", name = subject.lines()),
-                );
-            }
-            if !self.description.is_empty()
-                && !self.description.contains('\n')
-                && self.description.chars().count() <= 40
-            {
-                self.ui
-                    .custom
-                    .insert("request-title".into(), self.description.clone());
+            if heads {
                 Vec::new()
             } else {
-                request_summary(&self.description)
+                vec![self.description.clone()]
             }
         };
         if let Some(panel) = self.ui.authentication_panel.as_mut() {
@@ -355,88 +450,74 @@ impl Controller {
                 .custom
                 .insert(format!("message-{index}"), part.join("\n"));
         }
-        self.ui.message = if self.details.is_some() {
+        self.ui.message = if self.details {
             String::new()
         } else {
             self.notice.clone()
         };
-        let identity = self
-            .identity
-            .as_ref()
-            .filter(|i| Some(i.uid) == self.selected_uid());
-        let label = if let Some(identity) = identity {
-            if identity.name.is_empty() {
-                identity.username.clone()
-            } else {
-                identity.name.clone()
-            }
-        } else if let Some(uid) = self.selected_uid() {
-            if uid == 0 {
-                "root".into()
-            } else if uid == unsafe { libc::getuid() } {
-                fl!("polkit-your-account")
-            } else {
-                fl!("polkit-user-id", uid = uid.to_string())
-            }
-        } else {
-            String::new()
-        };
+        let label = selected_uid.map_or_else(String::new, |uid| self.label(uid));
         self.ui.username = label.clone();
         let account = canopa_session_ui::view::account_label(&label);
-        if self.uids.len() == 1 && self.details.is_none() {
+        if !self.details {
+            self.ui.custom.insert(
+                "account-caption".into(),
+                if own_account {
+                    fl!("polkit-your-account")
+                } else {
+                    fl!("polkit-admin-required")
+                },
+            );
+        }
+        if self.uids.len() == 1 && !self.details {
             self.ui.custom.insert("account".into(), account.clone());
             if let Some(panel) = self.ui.authentication_panel.as_mut() {
                 panel.account = Some(label.clone());
             }
-            if let Some(pid) = self.subject_pid {
+            if self.prompt.as_ref().is_some_and(Prompt::is_password) {
                 self.ui.custom.insert(
-                    "subject-process".into(),
-                    fl!("polkit-process", pid = pid.to_string()),
+                    "account-prompt".into(),
+                    fl!("polkit-password-for", name = label.as_str()),
                 );
             }
-            self.ui
-                .custom
-                .insert("account-caption".into(), fl!("polkit-admin-required"));
-            self.ui
-                .custom
-                .insert("field-hint".into(), fl!("polkit-password-hint"));
-            if !self.policy_publisher.is_empty() {
-                self.ui
-                    .custom
-                    .insert("policy-publisher".into(), self.policy_publisher.clone());
-            }
         }
-        self.ui.busy = self.phase == Phase::Waiting && self.details.is_none();
+        self.ui.busy =
+            !self.details && (self.submit_on_prompt || self.phase == Phase::Waiting && !self.carry);
         // The default action keeps its place while polkit checks a response.
         self.ui.primary_control = (self.phase != Phase::Cancelling).then_some(2);
-        self.ui.controls = vec![
-            Control::new(
-                2,
-                if self.phase == Phase::Failed && self.prompt.is_none() {
-                    fl!("polkit-retry")
-                } else if self.phase == Phase::Waiting && self.prompt.is_some() {
-                    fl!("polkit-checking")
-                } else {
-                    fl!("polkit-authenticate")
-                },
-            ),
-            Control::new(3, fl!("polkit-cancel")),
-            Control::new(4, fl!("polkit-policy-details")),
-        ];
-        if let Some(accept) = self.ui.controls.first_mut() {
-            accept.enabled = matches!(self.phase, Phase::Prompt | Phase::Failed);
+        let mut accept = Control::new(
+            2,
+            if self.ui.busy && self.prompt.is_some() {
+                fl!("polkit-checking")
+            } else {
+                fl!("polkit-authenticate")
+            },
+        );
+        accept.enabled = self.phase == Phase::Prompt || self.keeps_response();
+        // The footer as it is drawn, then the accounts above the field, which
+        // Tab reaches after going around.
+        let mut details = Control::new(4, fl!("polkit-policy-details"));
+        // Opening them forgets the response, so not while one is being checked.
+        details.enabled =
+            self.phase != Phase::Cancelling && !(self.ui.busy && self.prompt.is_some());
+        self.ui.controls = vec![details, Control::new(3, fl!("polkit-cancel")), accept];
+        let several = self.uids.len() > 1 && !self.details;
+        if several {
+            let accounts: Vec<_> = self
+                .uids
+                .iter()
+                .enumerate()
+                .map(|(index, uid)| self.account_choice(index, *uid))
+                .collect();
+            self.ui.controls.extend(accounts);
         }
-        if self.uids.len() > 1 && self.details.is_none() {
-            self.ui
-                .controls
-                .insert(0, Control::new(1, account).with_kind(ControlKind::Identity));
+        if let Some(panel) = self.ui.authentication_panel.as_mut() {
+            panel.checked_control = several.then_some(FIRST_ACCOUNT + self.selected);
         }
-        if self.details.is_some() {
+        if self.details {
             // Going back sits where "Request details" was, so the footer keeps
             // its layout; it has keyboard focus, and Cancel stays at the end.
-            let mut back =
+            let back =
                 Control::new(2, fl!("polkit-back-to-authentication")).with_kind(ControlKind::Back);
-            back.selected = true;
             self.ui.controls = vec![back, Control::new(3, fl!("polkit-cancel"))];
             self.ui.primary_control = None;
             if let Some(panel) = self.ui.authentication_panel.as_mut() {
@@ -444,18 +525,47 @@ impl Controller {
             }
         }
     }
-    /// The field accepts a response while prompted, and after a failure for
-    /// the restarted conversation.
-    fn accepts_input(&self) -> bool {
-        self.details.is_none()
-            && (self.phase == Phase::Prompt
-                || self.phase == Phase::Failed
-                || self.phase == Phase::Waiting && self.carry)
+    /// An account that can approve the change, beside the others.
+    fn account_choice(&self, index: usize, uid: u32) -> Control {
+        let name = self.label(uid);
+        let account = self.account(uid);
+        let detail = if own(uid) {
+            Some(fl!("polkit-your-account"))
+        } else {
+            account.map(|account| account.username.clone())
+        };
+        let mut control = Control::new(
+            FIRST_ACCOUNT + index,
+            canopa_session_ui::view::account_label(&name),
+        )
+        .with_kind(ControlKind::Account {
+            initials: canopa_session_ui::view::initials(&name),
+            detail: detail.filter(|detail| *detail != name),
+            name,
+        });
+        control.picture = account.and_then(|account| account.picture.clone());
+        control.enabled = self.waits_for_person();
+        control
+    }
+    /// What the field asks until PAM does: the same as before, or the password.
+    fn first_question(&self) -> Prompt {
+        self.first_prompt.clone().unwrap_or_else(|| Prompt {
+            id: 0,
+            text: canopa_session_ui::password_prompt(),
+            echo: false,
+        })
+    }
+    /// Before the next prompt, a response not yet submitted.
+    fn keeps_response(&self) -> bool {
+        self.carry && !self.submit_on_prompt && self.prompt.is_some()
+    }
+    pub fn accepts_input(&self) -> bool {
+        !self.details && (self.phase == Phase::Prompt || self.keeps_response())
     }
     pub fn input(&mut self, text: &str) {
         if self.accepts_input() {
             self.ui.secret.push(text);
-            if self.phase == Phase::Failed {
+            if self.ui.failed {
                 // The new attempt starts now; the error has been read.
                 self.ui.failed = false;
                 self.notice.clear();
@@ -480,11 +590,22 @@ impl Controller {
         self.ui.secret.clear();
     }
     pub fn submit(&mut self) {
-        if self.details.take().is_some() {
-            self.refresh();
+        if self.details {
+            self.close_details();
             return;
         }
-        if self.phase == Phase::Prompt && self.details.is_none() {
+        // An empty field is not an attempt at the password. A later question
+        // can expect Enter alone.
+        if self.ui.secret.is_empty()
+            && !self.answered
+            && self.prompt.as_ref().is_some_and(|prompt| !prompt.echo)
+        {
+            return;
+        }
+        self.ui.mask_response();
+        if self.phase == Phase::Prompt {
+            self.answered = true;
+            self.said.answered();
             let secret = std::mem::take(&mut self.ui.secret);
             Runtime::command(self.generation, self.serial, 3, 0, Some(&secret));
             // The field keeps as many (meaningless) masked characters while
@@ -496,35 +617,60 @@ impl Controller {
             self.phase = Phase::Waiting;
             self.notice.clear();
             self.ui.failed = false;
-        } else if self.phase == Phase::Failed && Instant::now() >= self.retry_after {
-            // Restart the conversation and send what was typed when it asks.
-            self.carry = !self.ui.secret.is_empty();
-            self.submit_on_prompt = self.carry;
-            Runtime::command(self.generation, self.serial, 2, self.selected, None);
-            self.serial += 1;
-            self.phase = Phase::Waiting;
+        } else if self.keeps_response() {
+            self.submit_on_prompt = true;
             self.notice.clear();
             self.ui.failed = false;
         }
         self.refresh();
     }
-    pub fn select(&mut self) {
-        if self.details.is_some()
-            || self.uids.len() < 2
-            || !matches!(self.phase, Phase::Prompt | Phase::Failed)
-            || (self.phase == Phase::Failed && Instant::now() < self.retry_after)
-        {
-            return;
+    /// Start the next conversation, `RETRY_DELAY` after the failure identified
+    /// by `generation` and `serial`.
+    pub fn retry(&mut self, generation: u64, serial: u64) {
+        if self.phase == Phase::Failed && (self.generation, self.serial) == (generation, serial) {
+            self.converse();
+            self.refresh();
         }
-        self.identity = None;
-        self.ui.set_user_avatar(None);
-        self.selected = (self.selected + 1) % self.uids.len();
-        self.ui.secret.clear();
-        self.prompt = None;
+    }
+    /// Ask the agent for a conversation with the selected account.
+    fn converse(&mut self) {
         Runtime::command(self.generation, self.serial, 2, self.selected, None);
         self.serial += 1;
         self.phase = Phase::Waiting;
+    }
+    /// Authenticate as another of the permitted accounts.
+    pub fn select(&mut self, index: usize) {
+        if self.details
+            || index == self.selected
+            || index >= self.uids.len()
+            || !self.waits_for_person()
+        {
+            return;
+        }
+        self.selected = index;
+        self.ui.set_focus(None);
+        self.ui.mask_response();
+        self.ui.secret.clear();
+        // The field stays for the password, as when the dialog opens. What the
+        // other account was asked, such as a PIN, says nothing about this one.
+        self.first_prompt = None;
+        self.prompt = Some(self.first_question());
+        self.carry = true;
+        self.said = Default::default();
+        self.answered = false;
+        self.submit_on_prompt = false;
+        self.notice.clear();
+        self.ui.failed = false;
+        // After a failure the pending retry starts it.
+        if self.phase != Phase::Failed {
+            self.converse();
+        }
         self.refresh();
+    }
+    pub fn waits_for_person(&self) -> bool {
+        // Also while PAM waits for a fingerprint, until something is answered.
+        let waits = self.phase == Phase::Waiting && !self.answered && !self.submit_on_prompt;
+        matches!(self.phase, Phase::Prompt | Phase::Failed) || waits
     }
     pub fn cancel(&mut self) {
         if !self.active() || self.phase == Phase::Cancelling {
@@ -532,7 +678,7 @@ impl Controller {
         }
         self.ui.secret.clear();
         self.prompt = None;
-        self.details = None;
+        self.details = false;
         self.carry = false;
         self.submit_on_prompt = false;
         self.phase = Phase::Cancelling;
@@ -541,23 +687,38 @@ impl Controller {
         self.refresh();
     }
     pub fn details(&mut self) {
-        if !self.active() || self.phase == Phase::Cancelling {
+        if !self.active() || self.phase == Phase::Cancelling || self.details {
             return;
         }
         self.ui.secret.clear();
-        self.details = Some(0);
+        self.ui.mask_response();
+        self.submit_on_prompt = false;
+        self.focus = self.ui.focused();
+        self.ui.set_focus(Some(2));
+        self.details = true;
         self.refresh();
     }
-    pub fn previous_page(&mut self) {
-        if let Some(page) = &mut self.details {
-            *page = page.saturating_sub(1);
-            self.refresh();
+    fn close_details(&mut self) {
+        self.details = false;
+        self.ui.set_focus(self.focus.take());
+        self.refresh();
+    }
+    /// Escape leaves the details, then the request.
+    pub fn escape(&mut self) {
+        if self.details {
+            self.close_details();
+        } else {
+            self.cancel();
         }
+    }
+    pub fn showing_details(&self) -> bool {
+        self.details
     }
     /// Show the program that asked, for the current request only.
     pub fn subject(&mut self, generation: u64, subject: Subject) {
         if generation == self.generation && self.active() {
             self.subject = Some(subject);
+            self.refresh();
         }
     }
     /// Name the package of the program that asked.
@@ -590,23 +751,22 @@ impl Controller {
             generation: 1,
             name: "NetworkManager".into(),
         });
-        c.identity(crate::identity::Identity {
-            uid: unsafe { libc::getuid() },
+        let uid = unsafe { libc::getuid() };
+        let alex = crate::identity::Identity {
+            uid,
             username: "alex".into(),
             name: "Alex Morgan".into(),
             rgba: None,
-        });
-        c.subject(
-            1,
-            Subject {
-                name: "Advanced Network Configuration".into(),
-                program: Program::Installed("/usr/bin/nm-connection-editor".into()),
-                package: Some("network-manager-applet".into()),
-            },
-        );
-        c.refresh();
+        };
+        c.identity(uid, Some(alex));
+        c.subject(1, Subject::preview());
         Ok(c)
     }
+}
+
+/// Whether this is the account of the person at the computer.
+fn own(uid: u32) -> bool {
+    uid == unsafe { libc::getuid() }
 }
 
 /// The program that asked for authorization.
@@ -620,6 +780,15 @@ pub struct Subject {
 }
 
 impl Subject {
+    /// An installed program, for previews.
+    pub fn preview() -> Self {
+        Self {
+            name: "Advanced Network Configuration".into(),
+            program: Program::Installed("/usr/bin/nm-connection-editor".into()),
+            package: Some("network-manager-applet".into()),
+        }
+    }
+
     /// Look at process `pid`. Read once per request.
     pub fn read(pid: u32) -> Self {
         let program = process::program(pid);
@@ -658,7 +827,7 @@ impl Subject {
         };
         let claim = || {
             if self.name.is_empty() {
-                String::new()
+                fl!("polkit-program-unexplained")
             } else {
                 fl!("polkit-program-claims", name = self.name.as_str())
             }
@@ -739,7 +908,9 @@ mod tests {
     fn controller() -> Controller {
         let (settings, _) = crate::config::load(&canopa_config::Request::Defaults).unwrap();
         let mut controller = Controller::preview(&settings).unwrap();
-        controller.identity = None;
+        controller.accounts.clear();
+        // What polkit asks does not follow the language another test selects.
+        controller.first_prompt.as_mut().unwrap().text = "Password:".into();
         controller.refresh();
         controller
     }
@@ -751,9 +922,13 @@ mod tests {
             canopa_i18n::select(canopa_i18n::Selection::default());
         }
     }
-    fn french() -> French {
+    /// Held by tests that depend on the language.
+    fn language() -> std::sync::MutexGuard<'static, ()> {
         static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let guard = SERIAL.lock().unwrap_or_else(|poison| poison.into_inner());
+        SERIAL.lock().unwrap_or_else(|poison| poison.into_inner())
+    }
+    fn french() -> French {
+        let guard = language();
         let fr: canopa_i18n::LanguageIdentifier = "fr".parse().unwrap();
         canopa_i18n::select(canopa_i18n::Selection {
             languages: canopa_i18n::negotiate(std::slice::from_ref(&fr)),
@@ -770,12 +945,22 @@ mod tests {
         let (settings, _) = crate::config::load(&canopa_config::Request::Defaults).unwrap();
         let c = Controller::preview(&settings).unwrap();
         let panel = c.ui.authentication_panel.as_ref().unwrap();
-        assert_eq!(panel.heading, "Autoriser une modification du système");
+        assert_eq!(panel.heading, c.description);
         assert_eq!(panel.account.as_deref(), Some("Alex Morgan"));
         assert_eq!(c.ui.custom["account"], "Compte\u{a0}: Alex Morgan");
-        assert_eq!(c.ui.custom["subject-process"], "Processus 2481");
         let labels: Vec<_> = c.ui.controls.iter().map(|c| c.label.as_str()).collect();
-        assert_eq!(labels, ["Autoriser", "Annuler", "Détails de la demande"]);
+        assert_eq!(labels, ["Détails de la demande", "Annuler", "Autoriser"]);
+    }
+    #[test]
+    fn a_request_too_long_for_a_heading_is_whole_in_the_details() {
+        let mut c = controller();
+        c.description = "Authentication is needed to change this. ".repeat(6);
+        c.refresh();
+        let heading = |c: &Controller| c.ui.authentication_panel.as_ref().unwrap().heading.clone();
+        assert_ne!(heading(&c), c.description.trim());
+        c.details();
+        let facts = &c.ui.authentication_panel.as_ref().unwrap().facts;
+        assert_eq!(facts[0].1, c.description);
     }
     #[test]
     fn metadata_never_adds_an_identity_or_changes_its_uid() {
@@ -787,15 +972,17 @@ mod tests {
             name: name.into(),
             rgba: None,
         };
-        c.identity(data(uid.wrapping_add(1), "Foreign"));
-        assert!(!c.ui.username.contains("Foreign"));
-        c.identity(data(uid, "Alice Example"));
+        let foreign = uid.wrapping_add(1);
+        c.identity(foreign, Some(data(foreign, "Foreign")));
+        assert_eq!(c.unknown_uid(), Some(uid));
+        c.identity(uid, Some(data(uid, "Alice Example")));
+        assert_eq!(c.unknown_uid(), None);
         assert!(c.ui.username.contains("Alice Example"));
         assert_eq!(c.selected_uid(), Some(uid));
         c.event(Event::Closed {
             generation: c.generation,
         });
-        c.identity(data(uid, "Stale"));
+        c.identity(uid, Some(data(uid, "Stale")));
         assert!(c.ui.username.is_empty());
     }
     #[test]
@@ -811,11 +998,19 @@ mod tests {
         assert!(c.ui.secret.is_empty());
         assert!(c.ui.prompt.as_ref().unwrap().echo);
         c.input("123456");
+        c.event(Event::Prompt {
+            generation: 1,
+            serial: 3,
+            text: "Password:".into(),
+            echo: false,
+        });
+        c.ui.toggle_reveal();
+        assert!(c.ui.revealed());
         c.cancel();
         assert!(c.ui.secret.is_empty());
         c.event(Event::Prompt {
             generation: 1,
-            serial: 3,
+            serial: 4,
             text: "stale".into(),
             echo: false,
         });
@@ -824,7 +1019,7 @@ mod tests {
         assert_eq!(c.phase, Phase::Idle);
         c.event(Event::Prompt {
             generation: 1,
-            serial: 4,
+            serial: 5,
             text: "stale".into(),
             echo: false,
         });
@@ -839,13 +1034,15 @@ mod tests {
         });
         c.event(Event::Closed { generation: 1 });
         assert!(c.active());
+        // The same number as the prompt that was revealed.
         c.event(Event::Prompt {
             generation: 2,
-            serial: 1,
+            serial: 3,
             text: "Password:".into(),
             echo: false,
         });
         c.input("new");
+        assert!(!c.ui.revealed());
         c.event(Event::Prompt {
             generation: 1,
             serial: 100,
@@ -859,7 +1056,7 @@ mod tests {
         let mut c = controller();
         c.uids = vec![0, 1000];
         c.input("must be erased");
-        c.select();
+        c.select(1);
         assert!(c.ui.secret.is_empty());
         assert_eq!(c.phase, Phase::Waiting);
         c.event(Event::Prompt {
@@ -876,6 +1073,24 @@ mod tests {
             echo: false,
         });
         assert_eq!(c.phase, Phase::Prompt);
+        // Nor is it asked what this one was.
+        c.select(0);
+        assert!(c.prompt.as_ref().unwrap().is_password());
+        c.select(1);
+        // Another account does not wait for this one's fingerprint.
+        c.converse();
+        c.prompt = None;
+        c.first_prompt = None;
+        c.event(Event::Info {
+            generation: 1,
+            text: "Place your finger on the reader".into(),
+            error: false,
+        });
+        c.select(0);
+        assert_eq!(c.selected, 0);
+        // Nor was a finger a wrong password.
+        c.event(Event::Failed { generation: 1 });
+        assert_ne!(c.notice, fl!("polkit-failed"));
     }
     #[test]
     fn request_details_are_listed_without_secret_content_or_authentication_submission() {
@@ -909,30 +1124,33 @@ mod tests {
     #[test]
     fn a_failure_keeps_the_field_and_sends_the_next_response_when_asked_again() {
         let mut c = controller();
-        let generation = c.generation;
+        let (generation, serial) = (c.generation, c.serial);
         c.event(Event::Failed { generation });
-        assert_eq!(c.phase, Phase::Failed);
+        assert!(c.ui.failed && !c.ui.busy);
         assert!(
             c.ui.prompt.is_some(),
             "the field stays for the next attempt"
         );
-        assert!(c.ui.failed);
-        c.retry_after = Instant::now();
+        c.submit();
+        assert!(c.ui.failed, "an empty response is not an attempt");
+        // The next response can be typed and submitted at once.
         c.input("second attempt");
         assert!(!c.ui.failed, "typing starts a new attempt");
         c.submit();
-        assert_eq!(c.phase, Phase::Waiting);
+        assert!(c.ui.busy);
+        c.input("!");
         assert_eq!(c.ui.secret.text(), "second attempt");
-        let serial = c.serial;
+        c.retry(generation, serial);
+        assert_eq!(c.phase, Phase::Waiting);
         c.event(Event::Waiting {
             generation,
-            serial,
+            serial: serial + 1,
             selected: 0,
         });
         assert_eq!(c.ui.secret.text(), "second attempt");
         c.event(Event::Prompt {
             generation,
-            serial: serial + 1,
+            serial: serial + 2,
             text: "Password:".into(),
             echo: false,
         });
@@ -941,7 +1159,46 @@ mod tests {
         assert_eq!(c.ui.secret.text(), "x".repeat("second attempt".len()));
     }
     #[test]
+    fn a_response_being_typed_survives_the_next_prompt() {
+        let mut c = controller();
+        let (generation, serial) = (c.generation, c.serial);
+        c.event(Event::Failed { generation });
+        c.input("half");
+        c.refresh();
+        assert!(c.ui.toggle_reveal());
+        c.retry(generation, serial);
+        c.retry(generation, serial);
+        assert_eq!(c.serial, serial + 1, "a failure is retried once");
+        c.input("way");
+        c.event(Event::Prompt {
+            generation,
+            serial: serial + 2,
+            text: "Password:".into(),
+            echo: false,
+        });
+        assert_eq!(c.phase, Phase::Prompt);
+        assert_eq!(c.ui.secret.text(), "halfway");
+        c.refresh();
+        assert!(
+            c.ui.revealed(),
+            "the question it is typed for changes nothing"
+        );
+        // It never answers a question that would show it.
+        c.event(Event::Failed { generation });
+        c.input("secret");
+        c.submit();
+        c.event(Event::Prompt {
+            generation,
+            serial: c.serial + 1,
+            text: "Username:".into(),
+            echo: true,
+        });
+        assert_eq!(c.phase, Phase::Prompt);
+        assert!(c.ui.secret.is_empty());
+    }
+    #[test]
     fn requesters_are_named_by_their_desktop_entry_or_program() {
+        let _language = language();
         let editor = canopa_apps::DesktopApplication {
             id: "nm-connection-editor".into(),
             name: "Advanced Network Configuration".into(),
@@ -973,7 +1230,6 @@ mod tests {
         assert!(!shown(&c).warning && shown(&c).note == fl!("polkit-program-installed"));
         c.package(c.generation, "network-manager-applet".into());
         assert!(shown(&c).note.contains("network-manager-applet"));
-        assert!(c.ui.custom["subject-name"].contains("/usr/bin/nm-connection-editor"));
         // A later request starts without the previous requester.
         c.package(c.generation + 1, "stale".into());
         assert!(!shown(&c).note.contains("stale"));

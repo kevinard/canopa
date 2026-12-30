@@ -41,8 +41,13 @@ mod tests {
         .0;
         let mut ui = crate::lock_ui::LockUi::new(&settings, "alice".into()).unwrap();
         crate::lock_ui::configure(&mut ui);
-        crate::lock_ui::update_actions(&mut ui, true);
-        assert_eq!(ui.controls[0].label, "Réessayer");
+        ui.prompt = Some(crate::lock_ui::Prompt {
+            id: 1,
+            text: "Mot de passe".into(),
+            echo: false,
+        });
+        crate::lock_ui::update_actions(&mut ui, false);
+        assert_eq!(ui.controls[0].label, "Déverrouiller");
         let panel = ui.authentication_panel.as_ref().unwrap();
         assert_eq!(panel.heading, "Déverrouiller la session");
         assert_eq!(fl!("lock-title"), "Verrouillage Canopa");

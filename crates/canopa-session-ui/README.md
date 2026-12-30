@@ -1,8 +1,8 @@
 # Canopa session presentation
 
-Library shared by Canopa Lock, the login screen, the polkit agent, pinentry and the
-wallpaper picker: Iced widgets with the standard wgpu compositor and tiny-skia
-fallback, prepared backgrounds,
+Library shared by Canopa Lock, the login screen, the polkit agent and pinentry: Iced
+widgets with the standard wgpu compositor and tiny-skia fallback (dialogs start with
+tiny-skia), prepared backgrounds,
 the nine-region layout planner, the Form, Sheet and Dialog views, hover and
 press/release feedback, scrollable choosers, icon tooltips and pointer selection.
 A dedicated secret-entry widget retains bounded secret input in best-effort locked,

@@ -30,10 +30,10 @@ session-notifications-more = { $count ->
    *[other] +{ $count } more
 }
 # Screen-reader description of the response field. $layout is the keyboard layout.
-session-input-description = { $layout }. Enter submits. Escape cancels.
-session-input-description-caps = { $layout }. Caps Lock is on. Enter submits. Escape cancels.
+session-input-description = { $layout }. Enter submits.
+session-input-description-caps = { $layout }. Caps Lock is on. Enter submits.
 # Screen-reader status after a failure. $message is the current status message.
-session-status-error = { $message }. Authentication error
+session-status-error = Error: { $message }
 # Screen-reader names of the submit and cancel actions.
 session-action-submit = Submit response
 session-action-cancel = Cancel authentication
@@ -45,14 +45,9 @@ session-account = Account: { $name }
 # Request card in authorization dialogs.
 session-requested-by = Requested by
 session-authenticating-as = Authenticating as
-session-fingerprint = Fingerprint
 session-key-identity = Key identity
-# A back button. $arrow is ← (→ in right-to-left languages); $label is the action.
-session-back-label = { $arrow } { $label }
 # Chip on the current choice in a list (short).
 session-current = Current
-# Keyboard help in choice lists.
-session-chooser-shortcuts = ↑ ↓ to move · Enter to select
 
 # Inside the field while the system checks a response.
 session-verifying = Checking…
@@ -68,3 +63,5 @@ session-notifications-count = { $count ->
     [one] 1 notification
    *[other] { $count } notifications
 }
+# A response other than the password (a code) was refused.
+session-not-accepted = Not accepted. Try again.

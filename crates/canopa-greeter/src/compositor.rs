@@ -4,7 +4,7 @@
 //! replaces itself with them. Niri spawns its startup command detached and keeps
 //! running, so for Niri the launcher stays the parent of both processes: it
 //! starts Niri with a generated login configuration, learns the Wayland socket
-//! from a reporter Niri spawns, runs the greeter as its own child and stops Niri
+//! from a reporter Niri spawns (which then keeps the greeter in view), runs the greeter as its own child and stops Niri
 //! when the greeter exits. greetd starts the desktop only after the launcher exits,
 //! by which time Niri has released the display.
 use anyhow::{Context, Result, bail, ensure};
@@ -271,6 +271,42 @@ pub fn report_display(socket: &Path) -> Result<()> {
     ensure!(valid_display(&display), "unexpected WAYLAND_DISPLAY");
     UnixDatagram::unbound()?.send_to(display.as_encoded_bytes(), socket)?;
     Ok(())
+}
+
+/// Then stay for as long as Niri runs: its touchpad gestures cannot be turned
+/// off, and one that leaves the login screen, or opens the overview, is undone.
+pub fn keep_in_view() {
+    use niri_ipc::{Action, Event, Request, socket::Socket};
+    let request = |request| Socket::connect().and_then(|mut socket| socket.send(request));
+    let Ok(mut events) = Socket::connect() else {
+        return;
+    };
+    if !matches!(events.send(Request::EventStream), Ok(Ok(_))) {
+        return;
+    }
+    let mut next = events.read_events();
+    let mut greeter = None;
+    loop {
+        let action = match next() {
+            Ok(Event::WindowOpenedOrChanged { window })
+                if window.app_id.as_deref() == Some("org.canopa.Greeter") =>
+            {
+                greeter = Some(window.id);
+                None
+            }
+            Ok(Event::WindowFocusChanged { id: None }) => {
+                greeter.map(|id| Action::FocusWindow { id })
+            }
+            Ok(Event::OverviewOpenedOrClosed { is_open: true }) => Some(Action::CloseOverview {}),
+            // An event another Niri version adds.
+            Err(error) if error.kind() == std::io::ErrorKind::InvalidData => None,
+            Ok(_) => None,
+            Err(_) => return,
+        };
+        if let Some(action) = action {
+            let _ = request(Request::Action(action));
+        }
+    }
 }
 
 fn valid_display(display: &OsStr) -> bool {

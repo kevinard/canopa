@@ -314,7 +314,8 @@ sounds** and its volume write `notifications { sound enabled=... volume=... }` i
   The cursor's size is on the Accessibility page.
 - **Choose wallpaper…** opens the [wallpaper picker](session-tools.md#picker) on the
   pictures it finds; **From a file…** asks for a JPEG or PNG picture through the file
-  chooser and opens the picker on it, among the pictures of its folder.
+  chooser and opens the picker on it, among the pictures of its folder. The picker
+  changes the desktop as you choose.
 - **Lock screen**: the picture (your account's, or another PNG or JPEG of at most
   2 MB and 2048 pixels a side), the clock and date formats, the font (the interface's,
   or another) and background dimming, written by Save to the `lockscreen` block. The

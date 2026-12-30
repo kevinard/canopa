@@ -1,5 +1,5 @@
 //! One bounded request per connection; the socket is scoped to the Wayland session.
-use crate::{background::Fit, settings::Background};
+use crate::{background::Fit, settings::Background, wallpaper_state::Choices};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -26,6 +26,10 @@ pub enum Request {
         #[serde(default = "default_persist")]
         persist: bool,
     },
+    /// Replace every choice at once, as the picker does.
+    Choose {
+        choices: Choices,
+    },
     SlideshowStart {
         directory: PathBuf,
         interval: u64,
@@ -47,7 +51,17 @@ fn default_persist() -> bool {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Output {
     pub name: String,
+    /// The product, when the monitor says.
+    #[serde(default)]
+    pub make: String,
+    #[serde(default)]
+    pub model: String,
     pub background: Background,
+    /// Where the output is in the compositor's layout, if it says.
+    #[serde(default)]
+    pub x: i32,
+    #[serde(default)]
+    pub y: i32,
     pub width: u32,
     pub height: u32,
     #[serde(default = "default_scale")]
@@ -59,7 +73,7 @@ pub struct Output {
 fn default_scale() -> u32 {
     1
 }
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Response {
     pub error: Option<String>,
     pub outputs: Vec<Output>,
@@ -67,6 +81,9 @@ pub struct Response {
     pub slideshow: Option<crate::wallpaper_state::Slideshow>,
     #[serde(default)]
     pub color: Option<[u8; 3]>,
+    /// The choices over the configuration, for [`Request::Choose`].
+    #[serde(default)]
+    pub choices: Option<Choices>,
 }
 impl Response {
     pub fn ok() -> Self {
@@ -75,6 +92,7 @@ impl Response {
             outputs: vec![],
             slideshow: None,
             color: None,
+            choices: None,
         }
     }
     pub fn error(error: impl std::fmt::Display) -> Self {
@@ -83,6 +101,7 @@ impl Response {
             outputs: vec![],
             slideshow: None,
             color: None,
+            choices: None,
         }
     }
 }
@@ -154,11 +173,15 @@ impl Drop for Server {
         let _ = std::fs::remove_file(&self.path);
     }
 }
+/// Room for every saved choice.
+const MAX_REQUEST: usize = 512 * 1024;
 pub fn read_request(stream: &mut UnixStream) -> Result<Request> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut bytes = Vec::new();
-    stream.take(16385).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 16384, "request exceeds 16 KiB");
+    stream
+        .take(MAX_REQUEST as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= MAX_REQUEST, "request exceeds 512 KiB");
     Ok(serde_json::from_slice(&bytes)?)
 }
 pub fn respond(stream: &mut UnixStream, response: &Response) -> Result<()> {
@@ -207,7 +230,7 @@ mod tests {
     fn unknown_fields_and_oversized_requests_are_rejected() {
         for bytes in [
             br#"{"command":"status","extra":true}"#.to_vec(),
-            vec![b' '; 16385],
+            vec![b' '; MAX_REQUEST + 1],
         ] {
             let (mut reader, mut writer) = UnixStream::pair().unwrap();
             std::thread::spawn(move || {

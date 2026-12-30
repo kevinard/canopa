@@ -147,9 +147,6 @@ fn native_registration_conversations_cancellation_and_owner_filter() {
                 "{scenario}: {events:?}"
             );
         }
-        if scenario == "deny" {
-            assert!(done.iter().all(|e| e["error"] == ""));
-        }
         if scenario == "switch" {
             assert!(
                 events
@@ -209,7 +206,8 @@ fn native_child() {
                     } else {
                         "secret-prompt"
                     });
-                    if scenario == "cancel" {
+                    // Wrong passwords are PAM's to limit: it asks until cancelled.
+                    if scenario == "cancel" || (scenario == "deny" && count == 4) {
                         Runtime::command(generation, serial, 1, 0, None);
                     } else if scenario == "authority-cancel" {
                         fs::write(root.join("polkit-cancel"), b"cancel").unwrap();

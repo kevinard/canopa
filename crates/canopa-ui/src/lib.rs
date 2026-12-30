@@ -4,11 +4,13 @@
 mod i18n;
 #[cfg(feature = "accessibility")]
 pub mod accessibility;
+pub mod controls;
 mod customization;
 pub mod direction;
 pub mod glass;
 #[cfg(feature = "icons")]
 pub mod icons;
+mod monitor;
 pub mod network_glyphs;
 pub mod panel;
 mod scroll_speed;
@@ -19,6 +21,7 @@ use iced::{
     Color, Theme,
     widget::{button, checkbox, container, text},
 };
+pub use monitor::monitor_title;
 pub use scroll_speed::scroll_speed;
 
 pub fn color(Rgb(r, g, b): Rgb) -> Color {
@@ -298,6 +301,46 @@ pub fn switch_style(
     style.foreground_border_color = Color::TRANSPARENT;
     style.padding_ratio = 0.12;
     style
+}
+
+/// How wide one line of `content` is drawn.
+pub fn text_width(content: &str, size: f32, font: iced::Font) -> f32 {
+    use iced::advanced::text::{self, Paragraph};
+    iced::advanced::graphics::text::Paragraph::with_text(text::Text {
+        content,
+        bounds: iced::Size::INFINITE,
+        size: iced::Pixels(size),
+        line_height: text::LineHeight::default(),
+        font,
+        align_x: text::Alignment::Default,
+        align_y: iced::alignment::Vertical::Top,
+        shaping: text::Shaping::Advanced,
+        wrapping: text::Wrapping::None,
+    })
+    .min_bounds()
+    .width
+}
+
+/// `text` shortened with a trailing ellipsis to fit `width` at `size`.
+pub fn ellipsize(text: &str, size: f32, width: f32, font: iced::Font) -> String {
+    if text_width(text, size, font) <= width {
+        return text.to_owned();
+    }
+    let mut chars: Vec<char> = text.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        // Never end on a separator such as "Notes —…".
+        let candidate: String = chars
+            .iter()
+            .collect::<String>()
+            .trim_end_matches(|c: char| c.is_whitespace() || "—–-·:,;|/".contains(c))
+            .to_owned()
+            + "…";
+        if text_width(&candidate, size, font) <= width {
+            return candidate;
+        }
+    }
+    "…".into()
 }
 
 /// A quiet scrollbar: no track, a slim rounded thumb in the text colour that

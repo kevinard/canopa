@@ -71,7 +71,7 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-notify-client`](../../crates/canopa-notify-client/) | library | Bounded clients for Notify's control socket: summary, lock-screen feed, preferences |
 | [`canopa-widgets`](../../crates/canopa-widgets/) | library | Passive widget data (battery, media, idle, script, weather) |
 | [`canopa-launcher`](../../crates/canopa-launcher/) | library | Launcher preferences and extension discovery shared by Shell and Settings |
-| [`canopa-session-ui`](../../crates/canopa-session-ui/) | library | Iced session presentation for lock, greeter, polkit, pinentry and the wallpaper picker |
+| [`canopa-session-ui`](../../crates/canopa-session-ui/) | library | Iced session presentation for lock, greeter, polkit and pinentry |
 
 ### Binaries
 

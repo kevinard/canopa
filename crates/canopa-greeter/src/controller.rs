@@ -7,7 +7,11 @@ use anyhow::Result;
 use canopa_session_ui::view::{
     AuthenticationPanel, Control, ControlKind, Emblem, Prompt, SessionView,
 };
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
@@ -21,18 +25,20 @@ pub enum Phase {
     Fatal,
 }
 const FIRST_OPTION: usize = 100;
-const OPTIONS_PER_PAGE: usize = 3;
 const CLOSE_CHOOSER: usize = 30;
-const PREVIOUS_PAGE: usize = 31;
-const NEXT_PAGE: usize = 32;
+/// A response left in the field after the login timeout is forgotten this long
+/// after the last key.
+const RESPONSE_KEPT: Duration = Duration::from_secs(30);
+/// Letters typed later than this start another search.
+const SEARCH_PAUSE: Duration = Duration::from_secs(1);
 /// Shows the username field in place of the account list.
 pub const ENTER_USERNAME: usize = 5;
+/// Leaves a check that takes long, as Escape does.
+pub const CANCEL_CHECK: usize = 6;
 /// Account rows on the sign-in screen: this plus the account's index.
-pub const FIRST_ACCOUNT: usize = 200;
-/// The sign-in screen lists at most this many accounts; the chooser has the rest.
-const LISTED_ACCOUNTS: usize = 4;
+pub const FIRST_ACCOUNT: usize = 1000;
 /// Other accounts under the field switch to that account directly.
-pub const SWITCH_ACCOUNT: usize = 300;
+pub const SWITCH_ACCOUNT: usize = 2000;
 /// Other accounts are offered under the field when there are at most this many
 /// accounts; with more, the account link opens the full list.
 const OFFERED_ACCOUNTS: usize = 3;
@@ -76,24 +82,78 @@ pub struct Controller {
     chooser: Option<Chooser>,
     session_edited: bool,
     accounts: Vec<Account>,
+    /// Pictures looked for so far, by username; `None` for an account without one.
+    pub pictures: HashMap<String, Option<Arc<image::RgbaImage>>>,
     user_edited: bool,
     /// A username is being typed, so the field shows instead of the chosen account.
     typing: bool,
-    /// The status still shows "Starting authentication…".
-    starting: bool,
+    /// The field is offered before PAM asks anything: what is typed answers
+    /// its first question.
+    early: bool,
     /// The last secret prompt, kept so a failed attempt leaves its field open;
     /// a response typed there is sent when the restarted attempt asks again.
     secret_prompt: Option<String>,
     carry: bool,
-    /// The startup selection is the remembered last user, not yet signed in as.
+    said: canopa_session_ui::conversation::Said,
+    /// When the field last changed.
+    typed: Instant,
+    /// The startup selection is the remembered last user, or the only one, not
+    /// yet signed in as.
     remembered: bool,
     /// The current attempt started by itself and nobody has touched it yet.
     automatic: bool,
+    /// Something was answered in this attempt.
+    answered: bool,
+    /// The accounts of this computer are still being looked for.
+    discovering: bool,
+    /// What was typed to find a choice, and when.
+    search: (String, Instant),
+    /// The account left for the username field, to come back to.
+    left: String,
+    /// What the attempt asks for when it is not the password.
+    question: Option<String>,
+    /// A submission waiting for the delay after a failure to pass.
+    held: bool,
+    /// The power options or the account list interrupted a sign-in, which going
+    /// back resumes.
+    resume: bool,
     /// Open the power menu once the current attempt's cancellation completes.
     power_after_cancel: bool,
-    /// After the attempt is cancelled: sign in as this account, or (None)
-    /// enter a username.
-    switch_after_cancel: Option<Option<usize>>,
+    /// Where to go once the attempt is cancelled.
+    switch_after_cancel: Option<Switch>,
+}
+/// Where the password step can be left for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Account(usize),
+    /// An empty username field.
+    Username,
+    /// Every account.
+    List,
+}
+/// The next of `count` choices after `selected` with one of its `names`, or a
+/// word in them, that starts with `text`. More than one letter keeps the
+/// selected choice while it still matches.
+fn find<'a>(
+    text: &str,
+    selected: usize,
+    count: usize,
+    names: impl Fn(usize) -> [Option<&'a str>; 2],
+) -> Option<usize> {
+    let text = text.to_lowercase();
+    if text.trim().is_empty() {
+        return None;
+    }
+    let first = usize::from(text.chars().count() == 1);
+    (first..first + count)
+        .map(|step| (selected + step) % count)
+        .find(|index| {
+            names(*index)
+                .into_iter()
+                .flatten()
+                .flat_map(|name| std::iter::once(name).chain(name.split_whitespace()))
+                .any(|word| word.to_lowercase().starts_with(&text))
+        })
 }
 impl Controller {
     pub fn new(config: &Config) -> Result<Self> {
@@ -110,7 +170,7 @@ impl Controller {
             emblem: Emblem::Canopa,
             dialog: false,
             choices: &[(1, Emblem::Accounts), (2, Emblem::Cycle)],
-            utilities: &[20, 23, CLOSE_CHOOSER, PREVIOUS_PAGE, NEXT_PAGE],
+            utilities: &[20, 23, CLOSE_CHOOSER],
             disclosure: None,
             list_actions: false,
             checked_control: None,
@@ -119,6 +179,7 @@ impl Controller {
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
+            question: None,
         });
         let mut this = Self {
             ui,
@@ -139,11 +200,24 @@ impl Controller {
             accounts: accounts::merge(&config.users, Vec::new()),
             user_edited: false,
             typing: false,
-            starting: false,
+            early: false,
             secret_prompt: None,
             carry: false,
-            remembered: false,
+            said: Default::default(),
+            typed: Instant::now(),
+            // The only account, unless there may be more to discover.
+            remembered: config.default_user.is_empty()
+                && !config.discover_users
+                && config.users.len() == 1,
             automatic: false,
+            answered: false,
+            discovering: config.discover_users,
+            search: (String::new(), Instant::now()),
+            left: String::new(),
+            question: None,
+            pictures: HashMap::new(),
+            held: false,
+            resume: false,
             power_after_cancel: false,
             switch_after_cancel: None,
         };
@@ -207,30 +281,34 @@ impl Controller {
         use crate::power::{Action, Menu};
         match (id, self.power_menu) {
             (20, Menu::Closed) if matches!(self.phase, Phase::User | Phase::Failed) => {
-                let action = if self.power_capabilities.shutdown {
-                    Action::Shutdown
-                } else if self.power_capabilities.restart {
-                    Action::Restart
-                } else {
-                    return None;
-                };
+                let action = Action::ALL
+                    .into_iter()
+                    .find(|action| self.power_capabilities.allows(*action))?;
                 if self.phase == Phase::User {
                     self.user = self.ui.secret.text().to_owned();
                 }
+                self.resume = self.phase == Phase::Failed;
+                self.held = false;
                 self.ui.secret.clear();
                 self.power_menu = Menu::Choose(action);
                 self.power_focus_back = true;
             }
-            (21 | 22, Menu::Choose(_)) => {
-                let action = if id == 21 {
-                    Action::Shutdown
-                } else {
-                    Action::Restart
+            (21 | 22 | 26, Menu::Choose(_)) => {
+                let action = match id {
+                    21 => Action::Shutdown,
+                    22 => Action::Restart,
+                    _ => Action::Suspend,
                 };
-                if self.power_capabilities.allows(action) {
-                    self.power_menu = Menu::Confirm(action);
-                    self.power_focus_back = true;
+                if !self.power_capabilities.allows(action) {
+                    return None;
                 }
+                if !(self.power_capabilities.sessions && action.ends_sessions()) {
+                    // Nobody has work to lose, and this is already the second step.
+                    self.power_menu = Menu::Pending(action);
+                    return Some(action);
+                }
+                self.power_menu = Menu::Confirm(action);
+                self.power_focus_back = true;
             }
             (24, Menu::Confirm(action)) if self.power_capabilities.allows(action) => {
                 self.power_menu = Menu::Pending(action);
@@ -243,26 +321,39 @@ impl Controller {
             }
             (23, Menu::Choose(_) | Menu::Confirm(_)) => {
                 self.power_menu = Menu::Closed;
-                self.choose_user("");
+                self.ask_username("", self.typing);
             }
             _ => {}
         }
         None
     }
-    pub fn power_finished(&mut self, success: bool) {
-        if matches!(self.power_menu, crate::power::Menu::Pending(_)) {
-            self.power_menu = crate::power::Menu::Closed;
-            self.choose_user(&if success {
-                fl!("greeter-power-accepted")
-            } else {
-                fl!("greeter-power-denied")
-            });
-        }
+    /// After a suspend, continues the sign-in that the power options interrupted.
+    pub fn power_finished(&mut self, success: bool) -> Option<Command> {
+        use crate::power::{Action, Menu};
+        let Menu::Pending(action) = self.power_menu else {
+            return None;
+        };
+        self.power_menu = Menu::Closed;
+        let resumes = success && action == Action::Suspend;
+        self.choose_user(&match action {
+            _ if !success => action.failed(),
+            // The next person to look is back at the computer.
+            Action::Suspend => String::new(),
+            _ => action.pending(),
+        });
+        self.resume &= resumes;
+        self.resume()
     }
     fn choose_user(&mut self, message: &str) {
+        self.ask_username(message, false);
+    }
+    /// Show the account list, or with `typing` the field for a username.
+    fn ask_username(&mut self, message: &str, typing: bool) {
         self.phase = Phase::User;
-        self.typing = false;
-        self.starting = false;
+        self.held = false;
+        self.question = None;
+        self.ui.set_focus(None);
+        self.typing = typing;
         self.ui.secret.clear();
         self.ui.secret.push(&self.user);
         self.ui.prompt = Some(Prompt {
@@ -273,22 +364,73 @@ impl Controller {
         self.ui.busy = false;
         self.ui.failed = false;
         self.ui.message = message.into();
+        if self.awaits_accounts() {
+            self.ui.prompt = None;
+            self.ui.busy = true;
+            if message.is_empty() {
+                self.ui.message = fl!("greeter-looking-for-accounts");
+            }
+        }
+    }
+    /// Until it is known who can sign in there is nobody to choose, and no
+    /// username field: a password typed there too early would show.
+    fn awaits_accounts(&self) -> bool {
+        self.discovering
+            && self.phase == Phase::User
+            && !self.typing
+            && self.user.is_empty()
+            && self.accounts.is_empty()
     }
     pub fn refresh(&mut self, config: &Config) {
+        self.rebuild(config);
+        let mut controls = std::mem::take(&mut self.ui.controls);
+        for control in &mut controls {
+            control.picture = self
+                .listed(control.id)
+                .and_then(|account| self.pictures.get(&account.username)?.clone());
+        }
+        self.ui.controls = controls;
+    }
+    /// The account a row or shortcut stands for.
+    fn listed(&self, control: usize) -> Option<&Account> {
+        let first = match &self.chooser {
+            Some(chooser) if matches!(chooser.kind, Choice::Account) => FIRST_OPTION,
+            Some(_) => return None,
+            None if control >= SWITCH_ACCOUNT => SWITCH_ACCOUNT,
+            None => FIRST_ACCOUNT,
+        };
+        self.accounts.get(control.checked_sub(first)?)
+    }
+    /// A listed account whose picture was not looked for yet, and where it can be.
+    pub fn missing_picture(&self, config: &Config) -> Option<(String, Vec<std::path::PathBuf>)> {
+        let account = self
+            .ui
+            .controls
+            .iter()
+            .filter_map(|control| self.listed(control.id))
+            .find(|account| !self.pictures.contains_key(&account.username))?;
+        let icon = account.icon_file.as_deref();
+        Some((
+            account.username.clone(),
+            config.avatars.paths(&account.username, icon),
+        ))
+    }
+    fn rebuild(&mut self, config: &Config) {
         use crate::power::{Action, Menu};
         self.ui.interaction_epoch = (self.generation, 0);
         self.ui.hide_input = self.power_menu != Menu::Closed || self.chooser.is_some();
         self.ui.primary_control = (!self.ui.hide_input && !self.ui.busy).then_some(3);
+        self.ui.accepts_empty = self.answered && self.phase == Phase::Prompt;
         let panel = self
             .ui
             .authentication_panel
             .as_mut()
             .expect("greeter panel");
         panel.list_actions = self.chooser.is_some();
+        panel.question = self.question.clone();
         panel.choice_details.clear();
-        // Under a chooser or the power options every corner control waits.
-        self.ui.layout_unavailable =
-            self.chooser.is_some() || self.power_menu != crate::power::Menu::Closed;
+        // Under the power options there is nothing to type; a chooser is searched.
+        self.ui.layout_unavailable = self.power_menu != crate::power::Menu::Closed;
         // Choosers and power options carry their own heading only; the form
         // sets its instruction below.
         panel.subtitle.clear();
@@ -311,13 +453,11 @@ impl Controller {
             None => (fl!("greeter-sign-in"), Emblem::Canopa),
         };
         if let Some(chooser) = &self.chooser {
-            let start = chooser.selected / OPTIONS_PER_PAGE * OPTIONS_PER_PAGE;
-            let end = (start + OPTIONS_PER_PAGE).min(chooser.options.len());
-            self.ui.controls = chooser.options[start..end]
+            self.ui.controls = chooser
+                .options
                 .iter()
                 .enumerate()
-                .map(|(offset, option)| {
-                    let index = start + offset;
+                .map(|(index, option)| {
                     let id = FIRST_OPTION + index;
                     if let Some(detail) = &option.detail {
                         panel.choice_details.insert(id, detail.clone());
@@ -327,22 +467,13 @@ impl Controller {
                     control
                 })
                 .collect();
-            if start > 0 {
-                self.ui
-                    .controls
-                    .push(Control::new(PREVIOUS_PAGE, fl!("greeter-previous-choices")));
-            }
-            if end < chooser.options.len() {
-                self.ui
-                    .controls
-                    .push(Control::new(NEXT_PAGE, fl!("greeter-more-choices")));
-            }
             if matches!(chooser.kind, Choice::Account) && self.phase == Phase::User {
                 // The switcher offers the same way out as the account list.
                 self.ui.controls.push(
                     Control::new(ENTER_USERNAME, fl!("greeter-not-listed")).with_kind(
                         ControlKind::AccountChooser {
                             text: fl!("greeter-not-listed"),
+                            known: false,
                         },
                     ),
                 );
@@ -363,10 +494,15 @@ impl Controller {
                 Menu::Choose(_) => {
                     // The heading says it; no repeated instruction.
                     self.ui.message.clear();
-                    for (id, value) in [(21, Action::Shutdown), (22, Action::Restart)] {
+                    for (id, value) in [
+                        (26, Action::Suspend),
+                        (21, Action::Shutdown),
+                        (22, Action::Restart),
+                    ] {
                         if self.power_capabilities.allows(value) {
                             let mut control = Control::new(id, value.label()).with_kind(
                                 ControlKind::Tile(match value {
+                                    Action::Suspend => Emblem::Moon,
                                     Action::Shutdown => Emblem::Power,
                                     Action::Restart => Emblem::Restart,
                                 }),
@@ -388,7 +524,7 @@ impl Controller {
                     self.ui.controls.push(cancel);
                     self.ui.controls.push(confirm);
                 }
-                Menu::Pending(_) => self.ui.message = fl!("greeter-power-pending"),
+                Menu::Pending(action) => self.ui.message = action.pending(),
                 Menu::Closed => {}
             }
             if !self.ui.busy && !matches!(self.power_menu, Menu::Confirm(_)) {
@@ -418,30 +554,35 @@ impl Controller {
             .map(|a| a.display_name.clone())
             .unwrap_or_else(|| displayed_user.to_owned());
         let known = self.phase != Phase::User || account.is_some();
-        // A chosen account signs in with one action; typing switches to a username.
+        // A chosen account signs in with one action.
+        let chosen = self.phase == Phase::User && !self.typing && account.is_some();
         if let Some(panel) = self.ui.authentication_panel.as_mut() {
-            panel.confirm_identity = self.phase == Phase::User && !self.typing && account.is_some();
+            panel.confirm_identity = chosen;
         }
         self.ui.set_avatar_initials(
             (config.avatars_enabled() && known && !self.ui.username.is_empty())
                 .then(|| crate::avatars::initials(&self.ui.username)),
         );
         // The form names the account once it is known; otherwise it asks to sign in.
-        if known && !self.ui.username.is_empty() {
+        if chosen {
+            // As its card is titled, for screen readers too.
+            panel_heading(&mut self.ui, fl!("greeter-choose-an-account"));
+        } else if known && !self.ui.username.is_empty() {
             let name = self.ui.username.clone();
             panel_heading(&mut self.ui, name);
         }
-        // Typing a name keeps saying what the field asks for.
+        let awaits_accounts = self.awaits_accounts();
         if let Some(panel) = self.ui.authentication_panel.as_mut() {
             // Every sign-in state says what the field asks for, so the field
             // keeps one position.
-            panel.subtitle = if known {
-                fl!("greeter-enter-password")
-            } else {
+            panel.subtitle = if chosen || awaits_accounts {
+                String::new()
+            } else if self.phase == Phase::User {
                 fl!("greeter-enter-your-username")
+            } else {
+                fl!("greeter-enter-password")
             };
         }
-        let chosen = self.phase == Phase::User && !self.typing && account.is_some();
         let (account_label, account_text) = if chosen {
             (
                 fl!(
@@ -469,24 +610,16 @@ impl Controller {
                 fl!("greeter-change-account"),
             )
         };
+        // Submitting comes first: its button is in the field.
         self.ui.controls = vec![
-            Control::new(1, account_label)
-                .with_kind(ControlKind::AccountChooser { text: account_text }),
-            config.sessions.get(self.session).map_or_else(
-                || Control::new(2, fl!("greeter-no-sessions")),
-                |session| {
-                    Control::new(2, fl!("greeter-desktop", session = session.label.as_str()))
-                        .with_kind(ControlKind::DesktopChooser {
-                            session: session.label.clone(),
-                        })
-                },
-            ),
             Control::new(
                 3,
                 match self.phase {
-                    Phase::User if !self.typing && account.is_some() => fl!("greeter-sign-in"),
+                    Phase::User if chosen => fl!("greeter-sign-in"),
                     Phase::User => fl!("greeter-continue"),
-                    Phase::Prompt => fl!("greeter-sign-in"),
+                    // A question after the password's may lead to another.
+                    Phase::Prompt if self.answered => fl!("greeter-continue"),
+                    _ if self.asks() => fl!("greeter-sign-in"),
                     Phase::Failed if self.ui.prompt.is_some() => fl!("greeter-sign-in"),
                     Phase::Failed => fl!("greeter-retry"),
                     Phase::Starting => fl!("greeter-starting-session"),
@@ -494,53 +627,75 @@ impl Controller {
                     _ => fl!("greeter-authenticating"),
                 },
             ),
+            Control::new(1, account_label).with_kind(ControlKind::AccountChooser {
+                text: account_text,
+                known: true,
+            }),
+            self.desktop_control(config),
         ];
+        let waits = self.asks() || matches!(self.phase, Phase::User | Phase::Failed);
         for control in &mut self.ui.controls {
             // Submitting, and switching account, wait while the system checks.
             if control.id == 3 || control.id == 1 {
-                control.enabled = matches!(self.phase, Phase::User | Phase::Prompt | Phase::Failed);
+                control.enabled = waits;
             }
         }
-        if self.phase == Phase::User && self.accounts.is_empty() {
-            self.ui.controls.retain(|control| control.id != 1);
+        if self.accounts.is_empty() {
+            // Nobody to choose from: another username is the way to switch.
+            if self.phase == Phase::User {
+                self.ui.controls.retain(|control| control.id != 1);
+            } else if let Some(control) = self.ui.controls.iter_mut().find(|c| c.id == 1) {
+                let enabled = control.enabled;
+                *control = Control::new(ENTER_USERNAME, fl!("greeter-not-listed")).with_kind(
+                    ControlKind::AccountChooser {
+                        text: fl!("greeter-not-listed"),
+                        known: false,
+                    },
+                );
+                control.enabled = enabled;
+            }
+        }
+        if self.phase == Phase::User && !chosen && self.ui.secret.is_empty() {
+            // There is no name to continue with yet.
+            self.ui.controls[0].enabled = false;
+        }
+        if awaits_accounts {
+            self.ui.controls[0] = Control::new(ENTER_USERNAME, fl!("greeter-not-listed"))
+                .with_kind(ControlKind::AccountChooser {
+                    text: fl!("greeter-not-listed"),
+                    known: false,
+                });
+            self.ui.controls[0].selected = true;
         }
         if chosen {
             let current_user = account.map(|a| a.username.clone());
-            // The account list: Enter or a row signs in; typing enters a username.
+            // The account list: Enter or a row signs in.
             let current = self
                 .accounts
                 .iter()
                 .position(|a| Some(a.username.as_str()) == current_user.as_deref())
                 .unwrap_or(0);
-            let start = current
-                .saturating_sub(LISTED_ACCOUNTS - 1)
-                .min(self.accounts.len().saturating_sub(LISTED_ACCOUNTS));
-            let rows = self
-                .accounts
-                .iter()
-                .enumerate()
-                .skip(start)
-                .take(LISTED_ACCOUNTS)
-                .map(|(index, account)| {
-                    let label = account.chooser_label();
-                    let mut control = Control::new(
-                        FIRST_ACCOUNT + index,
-                        fl!("greeter-sign-in-as", account = label.as_str()),
-                    )
-                    .with_kind(ControlKind::Account {
-                        name: account.display_name.clone(),
-                        detail: (account.display_name != account.username)
-                            .then(|| account.username.clone()),
-                        initials: crate::avatars::initials(&account.display_name),
-                    });
-                    control.selected = index == current;
-                    control
+            let rows = self.accounts.iter().enumerate().map(|(index, account)| {
+                let label = account.chooser_label();
+                let mut control = Control::new(
+                    FIRST_ACCOUNT + index,
+                    fl!("greeter-sign-in-as", account = label.as_str()),
+                )
+                .with_kind(ControlKind::Account {
+                    name: account.display_name.clone(),
+                    detail: (account.display_name != account.username)
+                        .then(|| account.username.clone()),
+                    initials: crate::avatars::initials(&account.display_name),
                 });
+                control.selected = index == current;
+                control
+            });
             let mut controls: Vec<_> = rows.collect();
             controls.push(
                 Control::new(ENTER_USERNAME, fl!("greeter-not-listed")).with_kind(
                     ControlKind::AccountChooser {
                         text: fl!("greeter-not-listed"),
+                        known: false,
                     },
                 ),
             );
@@ -557,7 +712,7 @@ impl Controller {
             && self.accounts.iter().any(|a| a.username == self.user)
         {
             self.ui.controls.retain(|control| control.id != 1);
-            let enabled = matches!(self.phase, Phase::Prompt | Phase::Failed);
+            let enabled = self.asks() || self.phase == Phase::Failed;
             for (index, account) in self.accounts.iter().enumerate() {
                 if account.username == self.user {
                     continue;
@@ -576,44 +731,63 @@ impl Controller {
             }
             let mut other = Control::new(ENTER_USERNAME, fl!("greeter-not-listed")).with_kind(
                 ControlKind::AccountShortcut {
-                    name: fl!("greeter-another-account"),
+                    name: fl!("greeter-not-listed"),
                     initials: String::new(),
                 },
             );
             other.enabled = enabled;
             self.ui.controls.push(other);
         }
+        // A way out of a slow check, and back from a later question.
+        if self.phase == Phase::Waiting && self.ui.slow()
+            || self.phase == Phase::Prompt && self.answered
+        {
+            self.ui.controls.push(
+                Control::new(CANCEL_CHECK, fl!("greeter-cancel")).with_kind(ControlKind::Cancel),
+            );
+        }
         if config.power_controls
             && matches!(
                 self.phase,
                 Phase::User | Phase::Failed | Phase::Waiting | Phase::Prompt
             )
-            && (self.power_capabilities.shutdown || self.power_capabilities.restart)
+            && self.power_capabilities.any()
         {
             self.ui
                 .controls
                 .push(Control::new(20, fl!("greeter-power-control")).with_kind(ControlKind::Power));
         }
     }
-    /// Every panel returns to sign-in (the account list is part of it).
+    /// Going back leads to the form, or to the account list before it.
     fn back_label(&self) -> String {
-        fl!("greeter-back-to-sign-in")
+        if self.resume || self.phase != Phase::User || self.typing {
+            fl!("greeter-back-to-sign-in")
+        } else {
+            fl!("greeter-back")
+        }
+    }
+    /// The desktop to sign in to, unavailable when there is none.
+    fn desktop_control(&self, config: &Config) -> Control {
+        let session = config.sessions.get(self.session);
+        let label = match session {
+            Some(session) => fl!("greeter-desktop", session = session.label.as_str()),
+            None => fl!("greeter-no-sessions"),
+        };
+        let mut control = Control::new(2, label).with_kind(ControlKind::DesktopChooser {
+            session: session
+                .map(|session| session.label.clone())
+                .unwrap_or_default(),
+        });
+        control.enabled = session.is_some();
+        control
     }
     /// While a chooser or the power options cover the form, the desktop and
     /// power controls stay in place, unavailable, so the corners do not jump.
     fn inert_session_controls(&mut self, config: &Config) {
-        if let Some(session) = config.sessions.get(self.session) {
-            let mut desktop =
-                Control::new(2, fl!("greeter-desktop", session = session.label.as_str()))
-                    .with_kind(ControlKind::DesktopChooser {
-                        session: session.label.clone(),
-                    });
-            desktop.enabled = false;
-            self.ui.controls.push(desktop);
-        }
-        if config.power_controls
-            && (self.power_capabilities.shutdown || self.power_capabilities.restart)
-        {
+        let mut desktop = self.desktop_control(config);
+        desktop.enabled = false;
+        self.ui.controls.push(desktop);
+        if config.power_controls && self.power_capabilities.any() {
             let mut power =
                 Control::new(20, fl!("greeter-power-control")).with_kind(ControlKind::Power);
             power.enabled = false;
@@ -638,17 +812,40 @@ impl Controller {
             return None;
         }
         match self.phase {
+            Phase::User if self.awaits_accounts() => None,
             Phase::User | Phase::Failed => {
                 if self.sessions.is_empty() {
                     self.ui.message = fl!("greeter-no-sessions-help");
                     return None;
                 }
+                if self.phase == Phase::Failed
+                    && self.ui.prompt.is_some()
+                    && self.ui.secret.is_empty()
+                {
+                    return None;
+                }
                 if Instant::now() < self.retry_after {
+                    // Accepted now, sent once the delay after a failure is over.
+                    self.held = true;
+                    self.ui.busy = true;
+                    self.ui.failed = false;
+                    self.ui.message.clear();
+                    if self.phase == Phase::Failed {
+                        self.ui.prompt = None;
+                    }
                     return None;
                 }
                 if self.phase == Phase::User {
                     self.user_edited = true;
+                    self.secret_prompt = None;
                     self.user = self.ui.secret.text().to_owned();
+                    if !valid_user(&self.user) {
+                        // It stays, to be corrected.
+                        self.typing = true;
+                        self.ui.failed = true;
+                        self.ui.message = fl!("greeter-invalid-username");
+                        return None;
+                    }
                 }
                 self.carry = self.phase == Phase::Failed && !self.ui.secret.is_empty();
                 if !self.carry {
@@ -666,17 +863,43 @@ impl Controller {
                 self.generation = self.generation.wrapping_add(1);
                 self.started = Instant::now();
                 self.phase = Phase::Waiting;
-                self.ui.prompt = None;
-                self.ui.busy = true;
+                self.answered = false;
+                self.said = Default::default();
+                self.question = None;
+                self.ui.set_focus(None);
+                self.ui.mask_response();
+                self.early = !self.carry;
+                self.ui.prompt = self.early.then(first_question);
+                self.ui.busy = !self.early;
                 self.ui.failed = false;
-                self.ui.message = fl!("greeter-starting-authentication");
-                self.starting = true;
+                self.ui.message.clear();
                 Some(Command::Begin {
                     generation: self.generation,
                     user: self.user.clone(),
                 })
             }
+            // Sent when PAM asks.
+            Phase::Waiting if self.early && !self.ui.secret.is_empty() => {
+                self.early = false;
+                self.carry = true;
+                self.ui.prompt = None;
+                self.ui.busy = true;
+                self.ui.failed = false;
+                self.ui.message.clear();
+                None
+            }
+            // An empty field is not an attempt at the password. A later question
+            // can expect Enter alone.
+            Phase::Prompt
+                if !self.answered
+                    && self.ui.secret.is_empty()
+                    && self.ui.prompt.as_ref().is_some_and(|prompt| !prompt.echo) =>
+            {
+                None
+            }
             Phase::Prompt => {
+                self.answered = true;
+                self.said.answered();
                 self.phase = Phase::Waiting;
                 self.ui.prompt = None;
                 self.ui.busy = true;
@@ -694,25 +917,45 @@ impl Controller {
             _ => None,
         }
     }
+    /// When a held submission can be sent.
+    pub fn held_until(&self) -> Option<Instant> {
+        self.held.then_some(self.retry_after)
+    }
+    /// Send the submission held since a failure.
+    pub fn release(&mut self) -> Option<Command> {
+        if !std::mem::take(&mut self.held) {
+            return None;
+        }
+        self.ui.busy = false;
+        self.submit()
+    }
+    /// Continue the sign-in that the power options or the account list interrupted.
+    pub fn resume(&mut self) -> Option<Command> {
+        if self.power_menu != crate::power::Menu::Closed
+            || self.phase != Phase::User
+            || !std::mem::take(&mut self.resume)
+        {
+            return None;
+        }
+        self.submit()
+    }
     pub fn cancel(&mut self) -> Option<Command> {
         // A person cancelled: an automatic attempt does not restart itself.
         self.automatic = false;
         match self.phase {
             Phase::Starting | Phase::Done | Phase::Fatal | Phase::Canceling => None,
             Phase::User | Phase::Failed => {
-                self.user_edited = true;
-                self.user.clear();
-                self.choose_user(&fl!("greeter-enter-username"));
+                self.choose_user("");
                 None
             }
             _ => {
                 self.generation = self.generation.wrapping_add(1);
                 self.phase = Phase::Canceling;
+                self.ui.mask_response();
                 self.ui.secret.clear();
-                self.ui.prompt = None;
+                // The field stays, unavailable: this takes a moment only.
                 self.ui.busy = true;
-                self.ui.message = fl!("greeter-cancelling-authentication");
-                self.starting = false;
+                self.ui.message.clear();
                 Some(Command::Cancel {
                     generation: self.generation,
                 })
@@ -724,62 +967,87 @@ impl Controller {
             self.power_action(23);
             return None;
         }
-        if !self.ui.secret.is_empty() {
+        if self.phase == Phase::User && !self.typing {
+            // The account list is where going back leads.
+            None
+        } else if self.phase == Phase::User && self.ui.secret.is_empty() {
+            if self.user.is_empty()
+                && let Some(account) = (self.accounts.iter())
+                    .find(|account| account.username == self.left)
+                    .or(self.accounts.first())
+            {
+                self.user = account.username.clone();
+            }
+            self.choose_user("");
+            None
+        } else if self.editable() && !self.ui.secret.is_empty() {
             self.clear_input();
             None
         } else {
             self.cancel()
         }
     }
-    pub fn session_next(&mut self, config: &Config) -> Option<Command> {
-        if config.sessions.is_empty() {
-            return None;
-        }
-        if matches!(
-            self.phase,
-            Phase::Starting | Phase::Done | Phase::Fatal | Phase::Canceling
-        ) {
-            return None;
-        }
-        self.session_edited = true;
-        self.session = (self.session + 1) % config.sessions.len();
-        if matches!(self.phase, Phase::Waiting | Phase::Prompt) {
-            self.cancel()
-        } else {
-            None
-        }
-    }
+    /// Up and Down go through the account list, then its last rows (all
+    /// accounts, a username). A name being typed is left alone.
     pub fn user_next(&mut self, previous: bool) {
-        if self.phase != Phase::User || self.accounts.is_empty() {
+        if self.phase != Phase::User || self.accounts.is_empty() || self.typing {
             return;
         }
-        let n = self.accounts.len();
-        let index = self
-            .accounts
+        let accounts = self.accounts.len();
+        let others: Vec<_> = self
+            .ui
+            .controls
             .iter()
-            .position(|a| a.username == self.ui.secret.text())
-            .map(|i| (i + if previous { n - 1 } else { 1 }) % n)
-            .unwrap_or(if previous { n - 1 } else { 0 });
-        self.pick_account(index);
+            .filter(|control| matches!(control.kind, ControlKind::AccountChooser { .. }))
+            .map(|control| control.id)
+            .collect();
+        let rows = accounts + others.len();
+        let focused = self.ui.focused();
+        // From where Tab went, when that is an account.
+        let tabbed = focused
+            .and_then(|id| id.checked_sub(FIRST_ACCOUNT))
+            .filter(|index| *index < accounts);
+        let at = match others.iter().position(|id| Some(*id) == focused) {
+            Some(other) => Some(accounts + other),
+            None if tabbed.is_some() => tabbed,
+            None => self
+                .accounts
+                .iter()
+                .position(|a| a.username == self.ui.secret.text()),
+        };
+        let next = match at {
+            Some(at) => (at + if previous { rows - 1 } else { 1 }) % rows,
+            None if previous => rows - 1,
+            None => 0,
+        };
+        match next.checked_sub(accounts) {
+            Some(other) => self.ui.set_focus(Some(others[other])),
+            None => self.pick_account(next),
+        }
     }
 
     fn pick_account(&mut self, index: usize) {
         self.user_edited = true;
         self.user = self.accounts[index].username.clone();
-        self.session_edited = false;
-        self.recall_session();
+        // A desktop chosen on this screen applies to whoever signs in.
+        if !self.session_edited {
+            self.recall_session();
+        }
         self.choose_user("");
     }
 
     pub fn open_chooser(&mut self, kind: Choice) {
         // The desktop can also be changed while a password is asked for.
-        let desktop_during_prompt = matches!(kind, Choice::Desktop) && self.phase == Phase::Prompt;
-        if (self.phase != Phase::User && !desktop_during_prompt)
+        let desktop_during_password =
+            matches!(kind, Choice::Desktop) && (self.asks() || self.phase == Phase::Failed);
+        if (self.phase != Phase::User && !desktop_during_password)
             || self.power_menu != crate::power::Menu::Closed
         {
             return;
         }
         self.automatic = false;
+        self.resume = false;
+        self.ui.mask_response();
         let (options, current) = match kind {
             Choice::Account => (
                 self.accounts
@@ -815,6 +1083,7 @@ impl Controller {
                 selected: current.unwrap_or(0),
                 current,
             });
+            self.ui.set_focus(None);
         }
     }
 
@@ -822,42 +1091,111 @@ impl Controller {
         self.chooser.is_some()
     }
 
-    pub fn close_chooser(&mut self) {
+    /// Go back without choosing, to the sign-in the list interrupted.
+    pub fn close_chooser(&mut self) -> Option<Command> {
         self.chooser = None;
+        self.ui.set_focus(None);
+        self.resume()
     }
 
+    /// Typing goes to the next choice with a word that starts with it: a first
+    /// or last name, or a username.
+    pub fn find_choice(&mut self, text: &str) {
+        let text = &self.searched(text);
+        if let Some(chooser) = &mut self.chooser {
+            let found = find(text, chooser.selected, chooser.options.len(), |index| {
+                let option = &chooser.options[index];
+                let username = matches!(chooser.kind, Choice::Account).then_some(&*option.key);
+                [Some(&*option.title), username]
+            });
+            if let Some(index) = found {
+                chooser.selected = index;
+                self.ui.set_focus(None);
+            }
+        }
+    }
+    /// Whether a name is being typed to find it, so that Space is part of it.
+    pub fn searching(&self) -> bool {
+        let (typed, at) = &self.search;
+        !typed.is_empty() && at.elapsed() <= SEARCH_PAUSE
+    }
+    /// The keyboard moved elsewhere: the next letter starts another name.
+    pub fn end_search(&mut self) {
+        self.search.0.clear();
+    }
+    /// Letters typed one after another make one search; the same letter again
+    /// goes to the next match.
+    fn searched(&mut self, text: &str) -> String {
+        let (typed, at) = &mut self.search;
+        if at.elapsed() > SEARCH_PAUSE {
+            typed.clear();
+        }
+        *at = Instant::now();
+        typed.push_str(text);
+        let mut letters = typed.chars();
+        let first = letters.next();
+        if letters.all(|letter| Some(letter) == first) {
+            text.to_owned()
+        } else {
+            typed.clone()
+        }
+    }
+    /// The same in the start-up list, whose rows are the accounts.
+    fn find_account(&mut self, text: &str) {
+        let text = &self.searched(text);
+        let accounts = &self.accounts;
+        let selected = (accounts.iter())
+            .position(|account| account.username == self.ui.secret.text())
+            .unwrap_or(0);
+        let found = find(text, selected, accounts.len(), |index| {
+            let account = &accounts[index];
+            [Some(&*account.display_name), Some(&*account.username)]
+        });
+        if let Some(index) = found {
+            self.pick_account(index);
+        }
+    }
+
+    /// Up and Down go through every choice, then to entering a username, as in
+    /// the start-up list.
     pub fn move_choice(&mut self, previous: bool) {
         if let Some(chooser) = &mut self.chooser {
             let count = chooser.options.len();
-            chooser.selected = (chooser.selected + if previous { count - 1 } else { 1 }) % count;
-        }
-    }
-
-    pub fn confirm_choice(&mut self) {
-        if let Some(chooser) = &self.chooser {
-            self.chooser_action(FIRST_OPTION + chooser.selected);
-        }
-    }
-
-    pub fn chooser_action(&mut self, id: usize) {
-        let Some(chooser) = &mut self.chooser else {
-            return;
-        };
-        let start = chooser.selected / OPTIONS_PER_PAGE * OPTIONS_PER_PAGE;
-        match id {
-            CLOSE_CHOOSER => self.close_chooser(),
-            PREVIOUS_PAGE => chooser.selected = start.saturating_sub(OPTIONS_PER_PAGE),
-            NEXT_PAGE => {
-                chooser.selected = (start + OPTIONS_PER_PAGE).min(chooser.options.len() - 1)
+            let controls = &self.ui.controls;
+            let other = controls.iter().any(|control| control.id == ENTER_USERNAME);
+            let rows = count + usize::from(other);
+            // From where Tab went, when that is a choice.
+            let from = match self.ui.focused() {
+                Some(ENTER_USERNAME) => count,
+                focused => focused
+                    .and_then(|id| id.checked_sub(FIRST_OPTION))
+                    .filter(|index| *index < count)
+                    .unwrap_or(chooser.selected),
+            };
+            let next = (from + if previous { rows - 1 } else { 1 }) % rows;
+            if next < count {
+                chooser.selected = next;
             }
+            self.ui.set_focus((next == count).then_some(ENTER_USERNAME));
+        }
+    }
+
+    pub fn confirm_choice(&mut self) -> Option<Command> {
+        let selected = self.chooser.as_ref()?.selected;
+        self.chooser_action(FIRST_OPTION + selected)
+    }
+
+    pub fn chooser_action(&mut self, id: usize) -> Option<Command> {
+        let chooser = self.chooser.as_ref()?;
+        match id {
+            CLOSE_CHOOSER => return self.close_chooser(),
+            ENTER_USERNAME => self.enter_username(),
             id if id >= FIRST_OPTION
                 && (self.phase == Phase::User
-                    || (self.phase == Phase::Prompt
+                    || ((self.asks() || self.phase == Phase::Failed)
                         && matches!(chooser.kind, Choice::Desktop))) =>
             {
-                let Some(option) = chooser.options.get(id - FIRST_OPTION) else {
-                    return;
-                };
+                let option = chooser.options.get(id - FIRST_OPTION)?;
                 let index = match chooser.kind {
                     Choice::Account => self
                         .accounts
@@ -869,14 +1207,16 @@ impl Controller {
                         .position(|session| session.id == option.key),
                 };
                 let kind = chooser.kind;
-                self.close_chooser();
+                self.chooser = None;
+                self.resume = false;
+                self.ui.set_focus(None);
                 match (kind, index) {
-                    (Choice::Account, Some(index)) => self.pick_account(index),
+                    (Choice::Account, Some(index)) => return self.sign_in_as(index),
                     (Choice::Desktop, Some(index)) => {
                         self.session = index;
                         self.session_edited = true;
                         // Chosen during the password step: this attempt starts it.
-                        if self.phase == Phase::Prompt {
+                        if self.asks() {
                             self.auth_session = self.sessions.get(index).cloned();
                         }
                     }
@@ -885,10 +1225,11 @@ impl Controller {
             }
             _ => {}
         }
+        None
     }
 
-    /// Begin signing in as the remembered last user, once, so the screen opens
-    /// on their password. Returns nothing when there is no remembered user.
+    /// Begin signing in as the remembered last user, or the only one, once, so
+    /// the screen opens on their password.
     pub fn start_remembered(&mut self) -> Option<Command> {
         if !std::mem::take(&mut self.remembered)
             || self.phase != Phase::User
@@ -922,21 +1263,15 @@ impl Controller {
         {
             return None;
         }
-        // A desktop chosen on this screen applies to the account signed in as.
-        let chosen = self.session_edited.then_some(self.session);
         self.pick_account(index);
-        if let Some(session) = chosen {
-            self.session = session;
-            self.session_edited = true;
-        }
         self.submit()
     }
 
-    /// Switch from the password step to another account (or, with None, to
-    /// an empty username), ending the current attempt first.
-    pub fn switch_to(&mut self, target: Option<usize>) -> Option<Command> {
+    /// Leave the password step for another account, ending the current attempt
+    /// first.
+    pub fn switch_to(&mut self, target: Switch) -> Option<Command> {
         if self.power_menu != crate::power::Menu::Closed
-            || target.is_some_and(|index| index >= self.accounts.len())
+            || matches!(target, Switch::Account(index) if index >= self.accounts.len())
         {
             return None;
         }
@@ -949,6 +1284,11 @@ impl Controller {
             Phase::Waiting | Phase::Prompt => {
                 let command = self.cancel();
                 if command.is_some() {
+                    if let Switch::Account(index) = target {
+                        self.user = self.accounts[index].username.clone();
+                        self.question = None;
+                        self.ui.prompt = Some(first_question());
+                    }
                     self.switch_after_cancel = Some(target);
                 }
                 command
@@ -957,29 +1297,44 @@ impl Controller {
         }
     }
 
-    fn finish_switch(&mut self, target: Option<usize>) -> Option<Command> {
+    fn finish_switch(&mut self, target: Switch) -> Option<Command> {
         match target {
-            Some(index) => self.sign_in_as(index),
-            None => {
-                self.enter_username();
-                None
+            Switch::Account(index) => return self.sign_in_as(index),
+            Switch::Username => self.enter_username(),
+            // The start-up list, with a way back to the password.
+            Switch::List => {
+                self.open_chooser(Choice::Account);
+                self.resume = true;
             }
         }
+        None
     }
 
     /// Replace the account list with an empty username field.
     pub fn enter_username(&mut self) {
         if self.phase == Phase::User && self.power_menu == crate::power::Menu::Closed {
             self.chooser = None;
+            self.resume = false;
             self.user_edited = true;
-            self.user.clear();
-            self.choose_user("");
-            self.typing = true;
+            if !self.user.is_empty() {
+                self.left = std::mem::take(&mut self.user);
+            }
+            self.ask_username("", true);
         }
     }
 
     pub fn apply_accounts(&mut self, config: &Config, detected: Vec<Account>) {
+        let awaited = self.awaits_accounts();
+        self.discovering = false;
         self.accounts = accounts::merge(&config.users, detected);
+        self.pictures.clear();
+        if awaited && !self.sessions.is_empty() {
+            self.ui.message.clear();
+        }
+        if awaited && self.accounts.is_empty() {
+            let message = std::mem::take(&mut self.ui.message);
+            self.choose_user(&message);
+        }
         if self.phase == Phase::User
             && !self.user_edited
             && self.user.is_empty()
@@ -990,8 +1345,16 @@ impl Controller {
             let message = self.ui.message.clone();
             self.choose_user(&message);
         }
+        // A list of one is no choice, unless someone came back to it.
+        self.remembered |= config.default_user.is_empty()
+            && self.accounts.len() == 1
+            && self.generation == 0
+            && !self.user_edited;
     }
     pub fn clear_input(&mut self) {
+        if !self.editable() {
+            return;
+        }
         self.automatic = false;
         if self.phase == Phase::User {
             self.user_edited = true;
@@ -999,34 +1362,66 @@ impl Controller {
         }
         self.ui.secret.clear();
     }
+    /// When to mask a response nobody is typing any more, and to forget one
+    /// left after the login timeout.
+    pub fn forget_at(&self) -> Option<Instant> {
+        (self.left_behind() || self.ui.revealed()).then(|| self.typed + RESPONSE_KEPT)
+    }
+    pub fn forget(&mut self) {
+        if self.left_behind() {
+            self.ui.secret.clear();
+        }
+        self.ui.mask_response();
+    }
+    fn left_behind(&self) -> bool {
+        self.phase == Phase::Failed && !self.held && !self.ui.secret.is_empty()
+    }
+    /// Show what is typed, or mask it again.
+    pub fn reveal(&mut self) {
+        self.typed = Instant::now();
+        self.ui.toggle_reveal();
+    }
+    /// The field takes input: a username, an answer, or another try after a
+    /// failure. The account list has none, so a password typed there too early
+    /// is never shown as a username.
+    pub fn editable(&self) -> bool {
+        match self.phase {
+            Phase::User if self.awaits_accounts() => false,
+            Phase::User => {
+                let listed = |account: &Account| account.username == self.ui.secret.text();
+                !self.held && (self.typing || !self.accounts.iter().any(listed))
+            }
+            Phase::Failed => !self.held && self.ui.prompt.is_some(),
+            _ => self.asks() && !self.held,
+        }
+    }
+    /// The attempt takes a response, or will as soon as PAM asks.
+    fn asks(&self) -> bool {
+        self.phase == Phase::Prompt || self.phase == Phase::Waiting && self.early
+    }
     pub fn input(&mut self, text: &str) {
         self.automatic = false;
-        let retrying = self.phase == Phase::Failed && self.ui.prompt.is_some();
-        if matches!(self.phase, Phase::User | Phase::Prompt) || retrying {
+        if self.editable() {
+            self.typed = Instant::now();
             if self.phase == Phase::User && !text.is_empty() {
                 self.user_edited = true;
-                // Typing over a chosen account starts a new username.
-                if !self.typing {
-                    self.ui.secret.clear();
-                    self.typing = true;
-                }
+                self.typing = true;
             }
             self.ui.secret.push(text);
             // A new attempt replaces the previous failure; Caps Lock stays.
-            if self.phase != Phase::User && self.ui.failed && !text.is_empty() {
+            if self.ui.failed && !text.is_empty() {
                 self.ui.failed = false;
                 self.ui.message.clear();
             }
+        } else if self.phase == Phase::User && !self.held {
+            self.find_account(text);
         }
     }
     pub fn backspace(&mut self) {
         self.edit(canopa_session_ui::secret::Edit::Backspace);
     }
     pub fn select_input(&mut self, anchor: usize, cursor: usize) {
-        if matches!(self.phase, Phase::User | Phase::Prompt)
-            && !self.ui.hide_input
-            && self.ui.secret.set_selection(anchor, cursor)
-        {
+        if self.editable() && !self.ui.hide_input && self.ui.secret.set_selection(anchor, cursor) {
             self.automatic = false;
             if self.phase == Phase::User {
                 self.user_edited = true;
@@ -1036,13 +1431,16 @@ impl Controller {
     }
     pub fn edit(&mut self, edit: canopa_session_ui::secret::Edit) {
         self.automatic = false;
-        let retrying = self.phase == Phase::Failed && self.ui.prompt.is_some();
-        if matches!(self.phase, Phase::User | Phase::Prompt) || retrying {
+        if self.editable() {
+            self.typed = Instant::now();
             if self.phase == Phase::User {
                 self.user_edited = true;
                 self.typing = true;
             }
             self.ui.secret.edit(edit);
+            if self.phase == Phase::User && std::mem::take(&mut self.ui.failed) {
+                self.ui.message.clear();
+            }
         }
     }
     pub fn event(&mut self, event: Event, _config: &Config) -> Option<Command> {
@@ -1056,41 +1454,51 @@ impl Controller {
         if event.generation != self.generation {
             return None;
         }
-        // Any event of this attempt replaces "Starting authentication…".
-        let starting = std::mem::take(&mut self.starting);
         match event.kind {
             Kind::Prompt { text, echo } if self.phase == Phase::Waiting => {
-                let carried = std::mem::take(&mut self.carry) && !echo;
-                self.ui.mask_response();
-                if !carried {
-                    self.ui.secret.clear();
-                }
-                if !echo {
-                    self.secret_prompt = Some(text.clone());
-                }
-                self.ui.prompt = Some(Prompt {
+                let submitted = std::mem::take(&mut self.carry);
+                let early = std::mem::take(&mut self.early);
+                let prompt = Prompt {
                     id: event.generation,
                     text,
                     echo,
-                });
+                };
+                // What was typed already answers only the question it was typed
+                // for: the last one after a failure, before that the password.
+                let same = match &self.secret_prompt {
+                    Some(last) => *last == prompt.text,
+                    None => prompt.is_password(),
+                };
+                let kept = (submitted || early) && !echo && same;
+                if kept && !submitted {
+                    self.ui.carry_reveal(prompt.id);
+                } else {
+                    self.ui.mask_response();
+                }
+                if !kept {
+                    self.ui.secret.clear();
+                }
+                // The field offered after a failure asks what came first.
+                if !echo && !self.answered {
+                    self.secret_prompt = Some(prompt.text.clone());
+                }
+                self.question = (!prompt.is_password()).then(|| prompt.question().to_owned());
+                self.ui.prompt = Some(prompt);
                 self.phase = Phase::Prompt;
                 self.ui.busy = false;
-                if starting {
-                    self.ui.message.clear();
-                }
-                if carried {
-                    // The response typed after the failure answers the new prompt.
+                if submitted && kept {
                     return self.submit();
                 }
             }
             Kind::Message { text, error } if self.phase == Phase::Waiting => {
-                self.ui.message = text;
+                self.ui.message = self.said.say(text);
                 self.ui.failed = error;
             }
             Kind::Authenticated if self.phase == Phase::Waiting => {
                 self.phase = Phase::Starting;
                 self.ui.secret.clear();
                 self.ui.prompt = None;
+                self.ui.busy = true;
                 self.ui.message = fl!("greeter-starting-session");
                 let Some(session) = self.auth_session.clone() else {
                     self.phase = Phase::Fatal;
@@ -1107,11 +1515,10 @@ impl Controller {
                     self.preferences.record_success(&self.user, &session.id);
                 }
             }
-            Kind::Cancelled(_) if self.switch_after_cancel.is_some() => {
+            Kind::Cancelled(_) if let Some(target) = self.switch_after_cancel.take() => {
                 self.automatic = false;
                 self.power_after_cancel = false;
                 self.choose_user("");
-                let target = self.switch_after_cancel.take().flatten();
                 return self.finish_switch(target);
             }
             Kind::Cancelled(message) => {
@@ -1120,36 +1527,70 @@ impl Controller {
                 if std::mem::take(&mut self.power_after_cancel) {
                     self.choose_user("");
                     self.power_action(20);
+                    self.resume = true;
                 } else if restart {
                     // Nobody is at the screen: ask again rather than show a timeout.
                     self.choose_user("");
                     let command = self.submit();
                     self.automatic = command.is_some();
                     return command;
+                } else if self.phase != Phase::Canceling && self.secret_prompt.is_some() {
+                    // Out of time. A response being typed is no failure.
+                    self.ui.message.clear();
+                    if self.answered {
+                        self.ui.secret.clear();
+                        self.ui.message = message;
+                    }
+                    self.ui.failed = self.answered;
+                    self.offer_retry();
                 } else {
                     self.choose_user(&message);
                 }
             }
-            Kind::Failed(message) => {
+            Kind::Refused | Kind::Failed(_) => {
+                let message = match event.kind {
+                    Kind::Failed(message) => message,
+                    // A fingerprint that did not match is no wrong password.
+                    _ => self.said.refusal(
+                        self.answered && self.question.is_none(),
+                        fl!("greeter-authentication-failed"),
+                    ),
+                };
                 self.retry_after =
                     Instant::now() + Duration::from_secs(2).saturating_sub(self.started.elapsed());
-                self.phase = Phase::Failed;
-                self.carry = false;
                 self.ui.secret.clear();
-                self.ui.mask_response();
-                // The field stays for the next attempt.
-                self.ui.prompt = self.secret_prompt.clone().map(|text| Prompt {
-                    id: u64::MAX,
-                    text,
-                    echo: false,
-                });
-                self.ui.busy = false;
                 self.ui.failed = true;
                 self.ui.message = message;
+                self.offer_retry();
             }
             _ => {}
         }
         None
+    }
+    /// Keep the field open after an attempt: a response there starts the next one.
+    fn offer_retry(&mut self) {
+        self.phase = Phase::Failed;
+        self.typed = Instant::now();
+        self.carry = false;
+        self.ui.mask_response();
+        self.ui.prompt = self.secret_prompt.clone().map(|text| Prompt {
+            id: u64::MAX,
+            text,
+            echo: false,
+        });
+        // A PIN or a code asked first is asked again as such.
+        self.question = (self.ui.prompt.as_ref())
+            .filter(|prompt| !prompt.is_password())
+            .map(|prompt| prompt.question().to_owned());
+        self.ui.busy = false;
+    }
+}
+/// What the field asks until PAM does: nearly always the password.
+fn first_question() -> Prompt {
+    Prompt {
+        id: 0,
+        text: canopa_session_ui::password_prompt(),
+        echo: false,
     }
 }
 fn panel_heading(ui: &mut SessionView, heading: String) {
@@ -1160,6 +1601,33 @@ fn panel_heading(ui: &mut SessionView, heading: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_password_typed_before_pam_asks_is_sent_when_it_does() {
+        let mut c = Controller::new(&configured()).unwrap();
+        c.user = "alice".into();
+        for (asked, sent) in [("Password:", true), ("PIN:", false)] {
+            c.choose_user("");
+            assert!(matches!(c.submit(), Some(Command::Begin { .. })));
+            // One shown for the last account says nothing about this one.
+            assert!(!c.ui.revealed());
+            c.input("correct");
+            c.ui.toggle_reveal();
+            assert!(c.submit().is_none() && c.ui.busy);
+            let event = Event {
+                generation: c.generation,
+                kind: Kind::Prompt {
+                    text: asked.into(),
+                    echo: false,
+                },
+            };
+            match c.event(event, &configured()) {
+                Some(Command::Answer { answer, .. }) => {
+                    assert!(sent && answer.text() == "correct");
+                }
+                command => assert!(!sent && command.is_none() && c.ui.secret.is_empty()),
+            }
+        }
+    }
     #[test]
     fn preferences_commit_only_after_handoff_and_catalog_changes_cannot_redirect_authentication() {
         let mut config = configured();
@@ -1229,8 +1697,10 @@ mod tests {
         assert!(c.power_action(20).is_none());
         assert_eq!(c.power_menu, Menu::Closed);
         c.power_capabilities = Capabilities {
+            suspend: false,
             shutdown: true,
             restart: false,
+            sessions: true,
         };
         assert!(c.power_action(20).is_none());
         assert_eq!(c.power_menu, Menu::Choose(Action::Shutdown));
@@ -1244,7 +1714,12 @@ mod tests {
         assert!(c.power_action(24).is_none());
         c.power_finished(false);
         assert_eq!(c.power_menu, Menu::Closed);
-        assert!(c.ui.message.contains("denied"));
+        assert_eq!(c.ui.message, fl!("greeter-shut-down-failed"));
+        // With nobody logged in there is nothing to lose: the choice is enough.
+        c.power_capabilities.sessions = false;
+        assert!(c.power_action(20).is_none());
+        assert_eq!(c.power_action(21), Some(Action::Shutdown));
+        assert_eq!(c.power_menu, Menu::Pending(Action::Shutdown));
     }
     #[test]
     fn sign_in_screen_is_translated_and_rows_carry_their_meaning() {
@@ -1254,11 +1729,14 @@ mod tests {
         c.refresh(&config);
         let panel = c.ui.authentication_panel.as_ref().unwrap();
         assert_eq!(panel.heading, "Se connecter");
-        // A known account is named; the field still holds its username.
+        // The list says what to do, to screen readers too.
         c.apply_accounts(&config, vec![alice()]);
         c.refresh(&config);
         let panel = c.ui.authentication_panel.as_ref().unwrap();
-        assert_eq!(panel.heading, "Alice Example");
+        assert_eq!(
+            (panel.heading.as_str(), panel.subtitle.as_str()),
+            ("Choisir un compte", "")
+        );
         assert_eq!(c.ui.secret.text(), "alice");
         assert_eq!(
             c.ui.prompt.as_ref().unwrap().text,
@@ -1277,7 +1755,7 @@ mod tests {
         ));
         assert!(matches!(
             &c.ui.controls[1].kind,
-            ControlKind::AccountChooser { text } if text == "Utiliser un autre compte"
+            ControlKind::AccountChooser { text, .. } if text == "Saisir un nom d’utilisateur"
         ));
         assert_eq!(c.ui.controls[2].label, "Bureau\u{a0}: Test");
         assert_eq!(
@@ -1286,12 +1764,12 @@ mod tests {
                 session: "Test".into()
             }
         );
-        // Typing a username shows the field and the account chooser link.
-        c.input("b");
+        // Another account shows the field and the account chooser link.
+        c.enter_username();
         c.refresh(&config);
         assert!(matches!(
-            &c.ui.controls[0].kind,
-            ControlKind::AccountChooser { text } if text == "Choisir un compte"
+            &c.ui.controls[1].kind,
+            ControlKind::AccountChooser { text, .. } if text == "Choisir un compte"
         ));
         c.open_chooser(Choice::Account);
         c.refresh(&config);
@@ -1310,7 +1788,7 @@ mod tests {
         assert!(c.ui.controls[0].selected);
     }
     #[test]
-    fn a_chosen_account_signs_in_with_one_action_and_typing_starts_a_new_username() {
+    fn a_chosen_account_signs_in_with_one_action_and_never_shows_what_is_typed() {
         let config = configured();
         let mut c = Controller::new(&config).unwrap();
         c.apply_accounts(&config, vec![alice()]);
@@ -1319,15 +1797,26 @@ mod tests {
             |c: &Controller| c.ui.authentication_panel.as_ref().unwrap().confirm_identity;
         assert!(confirming(&c));
         assert_eq!(c.ui.secret.text(), "alice");
-        // Typing replaces the chosen account's username and shows the field.
-        c.input("b");
+        // A password typed before choosing is not taken for a username.
+        c.input("hunter2");
+        c.clear_input();
+        c.refresh(&config);
+        assert!(confirming(&c));
+        assert_eq!(c.ui.secret.text(), "alice");
+        c.enter_username();
+        c.input("alice");
         c.refresh(&config);
         assert!(!confirming(&c));
-        assert_eq!(c.ui.secret.text(), "b");
-        c.input("ob");
-        assert_eq!(c.ui.secret.text(), "bob");
+        // A listed account's name is still a username while it is typed.
+        assert_eq!(
+            c.ui.authentication_panel.as_ref().unwrap().subtitle,
+            fl!("greeter-enter-your-username")
+        );
         // Choosing the account again returns to the one-action sign-in.
+        // Up and Down never replace a name being typed.
         c.user_next(false);
+        assert!(!confirming(&c));
+        c.pick_account(0);
         c.refresh(&config);
         assert!(confirming(&c));
         assert_eq!(c.ui.secret.text(), "alice");
@@ -1349,7 +1838,8 @@ mod tests {
         c.apply_accounts(&config, vec![alice(), bob]);
         c.refresh(&config);
         // An explicitly chosen desktop survives signing in from a row.
-        c.session_next(&config);
+        c.open_chooser(Choice::Desktop);
+        c.chooser_action(FIRST_OPTION + 1);
         let desktop = c.session;
         assert_eq!(desktop, 1);
         assert!(matches!(c.sign_in_as(1), Some(Command::Begin { user, .. }) if user == "bob"));
@@ -1358,6 +1848,11 @@ mod tests {
             c.sign_in_as(0).is_none(),
             "an attempt is already in progress"
         );
+        // It can also be changed before PAM asks for the password.
+        c.open_chooser(Choice::Desktop);
+        c.chooser_action(FIRST_OPTION);
+        assert!(!c.choosing() && c.session == 0);
+        assert_eq!(c.auth_session.as_ref().unwrap().id, config.sessions[0].id);
         let mut c = Controller::new(&config).unwrap();
         c.apply_accounts(&config, vec![alice()]);
         c.refresh(&config);
@@ -1421,6 +1916,12 @@ mod tests {
         assert!(cancelled(&mut c, &config).is_none());
         assert_eq!(c.phase, Phase::User);
         assert!(c.start_remembered().is_none());
+        // Nor is there a choice with one account.
+        let mut only = Controller::new(&config).unwrap();
+        only.apply_accounts(&config, vec![alice()]);
+        assert!(
+            matches!(only.start_remembered(), Some(Command::Begin { user, .. }) if user == "alice")
+        );
         // No remembered user, or an administrator's default user: no automatic start.
         assert!(
             Controller::new(&config)
@@ -1447,18 +1948,23 @@ mod tests {
         assert_ne!(c.ui.message, "Authentication timed out");
         assert!(!c.ui.failed);
         prompt(&mut c, &config);
+        // What is being typed stays, and answers the next attempt.
         c.input("x");
         assert!(cancelled(&mut c, &config).is_none());
-        assert_eq!(c.ui.message, "Authentication timed out");
-        assert_eq!(c.phase, Phase::User);
+        assert!(!c.ui.failed && c.ui.message.is_empty());
+        assert_eq!(c.ui.secret.text(), "x");
+        assert!(c.forget_at().is_some(), "but not for ever");
+        assert!(matches!(c.submit(), Some(Command::Begin { user, .. }) if user == "bob"));
     }
     #[test]
     fn power_and_desktop_stay_available_during_the_password_step() {
         let config = two_desktops();
         let mut c = remembered(&config);
         c.power_capabilities = crate::power::Capabilities {
+            suspend: false,
             shutdown: true,
             restart: true,
+            sessions: true,
         };
         c.start_remembered();
         prompt(&mut c, &config);
@@ -1483,8 +1989,10 @@ mod tests {
         // Power cancels the attempt first, then opens its menu.
         let mut c = remembered(&config);
         c.power_capabilities = crate::power::Capabilities {
+            suspend: false,
             shutdown: true,
             restart: true,
+            sessions: true,
         };
         c.start_remembered();
         prompt(&mut c, &config);
@@ -1519,12 +2027,17 @@ mod tests {
         }
     }
     #[test]
-    fn chooser_focus_does_not_change_the_current_account_before_confirmation() {
+    fn choosers_change_nothing_before_confirmation_and_lead_to_every_account() {
         let config = configured();
         let mut c = Controller::new(&config).unwrap();
         c.apply_accounts(&config, vec![alice(), Account::manual("bob")]);
         c.open_chooser(Choice::Account);
         c.move_choice(false);
+        c.refresh(&config);
+        // Down goes on to the last row, and back up from it.
+        c.move_choice(false);
+        assert_eq!(c.ui.focused(), Some(ENTER_USERNAME));
+        c.move_choice(true);
         c.refresh(&config);
 
         assert_eq!(
@@ -1532,8 +2045,59 @@ mod tests {
             Some(FIRST_OPTION)
         );
         assert_eq!(c.ui.secret.text(), "alice");
-        c.confirm_choice();
-        assert_eq!(c.ui.secret.text(), "bob");
+        // Every visible control is reached from the keyboard.
+        for _ in 0..2 {
+            c.ui.focus_key(smithay_client_toolkit::seat::keyboard::Keysym::Tab);
+        }
+        assert_eq!(c.ui.focused(), Some(CLOSE_CHOOSER));
+        assert!(
+            matches!(c.confirm_choice(), Some(Command::Begin { user, .. }) if user == "bob"),
+            "an account chosen in the list signs in"
+        );
+        let mut c = Controller::new(&config).unwrap();
+        c.apply_accounts(&config, vec![alice()]);
+        c.open_chooser(Choice::Account);
+        assert!(c.chooser_action(ENTER_USERNAME).is_none());
+        assert!(!c.choosing() && c.editable());
+    }
+
+    #[test]
+    fn switching_account_ends_the_attempt_and_opens_the_whole_list() {
+        let config = configured();
+        let mut c = Controller::new(&config).unwrap();
+        let mut accounts = vec![alice()];
+        accounts.extend(["bob", "carol", "dave", "erin"].map(Account::manual));
+        c.apply_accounts(&config, accounts);
+        assert!(matches!(c.sign_in_as(0), Some(Command::Begin { .. })));
+        assert!(matches!(
+            c.switch_to(Switch::List),
+            Some(Command::Cancel { .. })
+        ));
+        assert!(!c.choosing(), "the attempt ends first");
+        let generation = c.generation;
+        c.event(
+            Event {
+                generation,
+                kind: Kind::Cancelled(String::new()),
+            },
+            &config,
+        );
+        c.refresh(&config);
+        for index in 0..5 {
+            assert!(c.ui.controls.iter().any(|x| x.id == FIRST_OPTION + index));
+        }
+        c.find_choice("d");
+        assert_eq!(c.chooser.as_ref().unwrap().selected, 3);
+        // More letters narrow the search down instead of starting another.
+        c.search.0.clear();
+        c.find_choice("c");
+        c.find_choice("a");
+        assert_eq!(c.chooser.as_ref().unwrap().selected, 2);
+        // Going back returns to the password that was asked for.
+        assert!(matches!(
+            c.chooser_action(CLOSE_CHOOSER),
+            Some(Command::Begin { user, .. }) if user == "alice"
+        ));
     }
 
     #[test]
@@ -1598,18 +2162,30 @@ mod tests {
         assert_eq!(c.ui.secret.text(), "test-response");
     }
     #[test]
-    fn late_discovery_preserves_typed_default_and_explicitly_cleared_usernames() {
+    fn late_discovery_preserves_typed_and_default_usernames() {
         let config = configured();
         let mut c = Controller::new(&config).unwrap();
+        // A password typed before the accounts are known is never shown.
+        c.input("secret");
+        assert!(c.submit().is_none() && c.ui.secret.is_empty());
+        assert!(c.ui.prompt.is_none());
+        c.enter_username();
+        assert!(c.ui.prompt.is_some() && !c.ui.busy && c.ui.message.is_empty());
         c.input("remote-user");
         c.apply_accounts(&config, vec![alice()]);
         assert_eq!(c.ui.secret.text(), "remote-user");
-        c.user_next(false);
+        c.pick_account(0);
         assert_eq!(c.ui.secret.text(), "alice");
+        // Without any account to list, the username is asked for.
         let mut c = Controller::new(&config).unwrap();
-        c.clear_input();
-        c.apply_accounts(&config, vec![alice()]);
-        assert!(c.ui.secret.is_empty());
+        c.apply_accounts(&config, Vec::new());
+        assert!(c.editable() && c.ui.prompt.is_some() && !c.ui.busy);
+        // One that cannot be right stays, to be corrected.
+        c.input("remote user");
+        assert!(c.submit().is_none() && c.ui.failed);
+        assert_eq!(c.ui.secret.text(), "remote user");
+        c.backspace();
+        assert!(!c.ui.failed);
         let mut config = config;
         config.default_user = "configured-default".into();
         let mut c = Controller::new(&config).unwrap();
@@ -1628,7 +2204,7 @@ mod tests {
             desktop_file: None,
         });
         let mut c = Controller::new(&config).unwrap();
-        c.ui.secret.clear();
+        c.enter_username();
         c.input("alice");
         assert!(matches!(c.submit(), Some(Command::Begin { .. })));
         let first = c.generation;

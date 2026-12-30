@@ -20,7 +20,8 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Command {
-    /// Preview images for selected/all monitors, then apply and save the selection.
+    /// Open the wallpaper picker. Naming one picture applies it; several pictures
+    /// or folders are offered instead of the usual ones.
     Pick {
         #[arg(num_args=0..=256)]
         images: Vec<PathBuf>,
@@ -104,7 +105,7 @@ fn run() -> Result<()> {
                 Component::Wallpaper,
             )?
             .0;
-            return canopa_session::picker_wayland::run(settings, images);
+            return canopa_session::picker::run(settings, images);
         }
         Command::Daemon {
             canopa_config,

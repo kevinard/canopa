@@ -27,11 +27,7 @@ pub fn load(request: &Request) -> Result<(Settings, Document)> {
         "avatar".into(),
         "message-0".into(),
         "message-1".into(),
-        "action".into(),
         "account".into(),
-        "subject-process".into(),
-        "subject-name".into(),
-        "policy-publisher".into(),
         "request-title".into(),
     ];
     settings.layout = Layout {
@@ -41,11 +37,7 @@ pub fn load(request: &Request) -> Result<(Settings, Document)> {
                 "avatar".into(),
                 "message-0".into(),
                 "message-1".into(),
-                "action".into(),
                 "account".into(),
-                "subject-process".into(),
-                "subject-name".into(),
-                "policy-publisher".into(),
                 "request-title".into(),
                 "authentication".into(),
             ],

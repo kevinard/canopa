@@ -15,12 +15,15 @@ use super::{Control, ControlKind, SessionView, wrap};
 use crate::layout::Rect;
 use iced::font::Weight;
 
-pub const DIALOG_SIZE: (u32, u32) = (560, 416);
-pub const AUTHORIZATION_DIALOG_SIZE: (u32, u32) = (560, 392);
+pub const DIALOG_WIDTH: u32 = 560;
 pub const DIALOG_MARGIN: f32 = 16.;
 /// Dialog windows fit their content between these logical heights.
 pub const DIALOG_MIN_HEIGHT: u32 = 232;
-pub const DIALOG_MAX_HEIGHT: u32 = 560;
+pub const DIALOG_MAX_HEIGHT: u32 = 640;
+/// Lines of a request shown in a dialog; its details have the rest.
+const BODY_LINES: usize = 6;
+/// Above the first fact and below the last, beside their own space.
+const FACTS_PADDING: f32 = 4.;
 
 #[derive(Debug)]
 pub struct AuthenticationPanel {
@@ -29,6 +32,9 @@ pub struct AuthenticationPanel {
     pub heading: String,
     /// One short line below the heading.
     pub subtitle: String,
+    /// What a full-screen form asks for when it is not the account's password
+    /// (a PIN, a one-time code); it stays above the field while typing.
+    pub question: Option<String>,
     pub emblem: Emblem,
     pub dialog: bool,
     pub choices: &'static [(usize, Emblem)],
@@ -66,8 +72,8 @@ const REQUESTER: f32 = 65.;
 const REQUESTER_LINE: f32 = 20.;
 
 impl Requester {
-    fn height(&self) -> f32 {
-        let lines = usize::from(self.path.is_some()) + usize::from(!self.note.is_empty());
+    fn height(&self, path: Option<&str>, note: &[String]) -> f32 {
+        let lines = usize::from(path.is_some()) + note.len();
         REQUESTER - if self.warning { 18. } else { 0. } + REQUESTER_LINE * lines as f32
     }
 }
@@ -112,6 +118,9 @@ enum Mode {
 /// Full-screen form width and the avatar's diameter.
 const FORM_WIDTH: f32 = 420.;
 const AVATAR: f32 = 96.;
+const SMALL_AVATAR: f32 = 48.;
+/// How much shorter a form is with its spacing closed up.
+const FORM_SAVING: f32 = 145.;
 const FIELD: f32 = 52.;
 const SHEET_WIDTH: f32 = 420.;
 const SHEET_PADDING: f32 = 24.;
@@ -123,6 +132,8 @@ const FOOTER_GAP: f32 = 42.;
 /// bottom padding matches its top.
 const FOOTER_BOTTOM: f32 = 4.;
 const CHIP: f32 = 40.;
+/// One line of a dialog heading over several lines.
+const HEADING_LINE: f32 = 24.;
 /// A power action drawn as an icon above its label.
 const TILE: f32 = 104.;
 /// Room under a full-screen form's field for two status lines.
@@ -131,17 +142,25 @@ const TILE: f32 = 104.;
 const STATUS_RESERVE: f32 = 33.;
 /// Space between the clock and a full-screen card.
 const SHEET_OFFSET: f32 = 14.;
+/// The most a list shows at once: four whole rows. Its scrollbar says that
+/// there are more.
+const LIST_HEIGHT: f32 = 4. * LIST_ROW;
+/// A row and the space after it.
+const LIST_ROW: f32 = 72.;
 
 enum Content<'a> {
     /// Form: avatar, name and subtitle, centred.
-    Identity(Vec<&'a Control>),
+    Identity,
+    /// Form: at work before there is anything to ask.
+    Waiting,
     /// Sheet and dialog: emblem tile, title and subtitle.
     Heading,
     Copy(Vec<String>, Tone),
-    Requester(&'a Requester),
+    /// Who asks, the program's file, and its note broken into lines.
+    Requester(&'a Requester, Option<&'a str>, Vec<String>),
     Request(Request<'a>),
     /// Captioned values in one card.
-    Facts(Vec<(&'a str, Vec<String>)>),
+    Facts(Vec<(&'a str, Vec<FactLine>)>),
     /// A strength meter from -1 (rejected) to 1.
     Meter(f32),
     Divider,
@@ -164,15 +183,38 @@ struct Request<'a> {
     lines: Vec<String>,
     account: Option<&'a str>,
     policy: bool,
-    /// A policy request names who asked, or the policy's source.
-    context: bool,
 }
 
-/// A fact's caption and padding, before its value lines.
-const FACT: f32 = 38.;
+struct FactLine {
+    text: String,
+    /// Part of the value itself; further paragraphs (a process ID) are secondary.
+    primary: bool,
+    /// Identifiers and paths are inspected letter by letter.
+    code: bool,
+}
 
-/// One caption-and-value section of a request card.
-const ACCOUNT_SECTION: f32 = 68.;
+/// The lines of a fact's value.
+fn fact_lines(value: &str) -> Vec<FactLine> {
+    let identifier = !value.contains(char::is_whitespace) && value.matches('.').count() >= 2;
+    value
+        .lines()
+        .enumerate()
+        .flat_map(|(index, paragraph)| {
+            let code = identifier || paragraph.starts_with('/');
+            // Long values scroll with the card rather than being cut.
+            wrap(paragraph, 60, 64)
+                .into_iter()
+                .map(move |text| FactLine {
+                    text,
+                    primary: index == 0,
+                    code,
+                })
+        })
+        .collect()
+}
+
+/// A request card's account: its picture between equal margins.
+const ACCOUNT_SECTION: f32 = 64.;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Treatment {
@@ -212,9 +254,69 @@ pub(super) struct Plan<'a> {
     /// The instruction while the system checks a response.
     checking: String,
     checking_instruction: String,
+    /// A dialog's heading over several lines, when it is what is asked.
+    heading: Vec<String>,
+    /// A dialog's keyboard layout control, at the end of its field's label.
+    keyboard: Option<&'a Control>,
+    /// Where the part between the heading and the rows that always stay in
+    /// view (a dialog's field, a list's way out) ends: the first such row, and
+    /// the height above it. Only that part scrolls.
+    pinned: Option<(usize, f32)>,
+    /// What a dialog gives up when its window cannot be taller.
+    density: Density,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Density {
+    Comfortable,
+    /// Closer together.
+    Compact,
+    /// Also without the file of a program its package vouches for, which the
+    /// details have.
+    Brief,
+    /// Also with the account in the field's label rather than on a card, when
+    /// the consumer words it ("account-prompt").
+    Terse,
+}
+
+impl Density {
+    /// Space between the clock, when there is one, and a card.
+    fn sheet_offset(self) -> f32 {
+        if self > Self::Comfortable {
+            0.
+        } else {
+            SHEET_OFFSET
+        }
+    }
 }
 
 impl AuthenticationPanel {
+    /// The panel's own text in reading order, for screen readers.
+    pub(crate) fn written(&self) -> Vec<String> {
+        let requester = self.requester.iter().flat_map(|requester| {
+            [
+                Some(&requester.title),
+                requester.path.as_ref(),
+                Some(&requester.note),
+            ]
+        });
+        [
+            Some(&self.heading),
+            Some(self.question.as_ref().unwrap_or(&self.subtitle)),
+        ]
+        .into_iter()
+        .chain(requester)
+        .flatten()
+        .filter(|text| !text.trim().is_empty())
+        .cloned()
+        .chain(
+            self.facts
+                .iter()
+                .map(|(caption, value)| format!("{caption}: {value}")),
+        )
+        .collect()
+    }
+
     fn control_height(&self, treatment: Treatment) -> f32 {
         match treatment {
             Treatment::Utility => 36.,
@@ -236,6 +338,45 @@ impl AuthenticationPanel {
         pin_origin: bool,
         corners_free: bool,
         dialog_height: f32,
+        tight: bool,
+    ) -> Plan<'a> {
+        let build = |density| {
+            self.arrange(
+                view,
+                keyboard,
+                keyboard_inline,
+                username,
+                avatar,
+                pin_origin,
+                corners_free,
+                dialog_height,
+                density,
+            )
+        };
+        if !self.dialog && tight {
+            return build(Density::Compact);
+        }
+        // Content that would scroll closes up first.
+        let fits = |plan: &Plan| !self.dialog || plan.natural_dialog_height() <= dialog_height;
+        [Density::Comfortable, Density::Compact, Density::Brief]
+            .into_iter()
+            .map(build)
+            .find(fits)
+            .unwrap_or_else(|| build(Density::Terse))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn arrange<'a>(
+        &'a self,
+        view: &'a SessionView,
+        keyboard: Option<&'a Control>,
+        keyboard_inline: bool,
+        username: bool,
+        avatar: bool,
+        pin_origin: bool,
+        corners_free: bool,
+        dialog_height: f32,
+        density: Density,
     ) -> Plan<'a> {
         let mode = if self.dialog {
             Mode::Dialog
@@ -250,17 +391,21 @@ impl AuthenticationPanel {
             width: match mode {
                 Mode::Form => FORM_WIDTH,
                 Mode::Sheet => SHEET_WIDTH,
-                Mode::Dialog => DIALOG_SIZE.0 as f32 - 2. * DIALOG_MARGIN,
+                Mode::Dialog => DIALOG_WIDTH as f32 - 2. * DIALOG_MARGIN,
             },
             height: match mode {
                 Mode::Form => 0.,
-                Mode::Sheet => SHEET_OFFSET + SHEET_PADDING,
+                Mode::Sheet => density.sheet_offset() + SHEET_PADDING,
                 Mode::Dialog => DIALOG_PADDING,
             },
             height_reserve: if self.dialog {
                 dialog_height - 2. * DIALOG_MARGIN
             } else if pin_origin && self.height_reserve > 0. {
-                self.height_reserve
+                if density > Density::Comfortable {
+                    self.height_reserve - FORM_SAVING
+                } else {
+                    self.height_reserve
+                }
             } else {
                 0.
             },
@@ -275,6 +420,10 @@ impl AuthenticationPanel {
             card: false,
             checking: fl!("session-checking"),
             checking_instruction: fl!("session-checking-password"),
+            heading: Vec::new(),
+            keyboard: None,
+            pinned: None,
+            density,
         };
         let mut choices = Vec::new();
         let mut actions = Vec::new();
@@ -282,6 +431,7 @@ impl AuthenticationPanel {
         let mut links = Vec::new();
         let mut accounts = Vec::new();
         let mut disclosure = None;
+        let mut cancel = None;
         for control in &view.controls {
             match &control.kind {
                 ControlKind::DesktopChooser { .. } if !self.dialog => {
@@ -298,12 +448,20 @@ impl AuthenticationPanel {
                     }
                     continue;
                 }
+                ControlKind::Cancel => {
+                    cancel = Some(control);
+                    continue;
+                }
                 ControlKind::AccountChooser { .. } if mode == Mode::Form => {
                     links.push(control);
                     continue;
                 }
                 ControlKind::Account { .. } if mode == Mode::Form => {
                     accounts.push(control);
+                    continue;
+                }
+                ControlKind::Account { .. } if self.dialog => {
+                    choices.push(control);
                     continue;
                 }
                 _ => {}
@@ -326,8 +484,11 @@ impl AuthenticationPanel {
                 .position(|item| matches!(item, SystemItem::Power(_)))
                 .unwrap_or(plan.system.len());
             plan.system.insert(at, SystemItem::Keyboard(keyboard));
-        } else if let Some(keyboard) = keyboard.filter(|_| self.dialog) {
-            utilities.push(keyboard);
+        }
+        plan.keyboard = keyboard.filter(|_| self.dialog);
+        if let Some(cancel) = cancel {
+            links = vec![cancel];
+            plan.shortcuts.clear();
         }
         match mode {
             Mode::Form => plan.form(view, actions, choices, utilities, links, accounts),
@@ -339,6 +500,7 @@ impl AuthenticationPanel {
             plan.push(Content::System, 20., CHIP);
         }
         plan.height += match mode {
+            Mode::Form if plan.card => SHEET_PADDING,
             Mode::Form => 0.,
             Mode::Sheet => SHEET_PADDING,
             Mode::Dialog => DIALOG_PADDING,
@@ -347,17 +509,31 @@ impl AuthenticationPanel {
     }
 }
 
+/// Whether a question fits one line of a form.
+fn short(question: &str) -> bool {
+    !question.is_empty() && !question.contains('\n') && question.chars().count() <= 30
+}
+
 /// A short prompt becomes the field's placeholder; a longer one is shown above it.
-fn field_text(view: &SessionView, columns: usize) -> (Vec<String>, String) {
+fn field_text(view: &SessionView, width: f32) -> (Vec<String>, String) {
     let Some(prompt) = &view.prompt else {
         return (Vec::new(), String::new());
     };
-    let text = prompt.text.trim().trim_end_matches(':').trim();
-    if !text.is_empty() && !text.contains('\n') && text.chars().count() <= 30 {
-        (Vec::new(), text.to_owned())
+    let text = prompt.shown();
+    let asked = view
+        .authentication_panel
+        .as_ref()
+        .is_some_and(|panel| panel.question.is_some());
+    if short(&text) && !asked {
+        (Vec::new(), text)
     } else {
         (
-            wrap(text, columns, 6),
+            if short(&text) {
+                Vec::new()
+            } else {
+                let lines = text.lines().flat_map(|line| flow(view, line, 13., width));
+                lines.take(6).collect()
+            },
             if prompt.echo {
                 fl!("session-placeholder-type-response")
             } else {
@@ -374,6 +550,55 @@ impl<'a> Plan<'a> {
         self.height += height;
     }
 
+    /// The space before a dialog's section.
+    fn section(&self, gap: f32) -> f32 {
+        if self.density > Density::Comfortable {
+            gap - 6.
+        } else {
+            gap
+        }
+    }
+
+    /// A fact's caption and padding, before its value lines.
+    fn fact(&self) -> f32 {
+        if self.density > Density::Comfortable {
+            30.
+        } else {
+            38.
+        }
+    }
+
+    /// A form's avatar, the space above it and the space below it.
+    fn identity(&self) -> (f32, f32, f32) {
+        if self.density > Density::Comfortable {
+            (SMALL_AVATAR, 8., 8.)
+        } else {
+            (AVATAR, 30., 16.)
+        }
+    }
+
+    /// The space before a form's field and before its links.
+    fn form_gap(&self) -> f32 {
+        if self.density > Density::Comfortable {
+            16.
+        } else {
+            26.
+        }
+    }
+
+    fn footer_gap(&self) -> f32 {
+        if self.density > Density::Comfortable {
+            FOOTER_GAP - 10.
+        } else {
+            FOOTER_GAP
+        }
+    }
+
+    /// The rows that follow stay in view.
+    fn pin_rest(&mut self) {
+        self.pinned = Some((self.rows.len(), self.height));
+    }
+
     fn buttons(&mut self, buttons: &[&'a Control], treatment: Treatment, gap: f32, height: f32) {
         for row in buttons.chunks(2) {
             self.push(Content::Buttons(row.to_vec(), treatment), gap, height);
@@ -388,9 +613,24 @@ impl<'a> Plan<'a> {
         }
     }
 
-    fn status(&mut self, view: &SessionView, columns: usize, gap: f32) {
+    /// The width of a line of text, inside the padding.
+    fn text_width(&self) -> f32 {
+        let padding = match self.mode {
+            Mode::Form if !self.card => 0.,
+            Mode::Dialog => DIALOG_PADDING,
+            _ => SHEET_PADDING,
+        };
+        self.width - 2. * padding - 4.
+    }
+
+    fn status(&mut self, view: &SessionView, gap: f32) {
         if !view.message.is_empty() {
-            self.copy(wrap(&view.message, columns, 6), gap, Tone::Notice);
+            // A failure is drawn heavier than it is measured, beside its icon.
+            let width = self.text_width() * 0.96 - if view.failed { 24. } else { 0. };
+            let size = if self.mode == Mode::Form { 15. } else { 14. };
+            let lines = view.message.lines();
+            let lines = lines.flat_map(|line| flow(view, line, size, width));
+            self.copy(lines.take(6).collect(), gap, Tone::Notice);
         }
         if view.caps {
             let gap = if view.message.is_empty() { gap } else { 4. };
@@ -412,10 +652,8 @@ impl<'a> Plan<'a> {
             // another account is one more row of it.
             self.card = true;
             self.width = SHEET_WIDTH;
-            self.height = SHEET_OFFSET + SHEET_PADDING;
+            self.height = self.density.sheet_offset() + SHEET_PADDING;
             self.push(Content::Heading, 0., 46.);
-            let mut accounts = accounts;
-            accounts.append(&mut links);
             for (index, control) in accounts.into_iter().enumerate() {
                 self.push(
                     Content::Buttons(vec![control], Treatment::Choice),
@@ -423,21 +661,19 @@ impl<'a> Plan<'a> {
                     64.,
                 );
             }
-            self.status(view, 46, 14.);
+            self.pin_rest();
+            for control in links {
+                self.push(Content::Buttons(vec![control], Treatment::Choice), 8., 64.);
+            }
+            self.status(view, 14.);
             self.buttons(&utilities, Treatment::Utility, 8., 36.);
-            self.height += SHEET_PADDING;
             return;
         }
-        let (_, subtitle) = self.titles(view);
-        // Space the identity apart from a clock and date stacked above it.
-        // Switching account is a pill just below the field (and its status),
-        // so the identity above the field stays name and instruction only.
-        let switch: Vec<&Control> = Vec::new();
-        // The instruction line is always reserved, so the field never moves
-        // when it changes or hides (while a response is checked).
-        let _ = subtitle;
-        let height = AVATAR + 16. + 30. + 28. + if switch.is_empty() { 0. } else { 36. };
-        self.push(Content::Identity(switch), 30., height);
+        // Spaced apart from a clock and date stacked above it. The instruction
+        // line is always reserved, so the field never moves when it changes.
+        let (avatar, above, below) = self.identity();
+        self.push(Content::Identity, above, avatar + below + 30. + 28.);
+        let gap = self.form_gap();
         let primary = actions
             .iter()
             .position(|control| view.primary_control == Some(control.id))
@@ -446,17 +682,19 @@ impl<'a> Plan<'a> {
             // Waiting on the system: the field stays in place, quiet, with a
             // spinner; the unavailable submit action is not repeated below it.
             actions.retain(|control| control.enabled);
-            self.push(
+            let row = if view.searching() {
+                // Nobody to ask yet, so no field either.
+                Content::Waiting
+            } else {
                 Content::Field {
                     label: Vec::new(),
                     placeholder: view.field_placeholder(),
                     submit: None,
-                },
-                26.,
-                FIELD,
-            );
+                }
+            };
+            self.push(row, gap, FIELD);
         } else if view.prompt.is_some() && !self.panel.confirm_identity {
-            let (label, placeholder) = field_text(view, 44);
+            let (label, placeholder) = field_text(view, self.text_width() * 0.96);
             let label_height = if label.is_empty() {
                 0.
             } else {
@@ -468,31 +706,23 @@ impl<'a> Plan<'a> {
                     placeholder,
                     submit: primary,
                 },
-                26.,
+                gap,
                 label_height + FIELD,
             );
         } else if let Some(control) =
             primary.or_else(|| (!actions.is_empty()).then(|| actions.remove(0)))
         {
-            self.push(Content::Pill(control), 26., FIELD);
+            self.push(Content::Pill(control), gap, FIELD);
         }
         // Messages appear in a reserved slot, so nothing above or below moves.
         let field_end = self.height;
-        self.status(view, 46, 12.);
+        self.status(view, 12.);
         self.height = self.height.max(field_end + STATUS_RESERVE);
         if !self.shortcuts.is_empty() {
             links = std::mem::take(&mut self.shortcuts);
         }
         if !links.is_empty() {
             // Other accounts stand apart from the field's messages.
-            let gap = if links
-                .iter()
-                .any(|c| matches!(c.kind, ControlKind::AccountShortcut { .. }))
-            {
-                26.
-            } else {
-                16.
-            };
             self.push(Content::Links(links), gap, 36.);
         }
 
@@ -515,12 +745,27 @@ impl<'a> Plan<'a> {
         self.push(Content::Heading, 0., 46.);
         if !panel.list_actions
             && let Some(prompt) = &view.prompt
+            && !prompt.text.is_empty()
         {
-            self.copy(wrap(&prompt.text, 46, 6), 18., Tone::Muted);
+            let width = self.text_width();
+            let lines = prompt.text.lines();
+            let lines = lines.flat_map(|line| flow(view, line, 14., width));
+            self.copy(lines.take(6).collect(), 18., Tone::Muted);
         }
-        self.status(view, 46, 16.);
+        self.status(view, 16.);
+        let tiles = actions
+            .iter()
+            .all(|control| matches!(control.kind, ControlKind::Tile(_)));
+        // Typing a name stays in view under a long list.
+        let (other, actions): (Vec<_>, Vec<_>) = actions
+            .into_iter()
+            .partition(|control| matches!(control.kind, ControlKind::AccountChooser { .. }));
         for (index, row) in actions
-            .chunks(if panel.list_actions { 1 } else { 2 })
+            .chunks(match (panel.list_actions, tiles) {
+                (true, _) => 1,
+                (false, true) => 3,
+                (false, false) => 2,
+            })
             .enumerate()
         {
             let mut row = row.to_vec();
@@ -538,6 +783,12 @@ impl<'a> Plan<'a> {
                 if index == 0 { 20. } else { 8. },
                 height,
             );
+        }
+        if panel.list_actions {
+            self.pin_rest();
+        }
+        for control in other {
+            self.push(Content::Buttons(vec![control], Treatment::Choice), 8., 64.);
         }
         if !choices.is_empty() {
             self.push(Content::Divider, 18., 1.);
@@ -563,7 +814,15 @@ impl<'a> Plan<'a> {
         disclosure: Option<&'a Control>,
     ) {
         let panel = self.panel;
-        self.push(Content::Heading, 0., 46.);
+        // The heading is read whole, over as many lines as it needs. Measured
+        // in the body weight, with room for the heavier one.
+        let (heading, subtitle) = self.titles(view);
+        let width = (self.width - 2. * DIALOG_PADDING - 58.) * 0.94;
+        let heading = flow(view, heading, 18., width);
+        let under = if subtitle.is_empty() { 0. } else { 22. };
+        let height = (HEADING_LINE * heading.len() as f32 + under).max(46.);
+        self.heading = heading;
+        self.push(Content::Heading, 0., height);
         let lines: Vec<_> = ["message-0", "message-1"]
             .iter()
             .filter_map(|key| view.custom.get(*key).filter(|s| !s.is_empty()))
@@ -582,81 +841,96 @@ impl<'a> Plan<'a> {
             let facts: Vec<_> = panel
                 .facts
                 .iter()
-                .map(|(caption, value)| {
-                    // Long values scroll with the card rather than being cut.
-                    (caption.as_str(), wrap(value, 60, 64))
-                })
+                .map(|(caption, value)| (caption.as_str(), fact_lines(value)))
                 .collect();
             let height = facts
                 .iter()
-                .map(|(_, lines)| FACT + 20. * lines.len() as f32)
-                .sum();
-            self.push(Content::Facts(facts), 22., height);
+                .map(|(_, lines)| self.fact() + 20. * lines.len() as f32)
+                .sum::<f32>()
+                + 2. * FACTS_PADDING;
+            self.push(Content::Facts(facts), self.section(22.), height);
             self.footer_disclosure = disclosure;
             let (primary, mut secondary): (Vec<_>, Vec<_>) = actions
                 .into_iter()
                 .partition(|control| view.primary_control == Some(control.id));
             secondary.extend(primary);
             self.footer = secondary;
-            let _ = (choices, utilities);
             return;
         }
-        if let Some(requester) = &panel.requester {
-            self.push(Content::Requester(requester), 22., requester.height());
-        }
         let subject = view.custom.get("subject").map(String::as_str);
-        let account = panel.account.as_deref();
+        // Text about no subject comes first, across the content width; the
+        // cards that follow say who asks and as whom.
+        let lines = if subject.is_some() {
+            lines
+        } else {
+            let width = self.text_width();
+            let mut text: Vec<_> = ["message-0", "message-1"]
+                .iter()
+                .filter_map(|key| view.custom.get(*key))
+                .flat_map(|text| text.lines())
+                .flat_map(|line| flow(view, line, 14., width))
+                .collect();
+            if text.len() > BODY_LINES {
+                text.truncate(BODY_LINES);
+                text[BODY_LINES - 1].push('…');
+            }
+            self.copy(text, 18., Tone::Body);
+            Vec::new()
+        };
+        if let Some(requester) = &panel.requester {
+            let indent = if requester.warning { 40. } else { 0. };
+            let width = self.width - 2. * DIALOG_PADDING - 36. - indent;
+            let mut note = flow(view, &requester.note, 13., width);
+            note.truncate(2);
+            let brief = self.density >= Density::Brief && !requester.warning;
+            let path = requester.path.as_deref().filter(|_| !brief);
+            let height = requester.height(path, &note);
+            self.push(
+                Content::Requester(requester, path, note),
+                self.section(22.),
+                height,
+            );
+        }
+        let account_prompt = (view.custom.get("account-prompt"))
+            .filter(|_| self.density == Density::Terse && panel.account.is_some());
+        let account = panel
+            .account
+            .as_deref()
+            .filter(|_| account_prompt.is_none());
         let policy = matches!(panel.emblem, Emblem::Shield);
         if subject.is_some() || account.is_some() {
-            let context = policy
-                && ["subject-name", "policy-publisher", "subject-process"]
-                    .iter()
-                    .any(|key| view.custom.contains_key(*key));
             let request = Request {
                 subject,
                 lines,
                 account,
                 policy,
-                context,
             };
             let height = request.height();
-            let gap = if panel.requester.is_some() { 10. } else { 22. };
+            let gap = if panel.requester.is_some() {
+                10.
+            } else {
+                self.section(22.)
+            };
             self.push(Content::Request(request), gap, height);
-        } else {
-            // Body text fills the content width, measured in the body font.
-            let text = lines.join(" ");
-            if !text.trim().is_empty() {
-                let width = self.width - 2. * DIALOG_PADDING - 4.;
-                let mut rows: Vec<String> = Vec::new();
-                for word in text.split_whitespace() {
-                    match rows.last_mut() {
-                        Some(row) if view.text_width(&format!("{row} {word}"), 14.) <= width => {
-                            row.push(' ');
-                            row.push_str(word);
-                        }
-                        _ => rows.push(word.to_owned()),
-                    }
-                }
-                // No word alone on the last line: it takes its neighbour along.
-                if rows.len() >= 2
-                    && !rows[rows.len() - 1].contains(' ')
-                    && let Some((rest, moved)) = rows[rows.len() - 2].rsplit_once(' ')
-                {
-                    let (rest, moved) = (rest.to_owned(), moved.to_owned());
-                    let last = rows.len() - 1;
-                    rows[last] = format!("{moved} {}", rows[last]);
-                    rows[last - 1] = rest;
-                }
-                self.copy(rows, 18., Tone::Body);
-            }
         }
         self.buttons(&utilities, Treatment::Utility, 10., 36.);
-        self.buttons(&choices, Treatment::Choice, 12., 44.);
+        let height = self.row_height(&choices, Treatment::Choice);
+        // Right under the heading, they stand off it as a card does.
+        let gap = if self.rows.len() == 1 { 22. } else { 12. };
+        self.buttons(&choices, Treatment::Choice, gap, height);
         if view.prompt.is_some() && !view.hide_input {
+            self.pin_rest();
             // Dialog fields keep their label visible while typing.
-            let (mut label, mut placeholder) = field_text(view, 62);
+            let beside = self.keyboard.map_or(0., |_| {
+                12. + chip_width(view, &chip_label(view, &view.layout, true), true, 1.)
+            });
+            let width = self.text_width() * 0.96 - beside;
+            let (mut label, mut placeholder) = field_text(view, width);
             if label.is_empty() {
                 label.push(std::mem::take(&mut placeholder));
+            }
+            if let Some(prompt) = account_prompt {
+                label = vec![view.ellipsize(prompt, 13., width)];
             }
             let label_height = if label.is_empty() {
                 0.
@@ -669,7 +943,7 @@ impl<'a> Plan<'a> {
                     placeholder,
                     submit: None,
                 },
-                22.,
+                self.section(22.),
                 label_height + BUTTON,
             );
         }
@@ -681,18 +955,28 @@ impl<'a> Plan<'a> {
             self.push(Content::Meter(level), 12., 6.);
         }
         let field_end = self.height;
-        self.status(view, 64, 6.);
+        self.status(view, 6.);
         if view.prompt.is_some() && !view.hide_input {
-            // A consumer's helper fills the reserved line until something is reported.
-            if self.height == field_end
-                && !view.busy
-                && let Some(hint) = view.custom.get("field-hint").filter(|s| !s.is_empty())
-            {
-                self.copy(vec![hint.clone()], 6., Tone::Muted);
+            // A consumer's helper fills the reserved lines until something is
+            // reported. One is always reserved, so a failure never moves the
+            // actions.
+            let hint = view.custom.get("field-hint").map_or_else(Vec::new, |hint| {
+                flow(view, hint, 14., self.text_width() * 0.96)
+            });
+            // Rules stay under the strength of what is typed to follow them.
+            let rated = view.custom.contains_key("strength");
+            let lines = if rated {
+                1 + hint.len()
+            } else {
+                hint.len().max(1)
+            };
+            let reserved = field_end + 6. + 22. * lines as f32;
+            if rated && !view.failed {
+                self.copy(hint, 0., Tone::Muted);
+            } else if self.height == field_end && !view.busy {
+                self.copy(hint, 6., Tone::Muted);
             }
-            // One status line is always reserved, so a failure never moves the
-            // actions; until something is reported it says how to continue.
-            self.height = self.height.max(field_end + 28.);
+            self.height = self.height.max(reserved);
         }
         let (primary, mut secondary): (Vec<_>, Vec<_>) = actions
             .into_iter()
@@ -708,6 +992,13 @@ impl<'a> Plan<'a> {
         // While a submitted response is checked, the instruction says so.
         if self.mode == Mode::Form && view.busy && view.prompt.is_none() && view.message.is_empty()
         {
+            let instruction = if view.motion().leaving() {
+                ""
+            } else if panel.question.is_some() {
+                &self.checking
+            } else {
+                &self.checking_instruction
+            };
             let title = if self.username {
                 view.username.as_str()
             } else {
@@ -715,31 +1006,43 @@ impl<'a> Plan<'a> {
                     .get("request-title")
                     .map_or(panel.heading.as_str(), String::as_str)
             };
-            return (title, self.checking_instruction.as_str());
+            return (title, instruction);
         }
-        if self.username {
-            (view.username.as_str(), panel.subtitle.as_str())
+        let subtitle = match &panel.question {
+            // A longer question is shown whole above the field.
+            Some(question) if short(question) => question,
+            Some(_) => "",
+            None => &panel.subtitle,
+        };
+        // A card asks its own question, whoever is named beside it.
+        if self.username && self.mode != Mode::Sheet {
+            (view.username.as_str(), subtitle)
         } else {
             (
                 view.custom
                     .get("request-title")
                     .map_or(panel.heading.as_str(), String::as_str),
-                if panel.subtitle.is_empty() {
+                if subtitle.is_empty() {
                     view.custom.get("heading").map_or("", String::as_str)
                 } else {
-                    panel.subtitle.as_str()
+                    subtitle
                 },
             )
         }
     }
 
-    /// Show a passive status among the system controls when they sit at the
-    /// screen corners. Returns false when the status stays a widget.
+    /// Whether the step is drawn on a card.
+    pub(super) fn has_card(&self) -> bool {
+        self.mode == Mode::Sheet || self.card
+    }
+
     /// Whether this is a full-screen sign-in form, which a lock screen can rest.
     pub(super) fn rests(&self) -> bool {
         self.mode == Mode::Form && !self.card
     }
 
+    /// Show a passive status among the system controls when they sit at the
+    /// screen corners. Returns false when the status stays a widget.
     pub(super) fn add_status(&mut self, icon: Emblem, text: String, level: Option<f32>) -> bool {
         if self.system_inline || self.mode == Mode::Dialog || self.system.is_empty() {
             return false;
@@ -754,16 +1057,64 @@ impl<'a> Plan<'a> {
         true
     }
 
+    /// How much of the bottom a card would share with the corner controls, and
+    /// leaves to them, in logical pixels. The same for every step.
+    pub(super) fn corner_reserve(&self, view: &SessionView, width: f32, margin: f32) -> f32 {
+        let beside = self.corner_width(view) + margin + 12.;
+        if self.mode != Mode::Dialog && beside > (width - SHEET_WIDTH) / 2. && !self.system_inline {
+            super::CORNERS
+        } else {
+            0.
+        }
+    }
+
+    /// How much of the bottom row the controls in its trailing corner take, in
+    /// logical pixels.
+    pub(super) fn corner_width(&self, view: &SessionView) -> f32 {
+        if self.system_inline {
+            return 0.;
+        }
+        self.system
+            .iter()
+            .map(|item| match item {
+                SystemItem::Desktop(_) => 0.,
+                SystemItem::Power(_) => CHIP + 10.,
+                SystemItem::Keyboard(c) => chip_width(view, &view.layout, c.is_some(), 1.) + 10.,
+                SystemItem::Status(_, label, _) => chip_width(view, label, false, 1.) + 10.,
+            })
+            .sum()
+    }
+
     pub(super) fn size(&self, viewport: f32) -> (f32, f32) {
-        let height = self.content_height();
+        let mut height = self.content_height();
+        if let (true, Some((_, end)), Some((start, _))) =
+            (self.has_card(), self.pinned, self.rows.get(1))
+        {
+            // Whole rows, as many as there is room for.
+            let list = end - start;
+            let room = ((viewport - (height - list) + 8.) / LIST_ROW)
+                .floor()
+                .max(1.)
+                * LIST_ROW;
+            height -= (list - room.min(LIST_HEIGHT)).max(0.);
+        }
         (
             self.width,
-            if self.mode == Mode::Form {
-                height
-            } else {
+            if self.mode == Mode::Dialog {
                 height.min(viewport)
+            } else {
+                height
             },
         )
+    }
+
+    /// The height every step of the form is placed for, whatever its own.
+    pub(super) fn reserve(&self, height: f32) -> f32 {
+        if self.height_reserve > 0. {
+            height.min(self.height_reserve)
+        } else {
+            height
+        }
     }
 
     fn content_height(&self) -> f32 {
@@ -771,25 +1122,22 @@ impl<'a> Plan<'a> {
         if self.mode == Mode::Dialog
             && (!self.footer.is_empty() || self.footer_disclosure.is_some())
         {
-            let footer_top =
-                (height - FOOTER_BOTTOM - BUTTON).max(self.height + FOOTER_GAP - DIALOG_PADDING);
+            let footer_top = (height - FOOTER_BOTTOM - BUTTON)
+                .max(self.height + self.footer_gap() - DIALOG_PADDING);
             height.max(footer_top + BUTTON + FOOTER_BOTTOM)
         } else {
             height
         }
     }
 
-    /// The dialog window height that shows this content without spare space,
-    /// keeping one status line free so a failure message never resizes it.
-    pub(super) fn natural_dialog_height(&self, view: &SessionView) -> f32 {
-        let _ = view;
-        let status = 0.;
+    /// The dialog window height that shows this content without spare space.
+    pub(super) fn natural_dialog_height(&self) -> f32 {
         let footer = if self.footer.is_empty() && self.footer_disclosure.is_none() {
             0.
         } else {
-            FOOTER_GAP + BUTTON + FOOTER_BOTTOM - DIALOG_PADDING
+            self.footer_gap() + BUTTON + FOOTER_BOTTOM - DIALOG_PADDING
         };
-        self.height + status + footer + 2. * DIALOG_MARGIN
+        self.height + footer + 2. * DIALOG_MARGIN
     }
 
     pub(super) fn populate(
@@ -815,30 +1163,19 @@ impl<'a> Plan<'a> {
         screen: iced::Size,
         corners: bool,
     ) {
-        let content_height = self.content_height() * scale;
-        if self.mode != Mode::Form && content_height > bounds.height + 1. {
-            let mut content = scene.empty();
-            let size = iced::Size::new(bounds.width, content_height);
-            self.populate_content(
-                view,
-                settings,
-                &mut content,
-                Rect {
-                    x: 0.,
-                    y: 0.,
-                    width: bounds.width,
-                    height: content_height,
-                },
-                scale,
-                size,
-                false,
-            );
-            scene.scroll(content, size, bounds);
-            if corners {
-                self.populate_corners(view, settings, scene, scale, screen);
-            }
-            return;
-        }
+        // A full-screen card is drawn as tall as it is, whatever is reserved.
+        let content_height = if self.mode == Mode::Dialog {
+            self.content_height()
+        } else {
+            self.height
+        } * scale;
+        let overflows = !self.rests() && content_height > bounds.height + 1.;
+        // How much the scrolled part gives up.
+        let excess = if overflows {
+            (content_height - bounds.height) / scale
+        } else {
+            0.
+        };
         let look = Look::new(settings);
         let rtl = canopa_i18n::direction().is_rtl();
         let padding = match self.mode {
@@ -847,21 +1184,46 @@ impl<'a> Plan<'a> {
             Mode::Sheet => SHEET_PADDING,
             Mode::Dialog => DIALOG_PADDING,
         };
-        if self.mode == Mode::Sheet || self.card {
+        // The bottom of a card on its way to a taller one: nothing is drawn
+        // below it.
+        let mut edge = f32::INFINITY;
+        if self.has_card() {
+            let card = Rect {
+                y: bounds.y + self.density.sheet_offset() * scale,
+                height: (self.height - self.density.sheet_offset() - excess) * scale,
+                ..bounds
+            };
+            // One card that changes size, rather than one fading over another.
+            let (card, carried) = if corners {
+                view.carry_card(card, screen, scale)
+            } else {
+                (card, None)
+            };
+            let step = (scene.alpha, scene.offset);
+            if carried.is_some() {
+                (scene.alpha, scene.offset) = scene.base;
+            }
             scene.raised_surface(
-                Rect {
-                    y: bounds.y + SHEET_OFFSET * scale,
-                    height: (self.height - SHEET_OFFSET) * scale,
-                    ..bounds
-                },
+                card,
                 (look.radius.panel * scale).min(self.height * scale / 2.),
                 look.glass_card(),
                 look.glass_edge(),
                 look.shadow(40. * scale),
             );
+            (scene.alpha, scene.offset) = step;
+            if let Some(presence) = carried {
+                scene.alpha = scene.base.0 * presence;
+                edge = card.y + card.height;
+            }
         }
-        let footer_top = (self.height_reserve.max(self.height) - FOOTER_BOTTOM - BUTTON)
-            .max(self.height + FOOTER_GAP - DIALOG_PADDING);
+        // Content too tall for its window keeps its heading, field and actions
+        // in place; what is between them scrolls.
+        let footer_top = if overflows {
+            bounds.height / scale - FOOTER_BOTTOM - BUTTON
+        } else {
+            (self.height_reserve.max(self.height) - FOOTER_BOTTOM - BUTTON)
+                .max(self.height + self.footer_gap() - DIALOG_PADDING)
+        };
         let has_footer = self.mode == Mode::Dialog
             && (!self.footer.is_empty() || self.footer_disclosure.is_some());
         if has_footer && corners {
@@ -897,7 +1259,7 @@ impl<'a> Plan<'a> {
         let width = bounds.width - 2. * padding * scale;
         let (title, subtitle) = self.titles(view);
         let spare = if self.mode == Mode::Dialog {
-            ((footer_top - (self.height - DIALOG_PADDING) - FOOTER_GAP) / 3.).clamp(0., 14.)
+            ((footer_top - (self.height - DIALOG_PADDING) - self.footer_gap()) / 3.).clamp(0., 14.)
         } else {
             0.
         };
@@ -912,13 +1274,91 @@ impl<'a> Plan<'a> {
             scene.alpha *= super::form_presence(rest);
             scene.offset.1 += rest * 26. * scale;
         }
+        let scrolled = match self.rows.get(1) {
+            Some((offset, _)) if overflows => {
+                let rest = (self.rows.len(), self.height - padding);
+                // With room above the first row for its focus ring.
+                Some((*offset - 6., self.pinned.unwrap_or(rest)))
+            }
+            _ => None,
+        };
+        let mut scrolled_rows = 0..0;
+        if let Some((start, (end, height))) = scrolled {
+            scrolled_rows = 1..end;
+            let bottom = if self.pinned.is_some() {
+                height - excess
+            } else if has_footer {
+                // A card that goes on goes on under the band.
+                footer_top - 20.
+            } else {
+                bounds.height / scale
+            };
+            let mut body = scene.empty();
+            let size = iced::Size::new(bounds.width, (height - start) * scale);
+            for (offset, content) in &self.rows[scrolled_rows.clone()] {
+                let top = (offset - start) * scale;
+                let row = Rect {
+                    x: padding * scale,
+                    y: top,
+                    width,
+                    height: 44. * scale,
+                };
+                self.populate_row_content(
+                    view, settings, &mut body, content, row, top, row.x, width, scale, &look, rtl,
+                    title, subtitle,
+                );
+            }
+            scene.scroll(
+                body,
+                size,
+                Rect {
+                    y: bounds.y + start * scale,
+                    height: ((bottom - start) * scale)
+                        .min(edge - bounds.y - start * scale)
+                        .max(1.),
+                    // The scrollbar stays off a card's edge.
+                    width: bounds.width - if self.has_card() { 5. * scale } else { 0. },
+                    ..bounds
+                },
+            );
+            if self.pinned.is_some() {
+                // The edge that content goes under.
+                scene.surface(
+                    Rect {
+                        x: left,
+                        y: bounds.y + bottom * scale,
+                        width,
+                        height: scale.max(1.),
+                    },
+                    0.,
+                    if self.has_card() {
+                        look.glass_edge()
+                    } else {
+                        look.hairline()
+                    },
+                    iced::Color::TRANSPARENT,
+                    0.,
+                    iced::Shadow::default(),
+                );
+            }
+        }
         for (index, (offset, content)) in self.rows.iter().enumerate() {
-            let top = bounds.y + (offset + if index > 0 { spare } else { 0. }) * scale;
+            if scrolled_rows.contains(&index) {
+                continue;
+            }
+            let shift = if index > 0 { spare - excess } else { 0. };
+            let top = bounds.y + (offset + shift) * scale;
             let shaken = matches!(
                 content,
                 Content::Field { .. } | Content::Copy(_, Tone::Notice | Tone::Caps)
             ) && view.failed;
             let resting = scene.offset;
+            let awake = scene.alpha;
+            if edge.is_finite() {
+                let end = self.rows.get(index + 1).map(|(end, _)| *end);
+                let height = (end.unwrap_or(self.height - padding) - offset) * scale;
+                scene.alpha *= ((edge - top) / height * 3. - 2.).clamp(0., 1.);
+            }
             if shaken {
                 scene.offset.0 += scene.shake;
             }
@@ -933,6 +1373,7 @@ impl<'a> Plan<'a> {
                 subtitle,
             );
             scene.offset = resting;
+            scene.alpha = awake;
         }
         (scene.alpha, scene.offset) = awake;
         if has_footer {
@@ -974,12 +1415,14 @@ impl<'a> Plan<'a> {
         let palette = look.palette;
         {
             match content {
-                Content::Identity(switch) => {
+                Content::Identity => {
+                    let (side, _, below) = self.identity();
+                    let asks = self.panel.question.is_some() && view.prompt.is_some();
                     let avatar = Rect {
-                        x: left + (width - AVATAR * scale) / 2.,
+                        x: left + (width - side * scale) / 2.,
                         y: top,
-                        width: AVATAR * scale,
-                        height: AVATAR * scale,
+                        width: side * scale,
+                        height: side * scale,
                     };
                     if (self.avatar || self.mode == Mode::Form)
                         && (view.user_avatar.is_some()
@@ -993,7 +1436,7 @@ impl<'a> Plan<'a> {
                     scene.label(
                         title,
                         Rect {
-                            y: top + (AVATAR + 16.) * scale,
+                            y: top + (side + below) * scale,
                             height: 32. * scale,
                             ..row
                         },
@@ -1005,20 +1448,26 @@ impl<'a> Plan<'a> {
                     scene.label(
                         subtitle,
                         Rect {
-                            y: top + (AVATAR + 50.) * scale,
+                            y: top + (side + below + 34.) * scale,
                             height: 24. * scale,
                             ..row
                         },
                         16. * scale,
-                        palette.muted,
+                        // A question to answer stands out from an instruction.
+                        if asks { palette.text } else { palette.muted },
                         true,
-                        Weight::Normal,
+                        if asks { Weight::Medium } else { Weight::Normal },
                     );
-                    if !switch.is_empty() {
-                        let y = top
-                            + (AVATAR + 50. + if subtitle.is_empty() { 0. } else { 28. }) * scale;
-                        self.populate_links(view, settings, scene, switch, left, width, y, scale);
-                    }
+                }
+                Content::Waiting => {
+                    let side = 24. * scale;
+                    let rect = Rect {
+                        x: left + (width - side) / 2.,
+                        y: top + (FIELD * scale - side) / 2.,
+                        width: side,
+                        height: side,
+                    };
+                    scene.progress(rect, scene.spinner.unwrap_or(0.), palette.accent);
                 }
                 Content::Heading => {
                     let sheet = self.mode == Mode::Sheet || self.card;
@@ -1068,25 +1517,48 @@ impl<'a> Plan<'a> {
                     );
                     let text_x = left + if rtl { 0. } else { 58. * scale };
                     let text_width = width - 58. * scale;
+                    let wrapped = self.heading.len() > 1;
                     let single = subtitle.is_empty();
-                    scene.label(
-                        title,
-                        Rect {
-                            x: text_x,
-                            y: if single { top + 9. * scale } else { top },
-                            width: text_width,
-                            height: 26. * scale,
-                        },
-                        if sheet { 19. } else { 18. } * scale,
-                        palette.text,
-                        false,
-                        Weight::Semibold,
-                    );
+                    if wrapped {
+                        scene.lines(
+                            &self.heading,
+                            Rect {
+                                x: text_x,
+                                y: top - scale,
+                                width: text_width,
+                                height: HEADING_LINE * self.heading.len() as f32 * scale,
+                            },
+                            18. * scale,
+                            HEADING_LINE * scale,
+                            palette.text,
+                            false,
+                            Weight::Semibold,
+                        );
+                    } else {
+                        scene.label(
+                            title,
+                            Rect {
+                                x: text_x,
+                                y: if single { top + 9. * scale } else { top },
+                                width: text_width,
+                                height: 26. * scale,
+                            },
+                            if sheet { 19. } else { 18. } * scale,
+                            palette.text,
+                            false,
+                            Weight::Semibold,
+                        );
+                    }
+                    let under = if wrapped {
+                        HEADING_LINE * self.heading.len() as f32 + 1.
+                    } else {
+                        25.
+                    };
                     scene.label(
                         subtitle,
                         Rect {
                             x: text_x,
-                            y: top + 25. * scale,
+                            y: top + under * scale,
                             width: text_width,
                             height: 20. * scale,
                         },
@@ -1106,24 +1578,17 @@ impl<'a> Plan<'a> {
                     );
                 }
                 Content::Copy(lines, tone) => {
-                    // Status lines over a light wallpaper need more weight than
-                    // the palette's warning tone gives on its own.
-                    let warning = if look.dark {
-                        palette.warning
-                    } else {
-                        super::raster::mix(palette.warning, palette.text, 0.45)
-                    };
                     let strength = view
                         .custom
                         .get("strength")
                         .and_then(|value| value.parse::<f32>().ok())
                         .filter(|_| *tone == Tone::Notice && !view.failed);
                     let color = match tone {
-                        Tone::Notice if view.failed => palette.danger,
+                        Tone::Notice if view.failed => look.danger(),
                         Tone::Notice if strength.is_some() => {
-                            strength_color(strength.unwrap_or(0.), &palette, warning)
+                            strength_color(strength.unwrap_or(0.), look)
                         }
-                        Tone::Caps => warning,
+                        Tone::Caps => look.warning(),
                         Tone::Body => palette.text,
                         _ => palette.muted,
                     };
@@ -1194,8 +1659,8 @@ impl<'a> Plan<'a> {
                         Weight::Normal,
                     );
                 }
-                Content::Requester(requester) => {
-                    self.populate_requester(settings, scene, requester, row, scale);
+                Content::Requester(requester, path, note) => {
+                    Self::populate_requester(settings, scene, requester, *path, note, row, scale);
                 }
                 Content::Request(request) => {
                     self.populate_request(view, settings, scene, request, row, scale);
@@ -1203,20 +1668,21 @@ impl<'a> Plan<'a> {
                 Content::Facts(facts) => {
                     let height = facts
                         .iter()
-                        .map(|(_, lines)| FACT + 20. * lines.len() as f32)
-                        .sum::<f32>();
+                        .map(|(_, lines)| self.fact() + 20. * lines.len() as f32)
+                        .sum::<f32>()
+                        + 2. * FACTS_PADDING;
                     scene.surface(
                         Rect {
                             height: height * scale,
                             ..row
                         },
-                        14. * scale,
+                        look.radius.card * scale,
                         style::rgba(palette.raised, if look.dark { 0.75 } else { 0.7 }),
                         look.hairline(),
                         scale,
                         iced::Shadow::default(),
                     );
-                    let mut y = top;
+                    let mut y = top + FACTS_PADDING * scale;
                     for (index, (caption, lines)) in facts.iter().enumerate() {
                         let area = Rect {
                             x: left + 16. * scale,
@@ -1240,7 +1706,7 @@ impl<'a> Plan<'a> {
                         scene.label(
                             *caption,
                             Rect {
-                                y: y + 10. * scale,
+                                y: y + (self.fact() / 2. - 9.) * scale,
                                 ..area
                             },
                             13. * scale,
@@ -1248,48 +1714,31 @@ impl<'a> Plan<'a> {
                             false,
                             Weight::Medium,
                         );
-                        // Identifiers (an action ID) read as code.
-                        let identifier = lines.len() == 1
-                            && !lines[0].contains(' ')
-                            && lines[0].matches('.').count() >= 2;
-                        if identifier {
-                            scene.code(
-                                &lines[0],
-                                Rect {
-                                    y: y + 29. * scale,
-                                    height: 20. * scale,
-                                    ..area
-                                },
-                                13. * scale,
-                                palette.text,
-                            );
-                        } else {
-                            // The first line is the value; further lines (a process
-                            // ID) are secondary.
-                            for (index, line) in lines.iter().enumerate() {
-                                scene.label(
-                                    line.clone(),
-                                    Rect {
-                                        y: y + (29. + 20. * index as f32) * scale,
-                                        height: 20. * scale,
-                                        ..area
-                                    },
-                                    if index == 0 { 14.5 } else { 13. } * scale,
-                                    if index == 0 {
-                                        palette.text
-                                    } else {
-                                        palette.muted
-                                    },
-                                    false,
-                                    if index == 0 {
-                                        Weight::Medium
-                                    } else {
-                                        Weight::Normal
-                                    },
-                                );
+                        for (index, line) in lines.iter().enumerate() {
+                            let area = Rect {
+                                y: y + (self.fact() / 2. + 10. + 20. * index as f32) * scale,
+                                height: 20. * scale,
+                                ..area
+                            };
+                            if line.code {
+                                scene.code(&line.text, area, 13. * scale, palette.text);
+                                continue;
                             }
+                            let (size, color, weight) = if line.primary {
+                                (14.5, palette.text, Weight::Medium)
+                            } else {
+                                (13., palette.muted, Weight::Normal)
+                            };
+                            scene.label(
+                                line.text.clone(),
+                                area,
+                                size * scale,
+                                color,
+                                false,
+                                weight,
+                            );
                         }
-                        y += (FACT + 20. * lines.len() as f32) * scale;
+                        y += (self.fact() + 20. * lines.len() as f32) * scale;
                     }
                 }
                 Content::Meter(level) => {
@@ -1305,7 +1754,7 @@ impl<'a> Plan<'a> {
                         level if level < 0.85 => 3,
                         _ => 4,
                     };
-                    let color = strength_color(*level, &palette, palette.warning);
+                    let color = strength_color(*level, look);
                     for index in 0..segments {
                         let column = if rtl { segments - 1 - index } else { index };
                         scene.surface(
@@ -1319,7 +1768,7 @@ impl<'a> Plan<'a> {
                             if index < filled {
                                 style::rgba(color, 1.)
                             } else {
-                                look.hairline()
+                                style::rgba(look.palette.text, 0.2)
                             },
                             iced::Color::TRANSPARENT,
                             0.,
@@ -1363,6 +1812,35 @@ impl<'a> Plan<'a> {
                             Weight::Medium,
                         );
                     }
+                    if let Some(keyboard) = self.keyboard {
+                        // On the label's last line, so it never adds a row.
+                        let side = 28. * scale;
+                        let label = chip_label(view, &view.layout, true);
+                        let chip = chip_width(view, &label, true, scale);
+                        scene.styled_button(
+                            settings,
+                            keyboard,
+                            Rect {
+                                // Its symbol, not its padding, ends on the field's edge.
+                                x: if rtl {
+                                    row.x - 10. * scale
+                                } else {
+                                    row.x + row.width - chip + 10. * scale
+                                },
+                                y: top + (label_height - 5.) * scale - side,
+                                width: chip,
+                                height: side,
+                            },
+                            scale,
+                            Kind::Quiet,
+                            look.button_radius(side, scale),
+                            ButtonContent::Chip {
+                                icon: Some(Emblem::Keyboard),
+                                label: &label,
+                                trailing: Some(Emblem::Cycle),
+                            },
+                        );
+                    }
                     let field = Rect {
                         y: top + label_height * scale,
                         height: if form { FIELD } else { BUTTON } * scale,
@@ -1370,8 +1848,8 @@ impl<'a> Plan<'a> {
                     };
                     let radius = (look.radius.input * scale)
                         .min(if form { FIELD } else { BUTTON } * scale / 2.);
-                    let active = view.prompt.is_some() && !view.busy;
-                    let ring = if view.failed && view.secret.is_empty() {
+                    let active = view.prompt.is_some() && !view.busy && scene.field_focus;
+                    let ring = if view.failed {
                         palette.danger
                     } else {
                         look.focus
@@ -1421,7 +1899,7 @@ impl<'a> Plan<'a> {
                             if active {
                                 style::rgba(ring, 1.)
                             } else {
-                                look.hairline()
+                                style::rgba(palette.text, 0.2)
                             },
                             if active { 2. * scale } else { scale },
                             iced::Shadow::default(),
@@ -1462,9 +1940,7 @@ impl<'a> Plan<'a> {
                         }
                         (None, None) => 0.,
                     };
-                    let caps_badge = false;
-                    let caps_width = if caps_badge { 26. * scale } else { 0. };
-                    let trailing = reveal_width + submit_width + caps_width;
+                    let trailing = reveal_width + submit_width;
                     // While the system checks, the response stays, dimmed and read-only.
                     let resting_alpha = scene.alpha;
                     if view.busy {
@@ -1525,37 +2001,16 @@ impl<'a> Plan<'a> {
                             // Concentric with the field's corners; while the system
                             // checks, the action stays the accent, a step quieter.
                             (radius - inset).max(2. * scale).min(button_side / 2.),
-                            style::rgba(palette.accent, 0.72),
+                            style::rgba(palette.accent, if scene.accepted { 1. } else { 0.72 }),
                             iced::Color::TRANSPARENT,
                             0.,
                             iced::Shadow::default(),
                         );
-                        // "Checking…" beside the spinner, centred as one group in the
-                        // button, which keeps its width.
                         // The instruction above says "Checking your password…".
-                        let label_width = 0.;
-                        let spinner_side = (button_side * 0.56).min(22. * scale);
-                        let content = spinner_side;
-                        let start = x + (slot - content) / 2.;
-                        if label_width > 0. {
-                            scene.label(
-                                self.checking.clone(),
-                                Rect {
-                                    x: start + spinner_side + 8. * scale,
-                                    y: field.y + inset,
-                                    width: label_width + 4. * scale,
-                                    height: button_side,
-                                },
-                                14. * scale,
-                                palette.text,
-                                false,
-                                Weight::Medium,
-                            );
-                        }
-                        let x = start + spinner_side / 2. - button_side / 2.;
+                        let x = x + (slot - button_side) / 2.;
                         let angle = scene.spinner.unwrap_or(0.);
                         let side = (button_side * 0.56).min(22. * scale);
-                        scene.spinner(
+                        scene.progress(
                             Rect {
                                 x: x + (button_side - side) / 2.,
                                 y: field.y + (field.height - side) / 2.,
@@ -1565,29 +2020,11 @@ impl<'a> Plan<'a> {
                             angle,
                             // The button's label colour.
                             look.on_accent,
-                            style::rgba(look.on_accent, 0.25),
                         );
                         place(8. * scale);
-                        if false {
-                            // The reveal control's place, quiet while unavailable.
-                            let side = 20. * scale;
-                            let x = place(reveal_width - 10. * scale);
-                            let resting = scene.alpha;
-                            scene.alpha *= 0.35;
-                            scene.icon(
-                                Emblem::Eye,
-                                Rect {
-                                    x: x + (reveal_width - 10. * scale - side) / 2.,
-                                    y: field.y + (field.height - side) / 2.,
-                                    width: side,
-                                    height: side,
-                                },
-                                palette.text,
-                            );
-                            scene.alpha = resting;
-                        }
                     }
-                    if let Some(control) = submit {
+                    let submit = submit.map(|control| view.ready(control));
+                    if let Some(control) = submit.as_deref() {
                         if form {
                             // The default action says what it does ("Unlock", "Sign in").
                             let width = submit_width - inset;
@@ -1605,8 +2042,6 @@ impl<'a> Plan<'a> {
                                 // Nothing typed yet: the action rests, faded, until there is.
                                 if view.busy {
                                     Kind::Glass
-                                } else if view.secret.is_empty() {
-                                    Kind::Resting
                                 } else {
                                     Kind::Primary
                                 },
@@ -1665,24 +2100,6 @@ impl<'a> Plan<'a> {
                             scale,
                         );
                         place(reveal_width - side);
-                    }
-                    if caps_badge {
-                        let side = 18. * scale;
-                        let x = place(caps_width);
-                        scene.icon(
-                            Emblem::CapsLock,
-                            Rect {
-                                x: x + (caps_width - side) / 2.,
-                                y: field.y + (field.height - side) / 2.,
-                                width: side,
-                                height: side,
-                            },
-                            if look.dark {
-                                palette.warning
-                            } else {
-                                super::raster::mix(palette.warning, palette.text, 0.45)
-                            },
-                        );
                     }
                 }
                 Content::Pill(control) => {
@@ -1778,7 +2195,7 @@ impl<'a> Plan<'a> {
     ) {
         let gap = 6. * scale;
         let full = |control: &Control| match &control.kind {
-            ControlKind::AccountChooser { text } => text.clone(),
+            ControlKind::AccountChooser { text, .. } => text.clone(),
             ControlKind::AccountShortcut { name, .. } => name.clone(),
             _ => control.label.clone(),
         };
@@ -1799,13 +2216,34 @@ impl<'a> Plan<'a> {
         // Accounts shorten to first names when their full names would
         // outgrow the field above them.
         let short = measure(&full) > width;
+        let first = |control: &Control| match &control.kind {
+            ControlKind::AccountShortcut { name, .. } => {
+                name.split_whitespace().next().map(str::to_owned)
+            }
+            _ => None,
+        };
         let label = |control: &Control| match &control.kind {
             ControlKind::AccountShortcut { name, initials } if short && !initials.is_empty() => {
-                name.split_whitespace().next().unwrap_or(name).to_owned()
+                let given = first(control).unwrap_or_else(|| name.clone());
+                let shared = controls
+                    .iter()
+                    .filter(|other| first(other).as_ref() == Some(&given))
+                    .count()
+                    > 1;
+                // Two people with one first name keep their last name's initial.
+                match name.split_whitespace().skip(1).last() {
+                    Some(last) if shared => {
+                        format!("{given} {}.", last.chars().next().unwrap_or_default())
+                    }
+                    _ => given,
+                }
             }
             _ => full(control),
         };
-        let widths: Vec<_> = controls
+        // Long names give way evenly rather than running off the form.
+        let widest =
+            (width - gap * controls.len().saturating_sub(1) as f32) / controls.len().max(1) as f32;
+        let mut widths: Vec<_> = controls
             .iter()
             .map(|control| {
                 let extra = if matches!(control.kind, ControlKind::AccountShortcut { .. }) {
@@ -1817,9 +2255,17 @@ impl<'a> Plan<'a> {
                 (view.text_width(&label(control), size * scale) + extra * scale).min(width)
             })
             .collect();
-        let total = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32;
+        let gaps = gap * widths.len().saturating_sub(1) as f32;
+        if widths.iter().sum::<f32>() + gaps > width {
+            widths.iter_mut().for_each(|w| *w = w.min(widest));
+        }
+        let total = widths.iter().sum::<f32>() + gaps;
         let mut x = left + (width - total) / 2.;
-        for (control, w) in controls.iter().zip(widths) {
+        let mut placed: Vec<_> = controls.iter().zip(widths).collect();
+        if canopa_i18n::direction().is_rtl() {
+            placed.reverse();
+        }
+        for (control, w) in placed {
             let text = label(control);
             if let ControlKind::AccountShortcut { initials, .. } = &control.kind {
                 // Another account: its picture and first name, one click away.
@@ -1830,7 +2276,7 @@ impl<'a> Plan<'a> {
                     height: 36. * scale,
                 };
                 let waiting;
-                let control = if view.busy {
+                let control = if view.busy && !view.searching() {
                     waiting = Control {
                         enabled: false,
                         ..(*control).clone()
@@ -1839,10 +2285,6 @@ impl<'a> Plan<'a> {
                 } else {
                     *control
                 };
-                let staged_button = scene.alpha;
-                if !control.enabled {
-                    scene.alpha *= 0.55;
-                }
                 scene.styled_button(
                     settings,
                     control,
@@ -1852,18 +2294,17 @@ impl<'a> Plan<'a> {
                     Look::new(settings).button_radius(rect.height, scale),
                     ButtonContent::Text {
                         label: "",
-                        size: 14. * scale,
+                        size: 14.,
                         weight: Weight::Normal,
                         centered: false,
                     },
                 );
-                scene.alpha = staged_button;
                 let side = 28. * scale;
                 let rtl = canopa_i18n::direction().is_rtl();
                 // While a response is checked the accounts wait, visibly.
                 let staged = scene.alpha;
                 if !control.enabled {
-                    scene.alpha *= 0.55;
+                    scene.alpha *= 0.7;
                 }
                 let picture = Rect {
                     x: if rtl {
@@ -1875,17 +2316,19 @@ impl<'a> Plan<'a> {
                     width: side,
                     height: side,
                 };
-                if initials.is_empty() {
+                if let Some(source) = &control.picture {
+                    scene.picture(source, picture);
+                } else if initials.is_empty() {
                     scene.anonymous(picture, settings);
                 } else {
                     scene.initials(initials, picture, settings);
                 }
                 let look = Look::new(settings);
                 scene.label(
-                    text,
+                    view.ellipsize(&text, 14., w / scale - 46.),
                     Rect {
                         x: if rtl {
-                            rect.x + 14. * scale
+                            rect.x + 8. * scale
                         } else {
                             picture.x + side + 8. * scale
                         },
@@ -1906,6 +2349,22 @@ impl<'a> Plan<'a> {
                 x += w + gap;
                 continue;
             }
+            let content = match control.kind {
+                ControlKind::Cancel => ButtonContent::Text {
+                    label: &text,
+                    size: 14.,
+                    weight: Weight::Medium,
+                    centered: true,
+                },
+                _ => ButtonContent::Chip {
+                    icon: Some(match control.kind {
+                        ControlKind::AccountChooser { known: false, .. } => Emblem::Person,
+                        _ => Emblem::Accounts,
+                    }),
+                    label: &text,
+                    trailing: None,
+                },
+            };
             scene.styled_button(
                 settings,
                 control,
@@ -1913,17 +2372,13 @@ impl<'a> Plan<'a> {
                     x,
                     y,
                     width: w,
-                    height: 32. * scale,
+                    height: 36. * scale,
                 },
                 scale,
                 // A ghost button: plainly a button, quieter than the field above it.
                 Kind::Glass,
-                Look::new(settings).button_radius(32. * scale, scale),
-                ButtonContent::Chip {
-                    icon: Some(Emblem::Accounts),
-                    label: &text,
-                    trailing: None,
-                },
+                Look::new(settings).button_radius(36. * scale, scale),
+                content,
             );
             x += w + gap;
         }
@@ -1938,6 +2393,11 @@ impl<'a> Plan<'a> {
             .any(|control| matches!(control.kind, ControlKind::Tile(_)))
         {
             TILE
+        } else if controls
+            .iter()
+            .any(|control| matches!(control.kind, ControlKind::Account { .. }))
+        {
+            56.
         } else {
             self.panel.control_height(treatment)
         }
@@ -1957,21 +2417,22 @@ impl<'a> Plan<'a> {
         let checked = self.panel.checked_control == Some(control.id);
         // The current choice says so in words as well as with its check mark.
         let current = fl!("session-current");
-        let described = self.panel.choice_details.get(&control.id).map(|detail| {
-            if checked {
-                format!("{current} · {detail}")
-            } else {
-                detail.clone()
-            }
-        });
-        // Long descriptions end with an ellipsis beside the picture and mark.
-        let described = described
-            .map(|detail| view.ellipsize(&detail, 13., (rect.width / scale - 132.).max(40.)));
+        let described = self.panel.choice_details.get(&control.id).cloned();
+        // Long names and descriptions end with an ellipsis beside the picture
+        // and mark. The name is semibold, a little wider than it is measured.
+        let room = (rect.width / scale - 132.).max(40.);
+        let described = described.map(|detail| view.ellipsize(&detail, 13., room));
         let detail = described.as_deref().or(checked.then_some(current.as_str()));
         let (title, detail, leading) = match &control.kind {
-            ControlKind::AccountChooser { text } => {
-                (text.as_str(), None, Some(Leading::Icon(Emblem::Person)))
-            }
+            ControlKind::AccountChooser { text, known } => (
+                text.as_str(),
+                None,
+                Some(Leading::Icon(if *known {
+                    Emblem::Accounts
+                } else {
+                    Emblem::Person
+                })),
+            ),
             ControlKind::Account {
                 name,
                 detail: account,
@@ -1979,18 +2440,13 @@ impl<'a> Plan<'a> {
             } => (
                 name.as_str(),
                 account.as_deref().or(detail),
-                // The highlighted account shows its picture once loaded.
-                Some(
-                    if control.selected && (view.user_avatar.is_some() || view.avatar.is_some()) {
-                        Leading::Avatar(view)
-                    } else {
-                        Leading::Initials(initials)
-                    },
-                ),
+                Some(Leading::account(view, control, initials)),
             ),
             _ if self.panel.emblem == Emblem::Accounts => {
-                return self
-                    .populate_account_row(settings, scene, control, rect, scale, checked, detail);
+                let name = view.ellipsize(&control.label, 16., room);
+                return self.populate_account_row(
+                    settings, scene, control, &name, rect, scale, checked, detail,
+                );
             }
             _ => (
                 control.label.as_str(),
@@ -2004,6 +2460,7 @@ impl<'a> Plan<'a> {
                 )),
             ),
         };
+        let title = view.ellipsize(title, 16., room);
         scene.styled_button(
             settings,
             control,
@@ -2013,7 +2470,7 @@ impl<'a> Plan<'a> {
             (Look::new(settings).radius.row * scale).min(rect.height / 2.),
             ButtonContent::Row {
                 leading,
-                title,
+                title: &title,
                 detail,
                 checked,
             },
@@ -2026,6 +2483,7 @@ impl<'a> Plan<'a> {
         settings: &crate::settings::Settings,
         scene: &mut Scene,
         control: &Control,
+        name: &str,
         rect: Rect,
         scale: f32,
         checked: bool,
@@ -2040,8 +2498,11 @@ impl<'a> Plan<'a> {
             Kind::Row { checked },
             (Look::new(settings).radius.row * scale).min(rect.height / 2.),
             ButtonContent::Row {
-                leading: Some(Leading::Initials(&monogram)),
-                title: &control.label,
+                leading: Some(match &control.picture {
+                    Some(picture) => Leading::Picture(picture),
+                    None => Leading::Initials(&monogram),
+                }),
+                title: name,
                 detail,
                 checked,
             },
@@ -2092,13 +2553,15 @@ impl<'a> Plan<'a> {
             if let Some(angle) = scene
                 .spinner
                 .filter(|_| view.primary_control == Some(control.id) && !control.enabled)
+                // Before a question there is nothing at work yet.
+                .filter(|_| view.working.is_none() && view.prompt.is_some())
             {
                 // The default action shows the work in its own place, as the
                 // full-screen surfaces do: a tonal pill, spinner and label centred.
                 let look = Look::new(settings);
                 scene.surface(
                     rect,
-                    10. * scale,
+                    look.button_radius(rect.height, scale),
                     style::rgba(look.palette.accent, 1.),
                     iced::Color::TRANSPARENT,
                     0.,
@@ -2113,7 +2576,7 @@ impl<'a> Plan<'a> {
                 } else {
                     (start, start + side + 8. * scale)
                 };
-                scene.spinner(
+                scene.progress(
                     Rect {
                         x: spinner_x,
                         y: rect.y + (rect.height - side) / 2.,
@@ -2122,7 +2585,6 @@ impl<'a> Plan<'a> {
                     },
                     angle,
                     look.on_accent,
-                    style::rgba(look.on_accent, 0.25),
                 );
                 scene.label(
                     control.label.clone(),
@@ -2202,17 +2664,18 @@ impl<'a> Plan<'a> {
     }
 
     fn populate_requester(
-        &self,
         settings: &crate::settings::Settings,
         scene: &mut Scene,
         requester: &Requester,
+        path: Option<&str>,
+        note: &[String],
         row: Rect,
         scale: f32,
     ) {
         let look = Look::new(settings);
         let palette = look.palette;
         let rtl = canopa_i18n::direction().is_rtl();
-        let height = requester.height() * scale;
+        let height = requester.height(path, note) * scale;
         let (fill, border) = if requester.warning {
             (
                 style::rgba(palette.warning, 0.12),
@@ -2253,7 +2716,7 @@ impl<'a> Plan<'a> {
                     width: side,
                     height: side,
                 },
-                palette.warning,
+                look.warning(),
             );
         }
         let mut y = row.y + 11. * scale;
@@ -2285,7 +2748,7 @@ impl<'a> Plan<'a> {
             Weight::Semibold,
         );
         y += 25. * scale;
-        if let Some(path) = &requester.path {
+        if let Some(path) = path {
             scene.code(
                 &short_path(path),
                 Rect { y, ..area },
@@ -2294,16 +2757,19 @@ impl<'a> Plan<'a> {
             );
             y += REQUESTER_LINE * scale;
         }
-        if !requester.note.is_empty() {
-            scene.label(
-                requester.note.as_str(),
-                Rect { y, ..area },
-                13. * scale,
-                palette.muted,
-                false,
-                Weight::Normal,
-            );
-        }
+        scene.lines(
+            note,
+            Rect {
+                y,
+                height: REQUESTER_LINE * note.len() as f32 * scale,
+                ..area
+            },
+            13. * scale,
+            REQUESTER_LINE * scale,
+            palette.muted,
+            false,
+            Weight::Normal,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2330,7 +2796,7 @@ impl<'a> Plan<'a> {
             iced::Shadow::default(),
         );
         if !request.policy
-            && let Some(groups) = fingerprint_groups(&request.lines)
+            && let Some((caption, groups)) = fingerprint_groups(&request.lines)
         {
             let area = Rect {
                 x: left + 16. * scale,
@@ -2392,7 +2858,7 @@ impl<'a> Plan<'a> {
                 );
             }
             scene.label(
-                fl!("session-fingerprint"),
+                caption,
                 Rect {
                     y: base + 11. * scale,
                     ..area
@@ -2416,7 +2882,8 @@ impl<'a> Plan<'a> {
             }
             return;
         }
-        let mut y = top + 12. * scale;
+        let alone = request.subject.is_none() && request.lines.is_empty();
+        let mut y = top + if alone { 10. } else { 12. } * scale;
         if let Some(subject) = request.subject {
             scene.label(
                 subject,
@@ -2472,11 +2939,8 @@ impl<'a> Plan<'a> {
             }
             let text_x = left + if rtl { 14. } else { 68. } * scale;
             let text_width = width - 82. * scale;
-            // The card names the account that authenticates; who asked is the
-            // dialog's subtitle.
-            let _ = request.context;
-            // The consumer may say what kind of account is needed
-            // ("Administrator permission required").
+            // The account that authenticates, then what kind of account it is,
+            // as in a choice between several.
             scene.label(
                 view.custom
                     .get("account-caption")
@@ -2484,20 +2948,20 @@ impl<'a> Plan<'a> {
                     .unwrap_or_else(|| fl!("session-authenticating-as")),
                 Rect {
                     x: text_x,
-                    y: y + 2. * scale,
+                    y: y + 25. * scale,
                     width: text_width,
                     height: 18. * scale,
                 },
                 13. * scale,
                 palette.muted,
                 false,
-                Weight::Medium,
+                Weight::Normal,
             );
             scene.label(
                 account,
                 Rect {
                     x: text_x,
-                    y: y + 19. * scale,
+                    y: y + 1. * scale,
                     width: text_width,
                     height: 24. * scale,
                 },
@@ -2611,19 +3075,19 @@ impl<'a> Plan<'a> {
                     Emblem::Keyboard,
                     false,
                     None,
-                    c.map(|_| Emblem::ChevronDown),
+                    // It cycles through the layouts rather than opening a list.
+                    c.map(|_| Emblem::Cycle),
                 ),
                 SystemItem::Power(c) => (Some(*c), String::new(), Emblem::Power, false, None, None),
                 SystemItem::Status(icon, label, level) => {
                     (None, label.clone(), *icon, false, *level, None)
                 }
             };
+            let label = chip_label(view, &label, trailing.is_some());
             let width = if label.is_empty() {
                 CHIP * scale
             } else {
-                (view.text_width(&label, 14. * scale)
-                    + if trailing.is_some() { 74. } else { 58. } * scale)
-                    .min(260. * scale)
+                chip_width(view, &label, trailing.is_some(), scale)
             };
             chips.push((control, label, icon, start, width, level, trailing));
         }
@@ -2635,6 +3099,12 @@ impl<'a> Plan<'a> {
             row.x
         };
         let mut right = row.x + row.width;
+        // A passive status has no pill, so its own edge lines up instead.
+        let outermost = (self.system.iter()).find(|item| !matches!(item, SystemItem::Desktop(_)));
+        if matches!(outermost, Some(SystemItem::Status(..))) && !centered {
+            right += if rtl { 0. } else { 14. * scale };
+            left -= if rtl { 14. * scale } else { 0. };
+        }
         for (control, label, icon, start, width, level, trailing) in chips {
             let from_start = if rtl { !start } else { start };
             let x = if centered || from_start {
@@ -2648,19 +3118,8 @@ impl<'a> Plan<'a> {
                 x
             };
             let rect = Rect { x, width, ..row };
-            // While the system checks a response, every session control waits.
-            let waiting;
-            // While a response is checked, every session control waits.
-            let control = if view.busy && self.mode == Mode::Form {
-                waiting = control.map(|c| Control {
-                    enabled: false,
-                    ..c.clone()
-                });
-                waiting.as_ref()
-            } else {
-                control
-            };
-            if let Some(control) = control {
+            let control = control.map(|control| view.ready(control));
+            if let Some(control) = control.as_deref() {
                 if label.is_empty() {
                     scene.icon_button(view, settings, control, icon, rect, scale);
                 } else {
@@ -2687,7 +3146,7 @@ impl<'a> Plan<'a> {
                 // A passive status reads as status, not as a control: no pill.
                 // It steps back with the controls beside it.
                 let staged = scene.alpha;
-                if view.layout_unavailable || (view.busy && self.mode == Mode::Form) {
+                if !view.layout_ready() {
                     scene.alpha *= 0.7;
                 }
                 let side = 20. * scale;
@@ -2729,20 +3188,65 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// A labelled chip in the bottom corners.
+/// A chip's label, shortened to what the widest chip shows.
+fn chip_label(view: &SessionView, label: &str, chooses: bool) -> String {
+    let around = if chooses { 74. } else { 58. };
+    view.ellipsize(label, 15., CHIP_WIDTH - around)
+}
+const CHIP_WIDTH: f32 = 260.;
+fn chip_width(view: &SessionView, label: &str, chooses: bool, scale: f32) -> f32 {
+    let around = if chooses { 74. } else { 58. };
+    (view.text_width(label, 15. * scale) + around * scale).min(CHIP_WIDTH * scale)
+}
+
+/// Break text into lines that fit a logical width.
+fn flow(view: &SessionView, text: &str, size: f32, width: f32) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    let words = text.split_whitespace().flat_map(|word| {
+        // An address longer than a line continues on the next one.
+        let mut parts = vec![String::new()];
+        let long = view.text_width(word, size) > width;
+        for c in word.chars() {
+            let part = parts.last_mut().expect("one part");
+            part.push(c);
+            if long && view.text_width(part, size) > width {
+                part.pop();
+                parts.push(c.into());
+            }
+        }
+        parts
+    });
+    for word in words {
+        match rows.last_mut() {
+            Some(row) if view.text_width(&format!("{row} {word}"), size) <= width => {
+                row.push(' ');
+                row.push_str(&word);
+            }
+            _ => rows.push(word),
+        }
+    }
+    // No word alone on the last line: it takes its neighbour along.
+    if let [.., before, last] = rows.as_mut_slice()
+        && !last.contains(' ')
+        && let Some((rest, moved)) = before.rsplit_once(' ')
+        && view.text_width(&format!("{moved} {last}"), size) <= width
+    {
+        *last = format!("{moved} {last}");
+        *before = rest.to_owned();
+    }
+    rows
+}
+
 /// The colour of a strength rating from -1 (rejected) to 1, in the meter's bands.
-fn strength_color(
-    level: f32,
-    palette: &canopa_theme::Palette,
-    warning: canopa_theme::Rgb,
-) -> canopa_theme::Rgb {
+fn strength_color(level: f32, look: &Look) -> canopa_theme::Rgb {
+    let palette = &look.palette;
     match level {
-        level if level < 0. => palette.danger,
+        level if level < 0. => look.danger(),
         level if level <= 0. => palette.muted,
         // Weak is advice, not an error; only a rejected passphrase is.
-        level if level < 0.30 => warning,
-        level if level < 0.60 => warning,
-        level if level < 0.85 => palette.accent,
-        _ => palette.success,
+        level if level < 0.60 => look.warning(),
+        _ => palette.accent,
     }
 }
 
@@ -2775,19 +3279,22 @@ pub fn initials(name: &str) -> String {
 
 impl Request<'_> {
     fn height(&self) -> f32 {
-        if !self.policy && fingerprint_groups(&self.lines).is_some() {
+        if !self.policy
+            && let Some((_, groups)) = fingerprint_groups(&self.lines)
+        {
             return if self.subject.is_some() {
                 KEY_IDENTITY
             } else {
                 0.
-            } + 90.;
+            } + 46.
+                + 22. * groups.len() as f32;
         }
         let mut height = 0.;
         if self.subject.is_some() || !self.lines.is_empty() {
             height = 27. - 7.
                 + if self.subject.is_some() { 23. } else { 0. }
                 + 21. * self.lines.len() as f32
-                + if self.account.is_some() { 5. } else { 14. };
+                + if self.account.is_some() { 9. } else { 14. };
             if self.subject.is_some() && self.lines.is_empty() && self.account.is_none() {
                 height -= 2.;
             }
@@ -2815,16 +3322,14 @@ fn hex_groups(groups: &[&str]) -> bool {
             .all(|group| group.len() == 4 && group.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
-fn fingerprint_groups(lines: &[String]) -> Option<&[String]> {
-    let (label, groups) = lines.split_first()?;
+/// A caption over a fingerprint or key ID, which is read digit by digit.
+fn fingerprint_groups(lines: &[String]) -> Option<(&str, &[String])> {
+    let (caption, groups) = lines.split_first()?;
     (!groups.is_empty()
-        && label
-            .trim_end_matches(':')
-            .eq_ignore_ascii_case("fingerprint")
         && groups
             .iter()
             .all(|group| hex_groups(&group.split_ascii_whitespace().collect::<Vec<_>>())))
-    .then_some(groups)
+    .then_some((caption.trim_end_matches(':'), groups))
 }
 
 #[cfg(test)]
@@ -2859,6 +3364,7 @@ mod tests {
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
+            question: None,
         };
         let groups = ["00DD 88BB 0123 4567 89AB", "CDEF 0123 4567 89AB CDEF"];
         let request = Request {
@@ -2868,7 +3374,6 @@ mod tests {
                 .collect(),
             account: None,
             policy: false,
-            context: false,
         };
         let plan = Plan {
             panel: &panel,
@@ -2887,6 +3392,10 @@ mod tests {
             card: false,
             checking: String::new(),
             checking_instruction: String::new(),
+            heading: Vec::new(),
+            keyboard: None,
+            pinned: None,
+            density: Density::Comfortable,
         };
         let size = iced::Size::new(528., plan.height);
         let mut scene = Scene::new(view.assets.clone());

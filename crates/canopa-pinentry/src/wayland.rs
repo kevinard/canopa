@@ -1,19 +1,22 @@
 //! Ordinary xdg-shell dialogs. The compositor retains focus and session-lock policy.
 use crate::{
-    controller::Controller,
+    controller::{CANCEL, Controller, DETAILS},
     protocol::{Request, Response},
 };
 use anyhow::Result;
 use calloop::{
-    EventLoop, Interest, Mode, PostAction,
+    EventLoop, Interest, LoopHandle, Mode, PostAction,
     channel::{self, Event},
     generic::Generic,
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
 use canopa_session_ui::{
+    presentation::{Cursor, Pointer},
+    repeat::Repeat,
     settings::Settings,
-    view::{DIALOG_MAX_HEIGHT, DIALOG_MIN_HEIGHT, DIALOG_SIZE},
+    touch::Touch,
+    view::FocusKey,
 };
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
@@ -22,7 +25,7 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers, RepeatInfo},
         pointer::{PointerEvent, PointerHandler, ThemeSpec, ThemedPointer},
     },
     shell::{
@@ -34,7 +37,10 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler},
 };
-use std::{os::fd::AsFd, time::Duration};
+use std::{
+    os::fd::AsFd,
+    time::{Duration, Instant},
+};
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
@@ -42,6 +48,8 @@ use wayland_client::{
 };
 
 struct App {
+    /// The dialog's own name, for screen readers.
+    name: String,
     accessibility: Option<canopa_session_ui::accessibility::Accessibility>,
     input: canopa_session_ui::input::Keyboard,
     registry: RegistryState,
@@ -55,6 +63,9 @@ struct App {
     focused: bool,
     keyboards: Vec<(wl_seat::WlSeat, wl_keyboard::WlKeyboard)>,
     pointers: Vec<(wl_seat::WlSeat, ThemedPointer)>,
+    touch: Touch,
+    repeat: Repeat,
+    handle: LoopHandle<'static, Self>,
     cursor_cache: canopa_session_ui::presentation::CursorCache,
     controller: Option<Controller>,
     settings: Settings,
@@ -62,9 +73,14 @@ struct App {
     height: u32,
     /// The logical height last asked of the compositor; it only grows.
     requested: u32,
+    /// The height the compositor says a window may have.
+    room: Option<u32>,
     scale: i32,
     dirty: bool,
     exit: bool,
+    /// When the person last typed or chose something: the time limit counts
+    /// from there.
+    attended: Instant,
 }
 pub fn run_agent(
     settings: &Settings,
@@ -151,13 +167,12 @@ fn run_inner(
         )
     });
     // The window fits the request; it grows if a later step needs more room.
-    let height = controller
-        .ui
-        .dialog_height(DIALOG_MIN_HEIGHT, DIALOG_MAX_HEIGHT);
-    window.set_min_size(Some((DIALOG_SIZE.0, height)));
-    window.set_max_size(Some((DIALOG_SIZE.0, height)));
+    let (width, height) = controller.ui.dialog_size(settings, None);
+    window.set_min_size(Some((width, height)));
+    window.set_max_size(Some((width, height)));
     window.commit();
     let mut app = App {
+        name: name.clone(),
         accessibility: None,
         input: Default::default(),
         registry: RegistryState::new(&globals),
@@ -171,15 +186,21 @@ fn run_inner(
         focused: false,
         keyboards: Vec::new(),
         pointers: Vec::new(),
+
+        touch: Touch::default(),
+        repeat: Repeat::default(),
+        handle: loop_.handle(),
         cursor_cache: Default::default(),
         controller: Some(controller),
         settings: settings.clone(),
-        width: DIALOG_SIZE.0,
+        width,
         height,
         requested: height,
+        room: None,
         scale: 1,
         dirty: true,
         exit: false,
+        attended: Instant::now(),
     };
     let (a11y_sender, a11y_receiver) = channel::channel();
     app.accessibility = Some(canopa_session_ui::accessibility::Accessibility::new(
@@ -210,16 +231,18 @@ fn run_inner(
         })
         .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     if request.timeout > 0 {
+        let limit = Duration::from_secs(request.timeout);
         loop_
             .handle()
-            .insert_source(
-                Timer::from_duration(Duration::from_secs(request.timeout)),
-                |_, _, app| {
-                    app.controller.as_mut().unwrap().finish(Response::Timeout);
-                    app.exit = true;
-                    TimeoutAction::Drop
-                },
-            )
+            .insert_source(Timer::from_duration(limit), move |_, _, app| {
+                let left = limit.saturating_sub(app.attended.elapsed());
+                if !left.is_zero() {
+                    return TimeoutAction::ToDuration(left);
+                }
+                app.controller.as_mut().unwrap().finish(Response::Timeout);
+                app.exit = true;
+                TimeoutAction::Drop
+            })
             .map_err(|e| anyhow::anyhow!(e.to_string()))?;
     }
     loop_
@@ -322,7 +345,7 @@ impl App {
 
     fn accessible(&mut self, request: canopa_session_ui::accessibility::Request) {
         if let (Some(a), Some(c)) = (&mut self.accessibility, &self.controller) {
-            a.update(&fl!("pinentry-title"), &c.ui, &self.settings, self.focused);
+            a.update(&self.name, &c.ui, &self.settings, self.focused);
         }
         use canopa_session_ui::accessibility::{Operation, select};
         if !self.focused
@@ -333,10 +356,11 @@ impl App {
         {
             return;
         }
+        self.attended = Instant::now();
         match request.operation {
             Operation::Control(id) => self.action(id),
-            Operation::Submit => self.action(0),
-            Operation::Cancel => self.action(3),
+            Operation::Submit => self.activate(),
+            Operation::Cancel => self.action(CANCEL),
             Operation::Replace(secret) => {
                 if let Some(c) = &mut self.controller
                     && c.ui.prompt.is_some()
@@ -363,6 +387,7 @@ impl App {
     }
 
     fn action(&mut self, id: usize) {
+        self.attended = Instant::now();
         if id == canopa_session_ui::input::LAYOUT_CONTROL {
             self.input.cycle();
             self.redraw();
@@ -370,19 +395,19 @@ impl App {
         }
         if id == canopa_session_ui::input::REVEAL_CONTROL {
             if let Some(c) = &mut self.controller {
-                c.ui.toggle_reveal();
+                c.reveal();
             }
             self.redraw();
             return;
         }
         let c = self.controller.as_mut().unwrap();
-        if id == 1 {
-            c.cycle();
-        } else if id == 0 {
-            c.activate();
-        } else {
-            c.action(id);
-        }
+        c.action(id);
+        self.exit = c.response.is_some();
+        self.redraw();
+    }
+    fn activate(&mut self) {
+        let c = self.controller.as_mut().unwrap();
+        c.activate();
         self.exit = c.response.is_some();
         self.redraw();
     }
@@ -394,19 +419,41 @@ impl App {
         if !self.focused {
             return;
         }
+        self.attended = Instant::now();
         if text.as_str() == "\u{15}" {
             if let Some(c) = &mut self.controller {
-                c.clear_input();
+                c.edit(canopa_session_ui::secret::Edit::Clear);
             }
             self.redraw();
             return;
         }
         if event.keysym == Keysym::F6 {
-            self.action(canopa_session_ui::input::LAYOUT_CONTROL);
+            // The layout is shown beside the field: without one, a change
+            // would go unseen.
+            if self.controller.as_ref().is_some_and(|c| c.ui.has_field()) {
+                self.action(canopa_session_ui::input::LAYOUT_CONTROL);
+            }
             return;
         }
-        if let Some(edit) = self.input.edit(event.keysym)
-            && let Some(c) = &mut self.controller
+        let Some(c) = &mut self.controller else {
+            return;
+        };
+        if c.ui.scroll_key(&self.settings, event.keysym) {
+            self.repaint();
+            return;
+        }
+        match c.ui.focus_key(event.keysym) {
+            FocusKey::Moved => {
+                self.redraw();
+                return;
+            }
+            FocusKey::Press(id) => {
+                self.action(id);
+                return;
+            }
+            FocusKey::Other => {}
+        }
+        if let Some(edit) = self.input.edit(event.keysym, c.ui.mirrored())
             && !c.ui.hide_input
             && c.ui.prompt.is_some()
         {
@@ -415,11 +462,12 @@ impl App {
             return;
         }
         match event.keysym {
-            Keysym::Return | Keysym::KP_Enter => self.action(0),
-            Keysym::Escape => self.action(3),
-            Keysym::Tab | Keysym::ISO_Left_Tab => self.action(1),
-            Keysym::Right | Keysym::Page_Down => self.action(4),
-            Keysym::Left | Keysym::Page_Up => self.action(5),
+            Keysym::Return | Keysym::KP_Enter => self.activate(),
+            Keysym::Escape => {
+                c.escape();
+                self.exit = c.response.is_some();
+            }
+            Keysym::Page_Down => self.action(DETAILS),
             Keysym::BackSpace => {
                 if let Some(c) = &mut self.controller {
                     c.backspace();
@@ -449,18 +497,26 @@ impl App {
         };
         c.refresh();
         if let Some(a) = &mut self.accessibility {
-            a.update(&fl!("pinentry-title"), &c.ui, &self.settings, self.focused);
+            a.update(&self.name, &c.ui, &self.settings, self.focused);
         }
-        let desired = c.ui.dialog_height(DIALOG_MIN_HEIGHT, DIALOG_MAX_HEIGHT);
-        if desired > self.requested
+        let (wide, desired) = c.ui.dialog_size(&self.settings, self.room);
+        // The first size is asked for before the compositor says what fits.
+        let too_tall = self.room.is_some_and(|room| {
+            self.requested > canopa_session_ui::view::dialog_limit(room) && desired < self.requested
+        });
+        if (desired > self.requested || too_tall)
             && let Some(window) = &self.window
         {
-            // Grow with this frame: compositors need not configure a mapped
+            // Resize with this frame: compositors need not configure a mapped
             // floating window again after its size limits change.
+            self.height = if too_tall {
+                desired
+            } else {
+                self.height.max(desired)
+            };
             self.requested = desired;
-            self.height = self.height.max(desired);
-            window.set_min_size(Some((DIALOG_SIZE.0, desired)));
-            window.set_max_size(Some((DIALOG_SIZE.0, desired)));
+            window.set_min_size(Some((wide, desired)));
+            window.set_max_size(Some((wide, desired)));
         }
         let width = self.width.saturating_mul(self.scale as u32);
         let height = self.height.saturating_mul(self.scale as u32);
@@ -493,7 +549,11 @@ impl WindowHandler for App {
             .as_ref()
             .is_some_and(|w| w.wl_surface() == window.wl_surface())
         {
-            self.action(3);
+            if let Some(c) = &mut self.controller {
+                c.dismiss();
+                self.exit = c.response.is_some();
+            }
+            self.redraw();
         }
     }
     fn configure(
@@ -511,13 +571,17 @@ impl WindowHandler for App {
         {
             return;
         }
-        self.width = c.new_size.0.map(|v| v.get()).unwrap_or(DIALOG_SIZE.0);
+        if let Some(width) = c.new_size.0 {
+            self.width = width.get();
+        }
         // Never below the content height asked for: that would clip the footer.
         self.height = c
             .new_size
             .1
             .map_or(self.requested, |v| v.get())
             .max(self.requested);
+        // Larger text may use the room the display has.
+        self.room = c.suggested_bounds.map(|(_, height)| height).or(self.room);
         self.configured = true;
         self.redraw();
     }
@@ -606,7 +670,13 @@ impl SeatHandler for App {
                 ThemeSpec::default(),
             )
         {
-            self.pointers.push((seat, p));
+            self.pointers.push((seat.clone(), p));
+        }
+        if c == Capability::Touch
+            && !self.touch.has(&seat)
+            && let Ok(touch) = self.seats.get_touch(qh, &seat)
+        {
+            self.touch.add(seat, touch);
         }
     }
     fn remove_capability(
@@ -626,6 +696,9 @@ impl SeatHandler for App {
                 }
             });
         }
+        if capability == Capability::Touch {
+            self.touch.remove(&seat);
+        }
         if capability == Capability::Pointer {
             self.redraw();
             if let Some(c) = &self.controller {
@@ -643,7 +716,8 @@ impl SeatHandler for App {
     }
     fn remove_seat(&mut self, conn: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat) {
         self.remove_capability(conn, qh, seat.clone(), Capability::Keyboard);
-        self.remove_capability(conn, qh, seat, Capability::Pointer);
+        self.remove_capability(conn, qh, seat.clone(), Capability::Pointer);
+        self.remove_capability(conn, qh, seat, Capability::Touch);
     }
 }
 
@@ -662,6 +736,8 @@ impl KeyboardHandler for App {
             .window
             .as_ref()
             .is_some_and(|w| w.wl_surface() == surface);
+        // Assistive technology hears that the dialog has the keyboard.
+        self.redraw();
     }
     fn leave(
         &mut self,
@@ -671,7 +747,14 @@ impl KeyboardHandler for App {
         _: &wl_surface::WlSurface,
         _: u32,
     ) {
+        self.repeat.stop(&self.handle);
+        // Whatever the person turned to, the response does not stay readable.
+        // One being checked can come back, so it is masked too.
+        if let Some(c) = &mut self.controller {
+            c.ui.mask_response();
+        }
         self.focused = false;
+        self.redraw();
     }
     fn press_key(
         &mut self,
@@ -681,6 +764,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
+        self.repeat.press(&self.handle, &event, Self::key);
         self.key(event);
     }
     fn repeat_key(
@@ -689,10 +773,14 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        mut event: KeyEvent,
+        event: KeyEvent,
     ) {
-        // This client uses a keyboard without a repeat source.
-        let _text = zeroize::Zeroizing::new(event.utf8.take().unwrap_or_default());
+        // From a compositor that repeats keys itself.
+        if canopa_session_ui::repeat::repeats(event.keysym) {
+            self.key(event);
+        } else {
+            drop(event.utf8.map(zeroize::Zeroizing::new));
+        }
     }
     fn release_key(
         &mut self,
@@ -700,8 +788,18 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        self.repeat.release(&self.handle, &event);
+    }
+    fn update_repeat_info(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        info: RepeatInfo,
+    ) {
+        self.repeat.pace(info);
     }
     fn update_modifiers(
         &mut self,
@@ -745,36 +843,47 @@ impl PointerHandler for App {
     ) {
         use canopa_session_ui::presentation::native_pointer;
         for event in events {
-            if !(self
-                .window
-                .as_ref()
-                .is_some_and(|w| &event.surface == w.wl_surface()))
+            let cursor = self.pointed(&event.surface, |scale| native_pointer(event, scale));
+            if let Some(cursor) = cursor
+                && let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer)
             {
-                continue;
-            }
-            for input in native_pointer(event, self.scale as f32) {
-                let interaction = {
-                    let Some(c) = &mut self.controller else {
-                        break;
-                    };
-                    c.ui.pointer(&self.settings, "", input)
-                };
-                if let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer) {
-                    self.cursor_cache.set(conn, p, event, interaction.cursor);
-                }
-                if let Some((anchor, cursor)) = interaction.selection
-                    && let Some(c) = &mut self.controller
-                {
-                    c.select_input(anchor, cursor);
-                }
-                for id in interaction.controls {
-                    self.action(id);
-                }
-                self.dirty |= interaction.redraw || interaction.selection.is_some();
+                self.cursor_cache.set(conn, p, event, cursor);
             }
         }
     }
 }
+impl App {
+    /// The pointer or a finger did something. Returns the cursor to show.
+    fn pointed(
+        &mut self,
+        surface: &wl_surface::WlSurface,
+        inputs: impl Fn(f32) -> Vec<Pointer>,
+    ) -> Option<Cursor> {
+        if self.window.as_ref()?.wl_surface() != surface {
+            return None;
+        }
+        let mut shown = None;
+        let inputs = inputs(self.scale as f32);
+        if inputs.iter().any(Pointer::deliberate) {
+            self.attended = Instant::now();
+        }
+        for input in inputs {
+            let c = self.controller.as_mut()?;
+            let interaction = c.ui.pointer(&self.settings, "", input);
+            shown = Some(interaction.cursor);
+            if let Some((anchor, cursor)) = interaction.selection {
+                c.select_input(anchor, cursor);
+                c.ui.set_focus(None);
+            }
+            for id in interaction.controls {
+                self.action(id);
+            }
+            self.dirty |= interaction.redraw || interaction.selection.is_some();
+        }
+        shown
+    }
+}
+canopa_session_ui::touch_as_pointer!(App);
 impl ProvidesRegistryState for App {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry

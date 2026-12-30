@@ -17,7 +17,7 @@ pub const PASSIVE_WIDGETS: &[&str] = &[
     "notifications",
 ];
 
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Background {
     pub image: Option<PathBuf>,
@@ -62,6 +62,10 @@ pub struct Settings {
     pub custom: BTreeMap<String, canopa_widgets::script::Script>,
 }
 impl Settings {
+    /// Whether an untouched lock screen returns to its glance view.
+    pub fn rests(&self) -> bool {
+        self.rest_after > 0 && self.layout.glances()
+    }
     pub fn load(request: &Request, component: Component) -> Result<(Self, Document)> {
         let document = Document::load(request, component, "")?;
         let value = Self::parse(
@@ -447,6 +451,11 @@ impl Settings {
 
     pub fn for_output(&self, name: &str) -> &Background {
         self.outputs.get(name).unwrap_or(&self.background)
+    }
+
+    /// How much larger than usual everything is drawn.
+    pub fn text_scale(&self) -> f32 {
+        f32::from(self.appearance.text_scale()) / 100.
     }
 
     pub fn hidden_on(&self, output: &str) -> &[String] {
