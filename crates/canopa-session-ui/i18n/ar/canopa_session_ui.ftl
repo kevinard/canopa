@@ -24,9 +24,9 @@ session-notifications-more = { $count ->
     [many] +{ $count } أخرى
    *[other] +{ $count } أخرى
 }
-session-input-description = { $layout }. Enter للإرسال. Escape للإلغاء.
-session-input-description-caps = { $layout }. مفتاح Caps Lock مفعّل. Enter للإرسال. Escape للإلغاء.
-session-status-error = { $message }. خطأ في المصادقة
+session-input-description = { $layout }. Enter للإرسال.
+session-input-description-caps = { $layout }. مفتاح Caps Lock مفعّل. Enter للإرسال.
+session-status-error = خطأ: { $message }
 session-action-submit = إرسال الرد
 session-action-cancel = إلغاء المصادقة
 session-current-selection = الاختيار الحالي
@@ -34,11 +34,8 @@ session-current-selection-detail = الاختيار الحالي. { $detail }
 session-account = الحساب: { $name }
 session-requested-by = الطلب من
 session-authenticating-as = المصادقة باسم
-session-fingerprint = البصمة
 session-key-identity = هوية المفتاح
-session-back-label = { $arrow } { $label }
 session-current = الحالي
-session-chooser-shortcuts = ↑ ↓ للتنقل · Enter للاختيار
 
 session-verifying = جارٍ التحقق…
 session-choose-account = اختر حسابًا
@@ -54,3 +51,4 @@ session-notifications-count = { $count ->
     [many] { $count } إشعارًا
    *[other] { $count } إشعار
 }
+session-not-accepted = لم تُقبل الإجابة. حاول مرة أخرى.

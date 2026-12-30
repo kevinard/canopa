@@ -1,5 +1,7 @@
 use crate::{
-    auth, background, ipc,
+    auth, background,
+    fade::{self, Fade},
+    ipc,
     lock_ui::LockUi,
     settings::{Background, Settings},
 };
@@ -18,7 +20,7 @@ use smithay_client_toolkit::{
     registry_handlers,
     seat::{
         Capability, SeatHandler, SeatState,
-        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers, RepeatInfo},
         pointer::{PointerEvent, PointerHandler, ThemeSpec, ThemedPointer},
     },
     session_lock::{
@@ -33,6 +35,7 @@ use smithay_client_toolkit::{
         },
     },
     shm::{Shm, ShmHandler, raw::RawPool},
+    subcompositor::SubcompositorState,
 };
 use std::{
     io::Write,
@@ -110,6 +113,10 @@ struct DisplaySurface {
     dirty: bool,
     /// Wallpaper mode: the prepared image for the next submission.
     background: Option<image::RgbImage>,
+    /// Wallpaper mode: the physical size of the submitted image, if any.
+    shown: Option<(u32, u32)>,
+    /// Wallpaper mode: pictures fading in above the submitted one, newest last.
+    fades: Vec<Fade>,
     /// Lock mode: the physical size the wallpaper was last prepared for, and
     /// the result. A failure is kept too, so an unreadable wallpaper is not
     /// decoded again on every repaint; it is retried when the size changes.
@@ -132,13 +139,21 @@ struct Wallpaper {
 enum Update {
     WallpaperChanged,
     Accessibility(canopa_session_ui::accessibility::Request),
-    Authentication { generation: u64, event: auth::Event },
+    Authentication {
+        generation: u64,
+        event: auth::Event,
+    },
     Battery(canopa_widgets::battery::BatteryState),
     Media(Option<canopa_session_ui::view::NowPlaying>),
     Notifications(Option<String>),
-    Custom { name: String, text: Option<String> },
+    Custom {
+        name: String,
+        text: Option<String>,
+    },
+    /// The computer is about to sleep, and waits for the answer.
+    Sleep(tokio::sync::oneshot::Sender<()>),
 }
-struct App {
+pub(crate) struct App {
     graphics: canopa_session_ui::presentation::Graphics,
     wallpaper: Option<Wallpaper>,
     accessibility: Option<canopa_session_ui::accessibility::Accessibility>,
@@ -148,6 +163,8 @@ struct App {
     handle: LoopHandle<'static, Self>,
     registry: RegistryState,
     compositor: CompositorState,
+    /// Cross-fades the wallpaper; without it changes are immediate.
+    subcompositor: Option<SubcompositorState>,
     outputs: OutputState,
     seats: SeatState,
     shm: Shm,
@@ -156,6 +173,10 @@ struct App {
     surfaces: Vec<DisplaySurface>,
     keyboards: Vec<(wl_seat::WlSeat, wl_keyboard::WlKeyboard)>,
     pointers: Vec<(wl_seat::WlSeat, ThemedPointer)>,
+    touch: Touch,
+    repeat: Repeat,
+    /// The surface last typed on or pressed, by its presentation key.
+    active: Option<String>,
     cursor_cache: canopa_session_ui::presentation::CursorCache,
     layouts: Vec<(wl_keyboard::WlKeyboard, Vec<String>)>,
     settings: Settings,
@@ -169,13 +190,20 @@ struct App {
     authentication: Option<auth::Worker>,
     auth_generation: u64,
     auth_timeout: Option<calloop::RegistrationToken>,
-    /// The status still shows "Starting authentication…".
-    starting: bool,
     retry_after: Instant,
-    /// After a rejected password the field stays open. What is typed there is
-    /// kept while authentication restarts and answers its first secret prompt.
-    retry_prompt: Option<(String, bool)>,
+    /// PAM's last secret question, asked of the person before PAM asks again.
+    question: String,
+    /// The response was submitted before PAM asked; it answers the next prompt.
     submit_on_prompt: bool,
+    /// A timer waits for the check to be a slow one.
+    following: bool,
+    /// The person answered something in this attempt.
+    answered: bool,
+    /// What PAM modules said in this attempt.
+    said: canopa_session_ui::conversation::Said,
+    last_input: Instant,
+    /// Accepted: the surface is giving way and takes no more input.
+    leaving: bool,
     logind: Option<crate::logind::Tracker>,
     widgets: Option<WidgetRuntime>,
     /// Returns an untouched lock screen to its glance view.
@@ -199,6 +227,11 @@ fn initialize(
         .insert_source(receiver, |event, _, app: &mut App| {
             if let Event::Msg(update) = event {
                 match update {
+                    Update::Sleep(ready) => {
+                        app.prepare_for_sleep();
+                        let _ = ready.send(());
+                        return;
+                    }
                     Update::WallpaperChanged => {
                         if let Err(error) = app.reload_wallpaper(false) {
                             eprintln!("wallpaper source update rejected: {error}");
@@ -276,12 +309,17 @@ fn initialize(
         &event_loop.handle(),
         App::repaint,
     )?;
+    let compositor = CompositorState::bind(&globals, &qh)?;
+    let subcompositor = (!locker)
+        .then(|| SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok())
+        .flatten();
     let mut app = App {
         graphics,
         wallpaper: None,
         accessibility,
         input: Default::default(),
-        compositor: CompositorState::bind(&globals, &qh)?,
+        compositor,
+        subcompositor,
         outputs: OutputState::new(&globals, &qh),
         seats: SeatState::new(&globals, &qh),
         registry: RegistryState::new(&globals),
@@ -294,6 +332,10 @@ fn initialize(
         surfaces: vec![],
         keyboards: vec![],
         pointers: vec![],
+
+        touch: Touch::default(),
+        repeat: Repeat::default(),
+        active: None,
         cursor_cache: Default::default(),
         layouts: vec![],
         settings,
@@ -307,9 +349,13 @@ fn initialize(
         authentication: None,
         auth_generation: 0,
         auth_timeout: None,
-        starting: false,
-        retry_prompt: None,
+        question: canopa_session_ui::password_prompt(),
         submit_on_prompt: false,
+        following: false,
+        answered: false,
+        said: Default::default(),
+        last_input: Instant::now(),
+        leaving: false,
         retry_after: Instant::now(),
         logind: None,
         widgets: None,
@@ -426,25 +472,13 @@ pub fn lock(
             }
         }
     }
-    // A deleted or invalid wallpaper must never turn the Lock action into a
-    // no-op. Admit valid assets, and fall back to a solid theme background.
-    for background in std::iter::once(&mut settings.background).chain(settings.outputs.values_mut())
-    {
-        if background
-            .image
-            .as_deref()
-            .is_some_and(|path| background::load(path).is_err())
-        {
-            background.image = None;
-            eprintln!("lock wallpaper unavailable; using the theme background");
-        }
-    }
     // The lock shows the person's full name; PAM uses the login name.
     let mut ui = LockUi::new(&settings, auth::display_name().unwrap_or(username.clone()))?;
     crate::lock_ui::configure(&mut ui);
     crate::lock_ui::identify(&mut ui, &username);
     // The lock opens on its glance view; a key or a click shows the form.
-    ui.resting = settings.rest_after > 0;
+    ui.resting = settings.rests();
+    ui.prompt = Some(provisional_prompt(canopa_session_ui::password_prompt()));
     ui.motion().enable();
     let ready = if let Some(fd) = ready_fd {
         ensure!(
@@ -464,7 +498,13 @@ pub fn lock(
         None
     };
     let (mut app, mut event_loop) = initialize(settings, Request::Defaults, true, Some(ui), ready)?;
-    app.logind = Some(crate::logind::Tracker::start(logind_session));
+    let updates = app.updates.clone();
+    app.logind = Some(crate::logind::Tracker::start(
+        logind_session,
+        move |ready| {
+            let _ = updates.send(Update::Sleep(ready));
+        },
+    ));
     app.handle
         .insert_source(Timer::immediate(), move |_, _, app: &mut App| {
             if app.ui.as_ref().is_some_and(|ui| ui.tick(&app.settings)) {
@@ -497,8 +537,25 @@ fn run(app: &mut App, event_loop: &mut EventLoop<'static, App>) -> Result<()> {
     }
     Ok(())
 }
-use crate::lock_ui::{CHANGE_PASSWORD, UNLOCK};
-const CANCEL_CHANGE: usize = usize::MAX - 3;
+use crate::lock_ui::{CANCEL_CHANGE, CHANGE_PASSWORD, STEP_BACK, UNLOCK};
+use canopa_session_ui::{
+    presentation::{Cursor, Pointer},
+    repeat::Repeat,
+    touch::Touch,
+    view::FocusKey,
+};
+/// How long a revealed password stays so without input on a lock screen that
+/// never rests.
+const REVEALED_FOR: Duration = Duration::from_secs(30);
+/// A question the locker asks by itself, before PAM does.
+const PROVISIONAL: u64 = u64::MAX;
+fn provisional_prompt(text: String) -> crate::lock_ui::Prompt {
+    crate::lock_ui::Prompt {
+        id: PROVISIONAL,
+        text,
+        echo: false,
+    }
+}
 impl App {
     fn accessible(&mut self, request: canopa_session_ui::accessibility::Request) {
         use canopa_session_ui::accessibility::{Operation, select};
@@ -506,6 +563,7 @@ impl App {
             a.update(&fl!("lock-title"), ui, &self.settings, self.confirmed);
         }
         if !self.confirmed
+            || self.leaving
             || !self
                 .accessibility
                 .as_ref()
@@ -537,6 +595,8 @@ impl App {
                 {
                     ui.secret.clear();
                     ui.secret.push(secret.text());
+                    crate::lock_ui::forget_attempt(ui);
+                    self.last_input = Instant::now();
                 }
             }
             Operation::Select {
@@ -565,8 +625,22 @@ impl App {
     }
     fn redraw(&mut self) {
         if let Some(ui) = &mut self.ui {
-            crate::lock_ui::update_actions(ui, self.confirmed && self.authentication.is_none());
+            let slow_at = ui.follow_check();
+            crate::lock_ui::update_actions(ui, self.answered);
             ui.changed();
+            // A check that takes long gets a Cancel button.
+            if let Some(at) = slow_at
+                && !self.following
+            {
+                self.following = self
+                    .handle
+                    .insert_source(Timer::from_deadline(at), |_, _, app: &mut App| {
+                        app.following = false;
+                        app.redraw();
+                        TimeoutAction::Drop
+                    })
+                    .is_ok();
+            }
         }
         for surface in &mut self.surfaces {
             surface.dirty = true;
@@ -608,6 +682,8 @@ impl App {
             scale: 1,
             dirty: true,
             background: None,
+            shown: None,
+            fades: Vec::new(),
             lock_background: None,
         });
     }
@@ -636,28 +712,10 @@ impl App {
                     .as_ref()
                     .is_none_or(|(size, _)| *size != (width, height))
                 {
-                    // Unavailable wallpaper must not prevent an opaque lock view.
-                    let image =
-                        match LockUi::prepare_background(&self.settings, &name, width, height) {
-                            Ok(image) => Some(
-                                canopa_session_ui::presentation::Background::from_rgb(image)
-                                    .with_rest(
-                                        LockUi::prepare_rest_background(
-                                            &self.settings,
-                                            &name,
-                                            width,
-                                            height,
-                                        )
-                                        .ok()
-                                        .flatten(),
-                                    ),
-                            ),
-                            Err(error) => {
-                                eprintln!("lock background unavailable: {error}");
-                                None
-                            }
-                        };
-                    record.lock_background = Some(((width, height), image));
+                    record.lock_background = Some((
+                        (width, height),
+                        lock_background(&self.settings, &name, width, height),
+                    ));
                 }
                 let Role::Lock(role) = &record.role else {
                     continue;
@@ -674,9 +732,7 @@ impl App {
                         output: &name,
                         width,
                         height,
-                        scale: (width as f32 / 1280.)
-                            .min(height as f32 / 800.)
-                            .clamp(0.2, 3.),
+                        scale: canopa_session_ui::view::screen_scale(width, height),
                         background: record
                             .lock_background
                             .as_ref()
@@ -694,73 +750,97 @@ impl App {
                 }
                 continue;
             }
-            let image = if let Some(image) = record
+            let chosen = record
                 .background
                 .take()
-                .filter(|image| image.dimensions() == (width, height))
-            {
-                Ok(image)
-            } else {
-                let bg = self.settings.for_output(&name);
-                background::wallpaper_source(bg.image.as_deref(), &self.settings).and_then(
-                    |source| {
-                        background::render_source(
-                            source.as_ref(),
-                            bg.fit,
-                            self.settings.color,
-                            width,
-                            height,
-                        )
-                    },
-                )
-            };
-            let image = match image {
+                .filter(|image| image.dimensions() == (width, height));
+            // A new choice fades in over the picture already shown.
+            let fades = chosen.is_some()
+                && record.shown == Some((width, height))
+                && !self.settings.appearance.reduced_motion();
+            let image = match chosen.map_or_else(
+                || {
+                    let bg = self.settings.for_output(&name);
+                    background::wallpaper_source(bg.image.as_deref(), &self.settings).and_then(
+                        |source| {
+                            background::render_source(
+                                source.as_ref(),
+                                bg.fit,
+                                self.settings.color,
+                                width,
+                                height,
+                            )
+                        },
+                    )
+                },
+                Ok,
+            ) {
                 Ok(image) => image,
                 Err(error) => {
                     eprintln!("session surface preparation failed: {error}");
                     continue;
                 }
             };
-            let result = (|| -> Result<()> {
-                let mut pool = RawPool::new(background::dimensions(width, height)?, &self.shm)?;
-                for (src, dst) in image.pixels().zip(pool.mmap().chunks_exact_mut(4)) {
-                    let color = 0xff00_0000u32
-                        | u32::from(src[0]) << 16
-                        | u32::from(src[1]) << 8
-                        | u32::from(src[2]);
-                    dst.copy_from_slice(&color.to_ne_bytes());
-                }
-                let buffer = pool.create_buffer(
-                    0,
-                    width as i32,
-                    height as i32,
-                    width as i32 * 4,
-                    wl_shm::Format::Xrgb8888,
-                    (),
+            if fades
+                && let Some(subcompositor) = &self.subcompositor
+                && let Ok(fade) = Fade::start(
+                    image.clone(),
+                    record.role.surface(),
+                    record.scale,
+                    subcompositor,
+                    &self.shm,
                     &self.qh,
+                )
+            {
+                record.fades.push(fade);
+                record.role.surface().commit();
+                // An output that shows nothing (asleep, hidden) sends no frames.
+                let _ = self.handle.insert_source(
+                    Timer::from_duration(fade::DURATION + Duration::from_millis(80)),
+                    |_, _, app: &mut App| {
+                        app.settle_fades();
+                        TimeoutAction::Drop
+                    },
                 );
-                let surface = record.role.surface();
-                surface.set_buffer_scale(record.scale);
-                surface.attach(Some(&buffer), 0, 0);
-                surface.damage_buffer(0, 0, width as i32, height as i32);
-                surface.commit();
-                buffer.destroy();
-                // wl_shm pool and local pixels can now be dropped. The compositor
-                // retains its backing fd until it no longer needs the submitted buffer.
-                Ok(())
-            })();
-            if let Err(error) = result {
-                eprintln!("session surface submission failed: {error}");
+                continue;
+            }
+            match submit(&image, record, &self.shm, &self.qh) {
+                Ok(()) => record.fades.clear(),
+                Err(error) => eprintln!("session surface submission failed: {error}"),
             }
         }
         if prepared && self.ui.is_none() {
-            // Decoding and resampling can leave large free allocator arenas. An idle
-            // daemon has no reason to retain that scratch memory for the next image.
-            #[cfg(target_env = "gnu")]
-            unsafe {
-                libc::malloc_trim(0);
+            trim();
+        }
+    }
+    /// Draw the next step of the fade on `surface`.
+    fn step_fade(&mut self, surface: &wl_surface::WlSurface) {
+        let Some(fade) = self
+            .surfaces
+            .iter_mut()
+            .flat_map(|record| &mut record.fades)
+            .find(|fade| fade.surface() == surface)
+        else {
+            return;
+        };
+        if fade.finished() || fade.draw(&self.qh).is_err() {
+            self.settle_fades();
+        }
+    }
+    /// Make the newest finished fade of each output its wallpaper.
+    fn settle_fades(&mut self) {
+        for record in &mut self.surfaces {
+            let Some(last) = record.fades.iter().rposition(Fade::finished) else {
+                continue;
+            };
+            let image = record.fades[last].image().clone();
+            match submit(&image, record, &self.shm, &self.qh) {
+                // The submitted picture replaces the fade in the same moment.
+                Ok(()) => drop(record.fades.drain(..=last)),
+                Err(error) => eprintln!("wallpaper submission failed: {error}"),
             }
         }
+        trim();
     }
     fn wallpaper_sources(&self, document: &canopa_config::Document) -> Vec<std::path::PathBuf> {
         let mut paths = document
@@ -1056,6 +1136,16 @@ impl App {
                 self.commit_wallpaper(wallpaper.base.clone(), assignments, persisted)?;
                 self.schedule_slideshow()?;
             }
+            ipc::Request::Choose { choices } => {
+                let base = self
+                    .wallpaper
+                    .as_ref()
+                    .context("wallpaper runtime unavailable")?
+                    .base
+                    .clone();
+                self.commit_wallpaper(base, choices.live, Some(choices.saved))?;
+                self.schedule_slideshow()?;
+            }
             ipc::Request::SlideshowStart {
                 directory,
                 interval,
@@ -1129,11 +1219,20 @@ impl App {
                 .wallpaper
                 .as_ref()
                 .and_then(|w| w.assignments.slideshow.clone()),
+            choices: self
+                .wallpaper
+                .as_ref()
+                .map(|w| crate::wallpaper_state::Choices {
+                    saved: w.persisted.clone(),
+                    live: w.assignments.clone(),
+                }),
             outputs: self
                 .surfaces
                 .iter()
                 .filter_map(|s| {
-                    let name = self.outputs.info(&s.output)?.name?;
+                    let info = self.outputs.info(&s.output)?;
+                    let name = info.name?;
+                    let (x, y) = info.logical_position.unwrap_or_default();
                     let background = self.settings.for_output(&name).clone();
                     Some(ipc::Output {
                         built_in: background.image.is_none()
@@ -1142,7 +1241,11 @@ impl App {
                                 &self.settings.appearance,
                             ),
                         name,
+                        make: info.make,
+                        model: info.model,
                         background,
+                        x,
+                        y,
                         width: s.width,
                         height: s.height,
                         scale: s.scale.max(1) as u32,
@@ -1151,204 +1254,265 @@ impl App {
                 .collect(),
         })
     }
+    /// Keep the password field in front of the person whatever PAM is doing:
+    /// what they type there answers its next question.
+    fn offer_field(&mut self) {
+        if let Some(ui) = &mut self.ui {
+            ui.busy = false;
+            ui.hide_input = false;
+            ui.controls.clear();
+            ui.mask_response();
+            let prompt = provisional_prompt(self.question.clone());
+            crate::lock_ui::ask(ui, &prompt);
+            ui.prompt = Some(prompt);
+        }
+    }
+    /// Start a PAM attempt in the background, unless one is running. The field
+    /// and any message stay as they are.
     fn begin_authentication(&mut self) {
-        if !self.confirmed || self.authentication.is_some() {
+        if !self.confirmed || self.leaving || self.authentication.is_some() {
             return;
         }
         if Instant::now() < self.retry_after {
-            // Pressing Enter during the failure delay starts as soon as it ends.
-            if self.retry_prompt.is_some() {
-                let at = self.retry_after;
-                let _ =
-                    self.handle
-                        .insert_source(Timer::from_deadline(at), |_, _, app: &mut App| {
-                            if app.authentication.is_none() && app.retry_prompt.is_some() {
-                                app.begin_authentication();
-                                app.redraw();
-                            }
-                            TimeoutAction::Drop
-                        });
-            }
+            let _ = self.handle.insert_source(
+                Timer::from_deadline(self.retry_after),
+                |_, _, app: &mut App| {
+                    app.begin_authentication();
+                    TimeoutAction::Drop
+                },
+            );
             return;
         }
-        let carried = self.retry_prompt.take().is_some()
-            && self.ui.as_ref().is_some_and(|ui| !ui.secret.is_empty());
-        self.submit_on_prompt = carried;
         self.auth_generation = self.auth_generation.wrapping_add(1);
+        self.answered = false;
         if let Some(ui) = &mut self.ui {
-            ui.interaction_epoch = (self.auth_generation, 0);
+            ui.accepts_empty = false;
         }
+        self.said = Default::default();
         let generation = self.auth_generation;
         let updates = self.updates.clone();
-        match auth::Worker::start(move |event| {
+        let worker = auth::Worker::start(move |event| {
             let _ = updates.send(Update::Authentication { generation, event });
-        }) {
-            Ok(worker) => {
-                self.authentication = Some(worker);
-                if let Some(ui) = &mut self.ui {
-                    ui.busy = true;
-                    ui.failed = false;
-                    ui.prompt = None;
-                    if !carried {
-                        ui.secret.clear();
-                    }
-                    ui.message = fl!("lock-starting-authentication");
-                    self.starting = true;
-                }
-                let duration = Duration::from_secs(self.settings.auth_timeout);
-                match self.handle.insert_source(
-                    Timer::from_duration(duration),
-                    move |_, _, app: &mut App| {
-                        app.auth_timeout = None;
-                        if generation == app.auth_generation && app.authentication.is_some() {
-                            app.cancel_authentication(&fl!("lock-timed-out"));
-                        }
-                        TimeoutAction::Drop
-                    },
-                ) {
-                    Ok(token) => self.auth_timeout = Some(token),
-                    Err(_) => self.cancel_authentication(&fl!("lock-could-not-start")),
-                }
-            }
+        })
+        .and_then(|worker| {
+            self.last_input = Instant::now();
+            self.limit_authentication()?;
+            Ok(worker)
+        });
+        match worker {
+            Ok(worker) => self.authentication = Some(worker),
             Err(error) => {
                 eprintln!("authentication worker could not start: {error:#}");
-                self.cancel_authentication(&fl!("lock-could-not-start"));
+                self.reject(fl!("lock-could-not-start"));
             }
         }
-        self.redraw();
+    }
+    /// Expire what is on screen some time after the last answer or key: the
+    /// attempt, and a response left in the field.
+    fn limit_authentication(&mut self) -> Result<()> {
+        if let Some(token) = self.auth_timeout.take() {
+            self.handle.remove(token);
+        }
+        let limit = Duration::from_secs(self.settings.auth_timeout);
+        let token = self
+            .handle
+            .insert_source(Timer::from_duration(limit), move |_, _, app: &mut App| {
+                let left = limit.saturating_sub(app.last_input.elapsed());
+                if !left.is_zero() {
+                    return TimeoutAction::ToDuration(left);
+                }
+                app.auth_timeout = None;
+                app.expire_authentication();
+                TimeoutAction::Drop
+            })
+            .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        self.auth_timeout = Some(token);
+        Ok(())
     }
     fn stop_authentication(&mut self) {
+        self.auth_generation = self.auth_generation.wrapping_add(1);
+        self.submit_on_prompt = false;
+        self.answered = false;
         if let Some(ui) = &mut self.ui {
-            ui.hide_input = false;
-            ui.controls.clear();
-            ui.action_labels = None;
+            ui.accepts_empty = false;
         }
         if let Some(token) = self.auth_timeout.take() {
             self.handle.remove(token);
         }
-        self.authentication.take();
+        if let Some(worker) = self.authentication.take() {
+            // PAM's own delay after a wrong password ends with its worker.
+            self.retry_after = worker.started + Duration::from_secs(2);
+        }
     }
-    fn cancel_authentication(&mut self, message: &str) {
-        self.starting = false;
-        self.submit_on_prompt = false;
-        self.auth_generation = self.auth_generation.wrapping_add(1);
+    /// An attempt outlived its limit. While PAM waits for the person this says
+    /// nothing: a new attempt starts with their next key.
+    fn expire_authentication(&mut self) {
+        let busy = self.ui.as_ref().is_some_and(|ui| ui.busy);
         self.stop_authentication();
         if let Some(ui) = &mut self.ui {
-            ui.busy = false;
-            ui.prompt = None;
             ui.secret.clear();
-            ui.message = message.into();
         }
+        if busy {
+            self.reject(fl!("lock-timed-out"));
+        } else {
+            self.offer_field();
+            // Nor does PAM still wait for what it asked, such as a fingerprint.
+            if let Some(ui) = self.ui.as_mut().filter(|ui| !ui.failed) {
+                ui.message.clear();
+            }
+        }
+        self.redraw();
+    }
+    /// Say why the response was not accepted, and offer the field again.
+    fn reject(&mut self, message: String) {
+        self.submit_on_prompt = false;
+        self.offer_field();
+        if let Some(ui) = &mut self.ui {
+            ui.secret.clear();
+            ui.failed = true;
+            ui.message = message;
+        }
+    }
+    /// Leave this attempt for a fresh one, without calling it a failure.
+    fn restart_authentication(&mut self, message: String) {
+        self.stop_authentication();
+        self.offer_field();
+        if let Some(ui) = &mut self.ui {
+            ui.secret.clear();
+            ui.failed = false;
+            ui.message = message;
+        }
+        self.begin_authentication();
         self.redraw();
     }
     fn authentication_event(&mut self, generation: u64, event: auth::Event) {
         if generation != self.auth_generation || self.authentication.is_none() {
             return;
         }
-        // Every event replaces the "Starting authentication…" status.
-        let starting = std::mem::take(&mut self.starting);
         match event {
             auth::Event::Prompt { id, text, echo } => {
-                let carried = std::mem::take(&mut self.submit_on_prompt) && !echo;
+                let prompt = crate::lock_ui::Prompt { id, text, echo };
+                // What was typed before PAM asked was for the question shown then.
+                let expected = prompt.text == self.question
+                    || prompt.is_password()
+                        && provisional_prompt(self.question.clone()).is_password();
+                let submit = std::mem::take(&mut self.submit_on_prompt) && !echo && expected;
                 if let Some(ui) = &mut self.ui {
+                    // The attempt's first question takes over the field and what
+                    // was already typed there for it; another starts empty.
+                    let offered = ui.prompt.as_ref().is_some_and(|p| p.id == PROVISIONAL);
+                    let keep = submit || offered && expected && !echo;
                     ui.busy = false;
-                    ui.mask_response();
-                    if !carried {
+                    if keep && !submit {
+                        ui.carry_reveal(prompt.id);
+                    } else {
+                        ui.mask_response();
+                    }
+                    if !keep {
                         ui.secret.clear();
                     }
                     ui.hide_input = false;
                     ui.controls.clear();
-                    ui.action_labels = None;
-                    if starting {
-                        ui.message.clear();
-                    }
-                    ui.prompt = Some(crate::lock_ui::Prompt {
-                        id,
-                        text: text.clone(),
-                        echo,
-                    });
+                    crate::lock_ui::ask(ui, &prompt);
+                    ui.prompt = Some(prompt.clone());
                 }
-                if !echo {
-                    self.retry_prompt = Some((text, echo));
+                if !echo && !self.answered {
+                    self.question = prompt.text;
                 }
-                if carried {
+                if submit {
                     self.submit_authentication();
                 }
             }
             auth::Event::PasswordExpired { id } => {
                 if let Some(ui) = &mut self.ui {
-                    ui.secret.clear();
-                    ui.hide_input = true;
-                    ui.prompt = Some(crate::lock_ui::Prompt {
-                        id,
-                        text: fl!("lock-password-change-required"),
-                        echo: false,
-                    });
-                    ui.message = fl!("lock-password-expired");
-                    ui.action_labels = Some((
-                        fl!("lock-change-password"),
-                        fl!("lock-cancel-password-change"),
-                    ));
-                    ui.controls = vec![
-                        canopa_session_ui::view::Control::new(
-                            CHANGE_PASSWORD,
-                            fl!("lock-change-password-shortcut"),
-                        ),
-                        canopa_session_ui::view::Control::new(
-                            CANCEL_CHANGE,
-                            fl!("lock-cancel-shortcut"),
-                        ),
-                    ];
+                    crate::lock_ui::password_expired(ui, id);
                 }
             }
             auth::Event::Message { text, error } => {
-                if let Some(ui) = &mut self.ui {
+                let text = self.said.say(text);
+                // A fresh attempt's instructions do not hide why the last one failed.
+                if let Some(ui) = &mut self.ui
+                    && (self.answered || !ui.failed)
+                {
                     ui.message = text;
                     ui.failed = error;
                 }
             }
-            auth::Event::Complete { accepted } => {
-                if !accepted {
-                    let elapsed = self.authentication.as_ref().unwrap().started.elapsed();
-                    self.retry_after =
-                        Instant::now() + Duration::from_secs(2).saturating_sub(elapsed);
-                    self.stop_authentication();
-                    if let Some(ui) = &mut self.ui {
-                        ui.busy = false;
-                        ui.failed = true;
-                        // Keep the field for the next attempt.
-                        ui.mask_response();
-                        ui.prompt =
-                            self.retry_prompt
-                                .as_ref()
-                                .map(|(text, echo)| crate::lock_ui::Prompt {
-                                    id: u64::MAX,
-                                    text: text.clone(),
-                                    echo: *echo,
-                                });
+            auth::Event::Complete { accepted: false } => {
+                let submitted = self.answered || self.submit_on_prompt;
+                let refused = self.authentication.as_ref().unwrap().started.elapsed()
+                    < Duration::from_secs(1);
+                self.stop_authentication();
+                if submitted {
+                    let password = self
+                        .ui
+                        .as_ref()
+                        .and_then(|ui| ui.authentication_panel.as_ref())
+                        .is_none_or(|panel| panel.question.is_none());
+                    let reason = self.said.refusal(password, crate::lock_ui::refused());
+                    self.reject(reason);
+                    self.begin_authentication();
+                } else {
+                    // Nobody tried: a fingerprint reader gave up waiting, for
+                    // example. The next key starts over; only a module that
+                    // refused at once (a locked account) has something to say.
+                    self.offer_field();
+                    // What was typed meanwhile stays, though not for ever.
+                    if self.limit_authentication().is_err()
+                        && let Some(ui) = &mut self.ui
+                    {
                         ui.secret.clear();
-                        ui.message = fl!("lock-failed");
                     }
-                } else if self.confirmed {
-                    self.stop_authentication();
-                    if let Some(session) = &self.session {
-                        session.unlock();
+                    if let Some(ui) = self.ui.as_mut().filter(|ui| !ui.failed && !refused) {
+                        ui.message.clear();
                     }
-                    match self.conn.roundtrip() {
-                        Ok(_) => {
-                            if let Some(tracker) = &self.logind {
-                                tracker.set_locked(false);
-                            }
-                        }
-                        Err(error) => self.error = Some(error.into()),
-                    }
-                    self.exit = true;
                 }
             }
+            auth::Event::Complete { accepted: true } if self.confirmed => {
+                self.stop_authentication();
+                self.leaving = true;
+                let delay = self.ui.as_mut().map_or(Duration::ZERO, |ui| {
+                    // The default action shows the answer while the view gives way.
+                    ui.busy = true;
+                    ui.prompt = None;
+                    ui.failed = false;
+                    ui.message.clear();
+                    ui.motion().leave()
+                });
+                let timer = (!delay.is_zero()).then(|| {
+                    self.handle
+                        .insert_source(Timer::from_duration(delay), |_, _, app: &mut App| {
+                            app.unlock();
+                            TimeoutAction::Drop
+                        })
+                });
+                if !matches!(timer, Some(Ok(_))) {
+                    self.unlock();
+                }
+            }
+            auth::Event::Complete { .. } => {}
         }
         self.redraw();
     }
+    /// Only an accepted PAM transaction reaches this.
+    fn unlock(&mut self) {
+        if let Some(session) = &self.session {
+            session.unlock();
+        }
+        match self.conn.roundtrip() {
+            Ok(_) => {
+                if let Some(tracker) = &self.logind {
+                    tracker.set_locked(false);
+                }
+            }
+            Err(error) => self.error = Some(error.into()),
+        }
+        self.exit = true;
+    }
     fn control(&mut self, id: usize) {
+        if self.leaving {
+            return;
+        }
         self.wake();
         if id == canopa_session_ui::input::LAYOUT_CONTROL {
             self.input.cycle();
@@ -1356,8 +1520,13 @@ impl App {
                 ui.layout = self.input.label();
             }
         } else if id == canopa_session_ui::input::REVEAL_CONTROL {
-            if let Some(ui) = &mut self.ui {
-                ui.toggle_reveal();
+            // The display in use may be gone, and the only other one is meant.
+            let surface = match (&self.active, self.surfaces.as_slice()) {
+                (None, [only]) => Some(&only.presentation_key),
+                (active, _) => active.as_ref(),
+            };
+            if let (Some(ui), Some(surface)) = (&mut self.ui, surface) {
+                ui.toggle_reveal_on(surface);
             }
         } else if self.confirmed
             && self
@@ -1367,36 +1536,82 @@ impl App {
         {
             match id {
                 UNLOCK | CHANGE_PASSWORD => self.submit_authentication(),
-                CANCEL_CHANGE => self.cancel_authentication(&fl!("lock-cancelled")),
+                STEP_BACK => self.restart_authentication(String::new()),
+                CANCEL_CHANGE => self.restart_authentication(fl!("lock-cancelled")),
                 _ => return,
             }
         }
         self.redraw();
     }
     fn submit_authentication(&mut self) {
-        if self.authentication.is_none() {
+        let ui = self.ui.as_mut().unwrap();
+        // An empty field is not an attempt at the password. A later question
+        // can expect Enter alone.
+        let blank = !self.answered
+            && !ui.hide_input
+            && ui.secret.is_empty()
+            && ui.prompt.as_ref().is_some_and(|prompt| !prompt.echo);
+        if blank {
             self.begin_authentication();
-        } else if let Some(prompt) = self.ui.as_mut().unwrap().prompt.take() {
-            let ui = self.ui.as_mut().unwrap();
-            ui.hide_input = false;
-            ui.controls.clear();
-            ui.action_labels = None;
-            // Until PAM answers, the field shows that the response is being checked.
+            return;
+        }
+        let Some(prompt) = ui.prompt.take() else {
+            return;
+        };
+        self.last_input = Instant::now();
+        if prompt.id == PROVISIONAL {
+            // PAM has not asked yet: the response answers its first question.
+            // Until then what it says, such as to touch a reader, stays.
             ui.busy = true;
+            crate::lock_ui::forget_attempt(ui);
+            self.submit_on_prompt = true;
+            self.begin_authentication();
+            return;
+        }
+        if std::mem::take(&mut ui.hide_input)
+            && let Some(panel) = &mut ui.authentication_panel
+        {
+            // What PAM works on now, rather than a password it checks.
+            panel.question = Some(fl!("lock-password-change-required"));
+        }
+        ui.controls.clear();
+        // Until PAM answers, the field shows that the response is being checked.
+        ui.busy = true;
+        ui.failed = false;
+        ui.message.clear();
+        let answer = std::mem::take(&mut ui.secret);
+        // The field keeps as many meaningless masked characters while PAM
+        // checks, so the response does not seem to vanish.
+        ui.secret
+            .push(&"x".repeat(answer.text().chars().count().min(64)));
+        self.answered = true;
+        ui.accepts_empty = true;
+        self.said.answered();
+        let sent = self
+            .authentication
+            .as_mut()
+            .is_some_and(|worker| worker.respond(prompt.id, answer).is_ok());
+        if !sent {
+            self.stop_authentication();
+            self.reject(fl!("lock-could-not-start"));
+            self.begin_authentication();
+        }
+    }
+    /// Escape empties the field, then steps back: from a later question or a
+    /// slow check to the password, and from the password to the resting view.
+    fn step_back(&mut self) {
+        let ui = self.ui.as_mut().unwrap();
+        if ui.hide_input {
+            self.restart_authentication(fl!("lock-cancelled"));
+        } else if ui.busy || self.answered {
+            self.restart_authentication(String::new());
+        } else if !ui.secret.is_empty() {
+            ui.secret.clear();
+        } else {
+            ui.failed = false;
             ui.message.clear();
-            let answer = std::mem::take(&mut ui.secret);
-            // The field keeps as many meaningless masked characters while PAM
-            // checks, so the response does not seem to vanish.
-            ui.secret
-                .push(&"x".repeat(answer.text().chars().count().min(64)));
-            if self
-                .authentication
-                .as_mut()
-                .unwrap()
-                .respond(prompt.id, answer)
-                .is_err()
-            {
-                self.cancel_authentication(&fl!("lock-failed"));
+            if self.settings.rest_after > 0 {
+                crate::lock_ui::rest(ui, self.settings.rests());
             }
         }
     }
@@ -1405,30 +1620,49 @@ impl App {
             .input
             .translate(event.raw_code, event.keysym, event.utf8.take());
         event.keysym = symbol;
-        if !self.confirmed || self.ui.is_none() {
+        if !self.confirmed || self.leaving || self.ui.is_none() {
             return;
         }
         // Waking takes the key that woke it as typing, except one that would
-        // act on the hidden form.
+        // act on the hidden form, and Space, which people press to wake.
         if self.wake()
             && matches!(
                 event.keysym,
-                Keysym::Return | Keysym::KP_Enter | Keysym::Escape
+                Keysym::Return
+                    | Keysym::KP_Enter
+                    | Keysym::Escape
+                    | Keysym::space
+                    | Keysym::Tab
+                    | Keysym::ISO_Left_Tab
+                    | Keysym::F6
             )
         {
             return;
         }
         if event.keysym == Keysym::F6 {
-            self.input.cycle();
             let ui = self.ui.as_mut().unwrap();
+            if !ui.layout_ready() {
+                return;
+            }
+            self.input.cycle();
             ui.layout = self.input.label();
             ui.can_select_layout = self.input.can_select();
-        } else if event.keysym == Keysym::Escape {
-            if self.ui.as_ref().is_some_and(|ui| !ui.secret.is_empty()) {
-                self.ui.as_mut().unwrap().secret.clear();
-            } else {
-                self.cancel_authentication(&fl!("lock-cancelled"));
+            self.redraw();
+            return;
+        }
+        match self.ui.as_mut().unwrap().focus_key(event.keysym) {
+            FocusKey::Moved => {
+                self.redraw();
+                return;
             }
+            FocusKey::Press(id) => {
+                self.control(id);
+                return;
+            }
+            FocusKey::Other => {}
+        }
+        if event.keysym == Keysym::Escape {
+            self.step_back();
         } else if matches!(event.keysym, Keysym::Return | Keysym::KP_Enter) {
             self.submit_authentication();
         } else if self
@@ -1436,15 +1670,14 @@ impl App {
             .as_ref()
             .is_some_and(|ui| ui.prompt.is_some() && !ui.hide_input)
         {
+            self.last_input = Instant::now();
             let ui = self.ui.as_mut().unwrap();
-            if let Some(edit) = self.input.edit(event.keysym) {
+            if let Some(edit) = self.input.edit(event.keysym, ui.mirrored()) {
                 ui.secret.edit(edit);
             } else {
                 ui.secret.push(&text);
-                // A new attempt replaces the previous failure.
-                if ui.failed && !text.is_empty() {
-                    ui.failed = false;
-                    ui.message.clear();
+                if !text.is_empty() {
+                    crate::lock_ui::forget_attempt(ui);
                 }
             }
         }
@@ -1452,9 +1685,56 @@ impl App {
     }
 }
 impl App {
+    /// The display in use. A response shown on another one is masked, as it
+    /// would otherwise be typed in view of a screen nobody looks at.
+    fn activate(&mut self, surface: String) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|active| *active != surface)
+            && let Some(ui) = self.ui.as_mut()
+            && ui.revealed()
+        {
+            ui.mask_response();
+            self.active = Some(surface);
+            self.redraw();
+            return;
+        }
+        self.active = Some(surface);
+    }
+    /// Leave nothing of what was typed while the computer sleeps: neither on
+    /// screen, as the last frame is the first one shown when it wakes, nor in an
+    /// attempt that could go on then.
+    fn prepare_for_sleep(&mut self) {
+        let pending = |ui: &LockUi| ui.busy || ui.hide_input;
+        if !self.leaving && (self.answered || self.ui.as_ref().is_some_and(pending)) {
+            // The first key after waking starts another.
+            self.stop_authentication();
+            self.offer_field();
+            if let Some(ui) = &mut self.ui {
+                ui.failed = false;
+                ui.message.clear();
+            }
+        }
+        let Some(ui) = self.ui.as_mut().filter(|_| !self.leaving) else {
+            return;
+        };
+        ui.mask_response();
+        ui.secret.clear();
+        if self.settings.rest_after > 0 {
+            crate::lock_ui::rest(ui, self.settings.rests());
+            // There is one frame left to show it.
+            ui.motion().settle_rest(ui.resting);
+        }
+        self.redraw();
+        self.paint();
+        let _ = self.conn.roundtrip();
+    }
     /// Show the form of a resting lock screen. Returns whether it was resting.
-    /// Any input also postpones the next rest.
+    /// Any input also postpones the next rest, and starts PAM again when the
+    /// last attempt ended while nobody was there.
     fn wake(&mut self) -> bool {
+        self.begin_authentication();
         let Some(ui) = self.ui.as_mut() else {
             return false;
         };
@@ -1462,10 +1742,13 @@ impl App {
         if let Some(timer) = self.rest_timer.take() {
             self.handle.remove(timer);
         }
-        if self.settings.rest_after == 0 {
-            return was_resting;
-        }
-        let rest_after = Duration::from_secs(self.settings.rest_after);
+        // A lock screen that never rests still masks a forgotten password.
+        let rests = self.settings.rest_after > 0;
+        let rest_after = if rests {
+            Duration::from_secs(self.settings.rest_after)
+        } else {
+            REVEALED_FOR
+        };
         self.rest_timer = self
             .handle
             .insert_source(
@@ -1474,11 +1757,21 @@ impl App {
                     let Some(ui) = app.ui.as_mut() else {
                         return TimeoutAction::Drop;
                     };
-                    // Never rest over typing or a check in progress.
-                    if !ui.secret.is_empty() || ui.busy {
+                    // Nobody is reading what they typed any more.
+                    if ui.revealed() {
+                        ui.mask_response();
+                        app.redraw();
                         return TimeoutAction::ToDuration(rest_after);
                     }
-                    ui.resting = true;
+                    if !rests {
+                        app.rest_timer = None;
+                        return TimeoutAction::Drop;
+                    }
+                    // Never rest over typing, a check in progress or a later question.
+                    if !ui.secret.is_empty() || ui.busy || ui.hide_input || app.answered {
+                        return TimeoutAction::ToDuration(rest_after);
+                    }
+                    crate::lock_ui::rest(ui, app.settings.rests());
                     app.rest_timer = None;
                     app.redraw();
                     TimeoutAction::Drop
@@ -1523,6 +1816,9 @@ impl CompositorHandler for App {
         surface: &wl_surface::WlSurface,
         _: u32,
     ) {
+        if self.wallpaper.is_some() {
+            return self.step_fade(surface);
+        }
         if let Some(record) = self
             .surfaces
             .iter_mut()
@@ -1572,9 +1868,13 @@ impl OutputHandler for App {
         _: &QueueHandle<Self>,
         output: wl_output::WlOutput,
     ) {
-        if let Some(ui) = &self.ui {
+        if let Some(ui) = &mut self.ui {
             for record in self.surfaces.iter().filter(|s| s.output == output) {
                 ui.retire_presentation(&record.presentation_key);
+                if self.active.as_ref() == Some(&record.presentation_key) {
+                    ui.mask_response();
+                    self.active = None;
+                }
             }
         }
         self.surfaces.retain(|s| s.output != output);
@@ -1685,7 +1985,14 @@ impl SeatHandler for App {
                 ThemeSpec::default(),
             )
         {
-            self.pointers.push((seat, pointer));
+            self.pointers.push((seat.clone(), pointer));
+        }
+        if self.ui.is_some()
+            && capability == Capability::Touch
+            && !self.touch.has(&seat)
+            && let Ok(touch) = self.seats.get_touch(qh, &seat)
+        {
+            self.touch.add(seat, touch);
         }
     }
     fn remove_capability(
@@ -1697,6 +2004,9 @@ impl SeatHandler for App {
     ) {
         if capability == Capability::Keyboard {
             self.remove_keyboard(&seat);
+        }
+        if capability == Capability::Touch {
+            self.touch.remove(&seat);
         }
         if capability == Capability::Pointer {
             self.redraw();
@@ -1713,6 +2023,7 @@ impl SeatHandler for App {
         self.redraw();
         self.remove_keyboard(&seat);
         self.remove_pointer(&seat);
+        self.touch.remove(&seat);
     }
 }
 impl App {
@@ -1752,11 +2063,14 @@ impl KeyboardHandler for App {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
-        _: &wl_surface::WlSurface,
+        surface: &wl_surface::WlSurface,
         _: u32,
         _: &[u32],
         _: &[Keysym],
     ) {
+        if let Some(record) = self.surfaces.iter().find(|s| s.role.surface() == surface) {
+            self.activate(record.presentation_key.clone());
+        }
     }
     fn leave(
         &mut self,
@@ -1766,6 +2080,7 @@ impl KeyboardHandler for App {
         _: &wl_surface::WlSurface,
         _: u32,
     ) {
+        self.repeat.stop(&self.handle);
     }
     fn press_key(
         &mut self,
@@ -1775,6 +2090,7 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
+        self.repeat.press(&self.handle, &event, Self::key);
         self.key(event);
     }
     fn repeat_key(
@@ -1785,7 +2101,12 @@ impl KeyboardHandler for App {
         _: u32,
         event: KeyEvent,
     ) {
-        self.key(event);
+        // From a compositor that repeats keys itself.
+        if canopa_session_ui::repeat::repeats(event.keysym) {
+            self.key(event);
+        } else {
+            drop(event.utf8.map(zeroize::Zeroizing::new));
+        }
     }
     fn release_key(
         &mut self,
@@ -1793,8 +2114,18 @@ impl KeyboardHandler for App {
         _: &QueueHandle<Self>,
         _: &wl_keyboard::WlKeyboard,
         _: u32,
-        _: KeyEvent,
+        event: KeyEvent,
     ) {
+        self.repeat.release(&self.handle, &event);
+    }
+    fn update_repeat_info(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_keyboard::WlKeyboard,
+        info: RepeatInfo,
+    ) {
+        self.repeat.pace(info);
     }
     fn update_modifiers(
         &mut self,
@@ -1858,68 +2189,75 @@ impl PointerHandler for App {
     ) {
         use canopa_session_ui::presentation::native_pointer;
         for event in events {
-            if !self.confirmed {
-                if let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer) {
-                    self.cursor_cache.set(
-                        conn,
-                        p,
-                        event,
-                        canopa_session_ui::presentation::Cursor::Default,
-                    );
-                }
-                continue;
-            }
-            let Some(record) = self
-                .surfaces
-                .iter()
-                .find(|s| s.role.surface() == &event.surface)
-            else {
-                continue;
-            };
-            let presentation_key = record.presentation_key.clone();
-            let scale = record.scale as f32;
-            {
-                use smithay_client_toolkit::seat::pointer::PointerEventKind;
-                // A click or scroll wakes a resting lock screen without
-                // reaching the form under it.
-                if matches!(
-                    event.kind,
-                    PointerEventKind::Press { .. } | PointerEventKind::Axis { .. }
-                ) && self.wake()
-                {
-                    continue;
-                }
-            }
-            for input in native_pointer(event, scale) {
-                let Some(ui) = &mut self.ui else {
-                    break;
-                };
-                let interaction = ui.pointer(&self.settings, &presentation_key, input);
-                if let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer) {
-                    self.cursor_cache.set(conn, p, event, interaction.cursor);
-                }
-                if let Some((anchor, cursor)) = interaction.selection
-                    && let Some(ui) = &mut self.ui
-                {
-                    ui.secret.set_selection(anchor, cursor);
-                }
-                for id in interaction.controls {
-                    self.control(id);
-                }
-                if interaction.selection.is_some() {
-                    self.redraw();
-                } else if interaction.redraw
-                    && let Some(record) = self
-                        .surfaces
-                        .iter_mut()
-                        .find(|r| r.presentation_key == presentation_key)
-                {
-                    record.dirty = true;
-                }
+            let cursor = self.pointed(&event.surface, |scale| native_pointer(event, scale));
+            if let Some((_, p)) = self.pointers.iter().find(|(_, p)| p.pointer() == pointer) {
+                self.cursor_cache.set(conn, p, event, cursor);
             }
         }
     }
 }
+impl App {
+    /// The pointer or a finger did something. Returns the cursor to show.
+    fn pointed(
+        &mut self,
+        surface: &wl_surface::WlSurface,
+        inputs: impl Fn(f32) -> Vec<Pointer>,
+    ) -> Cursor {
+        let mut shown = Cursor::Default;
+        if !self.confirmed || self.leaving {
+            return shown;
+        }
+        let Some(record) = self.surfaces.iter().find(|s| s.role.surface() == surface) else {
+            return shown;
+        };
+        let presentation_key = record.presentation_key.clone();
+        let inputs = inputs(record.scale as f32);
+        if inputs.iter().any(|input| matches!(input, Pointer::Press)) {
+            self.activate(presentation_key.clone());
+        }
+        // A press or scroll wakes a resting lock screen without reaching the
+        // form under it.
+        if inputs
+            .iter()
+            .any(|input| matches!(input, Pointer::Press | Pointer::Scroll { .. }))
+            && self.wake()
+        {
+            return shown;
+        }
+        // Nor does the pointer point at what a resting lock screen hides.
+        let inputs = if self.ui.as_ref().is_some_and(|ui| ui.resting) {
+            vec![Pointer::Leave]
+        } else {
+            inputs
+        };
+        for input in inputs {
+            let Some(ui) = &mut self.ui else {
+                break;
+            };
+            let interaction = ui.pointer(&self.settings, &presentation_key, input);
+            shown = interaction.cursor;
+            if let Some((anchor, cursor)) = interaction.selection {
+                ui.secret.set_selection(anchor, cursor);
+                ui.set_focus(None);
+            }
+            for id in interaction.controls {
+                self.control(id);
+            }
+            if interaction.selection.is_some() {
+                self.redraw();
+            } else if interaction.redraw
+                && let Some(record) = self
+                    .surfaces
+                    .iter_mut()
+                    .find(|r| r.presentation_key == presentation_key)
+            {
+                record.dirty = true;
+            }
+        }
+        shown
+    }
+}
+canopa_session_ui::touch_as_pointer!(App);
 impl ProvidesRegistryState for App {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry
@@ -1931,7 +2269,46 @@ impl ShmHandler for App {
         &mut self.shm
     }
 }
+/// Show an image on an output's surface. The compositor keeps the buffer's
+/// memory until it no longer needs it; this process keeps nothing.
+fn submit(
+    image: &image::RgbImage,
+    record: &mut DisplaySurface,
+    shm: &Shm,
+    qh: &QueueHandle<App>,
+) -> Result<()> {
+    let (width, height) = image.dimensions();
+    let mut pool = RawPool::new(background::dimensions(width, height)?, shm)?;
+    fade::write(image, pool.mmap(), 255);
+    let buffer = pool.create_buffer(
+        0,
+        width as i32,
+        height as i32,
+        width as i32 * 4,
+        wl_shm::Format::Xrgb8888,
+        (),
+        qh,
+    );
+    let surface = record.role.surface();
+    surface.set_buffer_scale(record.scale);
+    surface.attach(Some(&buffer), 0, 0);
+    surface.damage_buffer(0, 0, width as i32, height as i32);
+    surface.commit();
+    buffer.destroy();
+    record.shown = Some((width, height));
+    Ok(())
+}
+/// Decoding and resampling can leave large free allocator arenas. An idle daemon
+/// has no reason to retain that scratch memory for the next image.
+fn trim() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim has no preconditions.
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
 smithay_client_toolkit::delegate_compositor!(App);
+smithay_client_toolkit::delegate_subcompositor!(App);
 smithay_client_toolkit::delegate_output!(App);
 smithay_client_toolkit::delegate_seat!(App);
 smithay_client_toolkit::delegate_keyboard!(App);
@@ -1940,6 +2317,30 @@ smithay_client_toolkit::delegate_session_lock!(App);
 smithay_client_toolkit::delegate_shm!(App);
 smithay_client_toolkit::delegate_registry!(App);
 wayland_client::delegate_noop!(App:ignore wl_buffer::WlBuffer);
+
+/// An output's wallpaper behind the lock screen. An unreadable picture must
+/// never prevent locking: the theme background stands in for it.
+fn lock_background(
+    settings: &Settings,
+    name: &str,
+    width: u32,
+    height: u32,
+) -> Option<canopa_session_ui::presentation::Background> {
+    let prepare = |settings: &Settings| {
+        LockUi::wallpaper(settings, name, width, height).and_then(|wallpaper| {
+            canopa_session_ui::presentation::Background::for_lock(wallpaper, settings)
+        })
+    };
+    prepare(settings)
+        .or_else(|error| {
+            eprintln!("lock wallpaper unavailable; using the theme background: {error}");
+            let mut settings = settings.clone();
+            settings.background.image = None;
+            settings.outputs.clear();
+            prepare(&settings)
+        })
+        .ok()
+}
 
 type WidgetRuntime = canopa_session_ui::widgets::Runtime;
 fn start_widgets(settings: &Settings, updates: channel::Sender<Update>) -> Option<WidgetRuntime> {

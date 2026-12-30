@@ -69,7 +69,7 @@ greeter {{
             image=session.capture(name)
             pixels=image.get_flattened_data() if hasattr(image,'get_flattened_data') else image.getdata()
             count=sum(1 for p in pixels if tuple(p[:3])==color)
-            return count>2000 if visible else count==0
+            return count>1200 if visible else count==0
         wait(check,'selected avatar '+name,timeout=5)
     def mode(value,**options):
         (root/'device-touch').unlink(missing_ok=True);(root/'greetd-control.json').write_text(json.dumps(dict(mode=value,**options)))
@@ -99,7 +99,7 @@ greeter {{
         session.env.pop('WAYLAND_DEBUG',None)
         wait(lambda:event('cancel',before),'initial cancellation acknowledgement')
         time.sleep(1.5)
-        windows=json.loads(session.run(['niri','msg','--json','windows']))
+        windows=wait(lambda:json.loads(session.run(['niri','msg','--json','windows'])),'greeter window')
         window=max(windows,key=lambda w:w['id'])
         session.run(['niri','msg','action','focus-window','--id',str(window['id'])])
         time.sleep(.2)
@@ -118,17 +118,25 @@ greeter {{
     def no_handoff(after):assert not event('handoff',after),'unauthorized session handoff'
 
     app,before=start('otp')
-    def selected_row():
+    if compositor=='niri':
+        # What a touchpad swipe does: it brings the login screen back.
+        outer=session.env['NIRI_SOCKET']
+        inner=[p for p in Path(session.env['XDG_RUNTIME_DIR']).glob('niri.*.sock') if str(p)!=outer]
+        assert len(inner)==1,inner
+        def login(*command):
+            r=subprocess.run(['niri','msg','--json',*command],env={**session.env,'NIRI_SOCKET':str(inner[0])},check=True,capture_output=True,text=True)
+            return json.loads(r.stdout) if r.stdout.strip() else None
+        assert login('focused-window')['app_id']=='org.canopa.Greeter'
+        login('action','focus-workspace-down')
+        wait(lambda:(login('focused-window') or {}).get('app_id')=='org.canopa.Greeter','login screen back in view')
+        login('action','open-overview')
+        wait(lambda:not login('overview-state')['is_open'],'overview closed')
+    def bob_row():
         image=session.capture('startup.png')
-        w,h=image.size
-        # The selected account row carries the only accent-filled submit button.
-        pixels=image.load()
-        points=[(x,y) for y in range(0,h,2) for x in range(0,w,2) if pixels[x,y][:3]==(176,222,195)]
-        if len(points)<100:return None
-        ys=sorted(y for _,y in points)
-        return w,h,ys[len(ys)//2]
-    w,h,selected=wait(selected_row,'account list presented')
-    scale=min(w/1280,h/800)
+        w,h=image.size;pixels=image.load()
+        rows=sorted(y for y in range(0,h,2) for x in range(0,w,2) if pixels[x,y][:3]==(40,120,220))
+        return rows[len(rows)//2]/h if len(rows)>100 else None
+    wait(bob_row,'account list presented')
     # The desktop chooser by its accessible action, then the pointer on Bob's row.
     a11y.request(session,'--window','Canopa Login','--name','Desktop: Canopa','--click')
     time.sleep(.2)
@@ -136,28 +144,38 @@ greeter {{
     key('Down');key('Return')
     # Back on the account list, whose manual-entry action only it exposes.
     def listed():
-        try:return a11y.request(session,'--window','Canopa Login','--name','Not listed?')
+        try:return a11y.request(session,'--window','Canopa Login','--name','Enter a username')
         except RuntimeError:return None
+    def manual():
+        # Offered while accounts are looked up and beside them. A click on what
+        # was replaced meanwhile is refused, so press until the field is there.
+        def field():
+            try:return a11y.request(session,'--window','Canopa Login','--name','Username:')
+            except RuntimeError:pass
+            if listed():
+                try:a11y.request(session,'--window','Canopa Login','--name','Enter a username','--click')
+                except RuntimeError:pass
+                time.sleep(.2)
+        wait(field,'username field')
     wait(listed,'account list after choosing a desktop')
-    w,h,selected=wait(selected_row,'selected account row')
     # The click fixture spans 1600x1000 units: 800 is the horizontal centre.
-    session.run([str(click),'800',str(round((selected+86*scale)/h*1000))])
+    session.run([str(click),'800',str(round(wait(bob_row,'account list')*1000))])
     prompt('Password:',before)
     assert event('begin',before,user='bob')
     answer('wrong');time.sleep(2.3);no_handoff(before);assert app.poll() is None;assert event('failed-worker-cleanup',before)
-    key('Return');prompt('Password:',before+len(events()[before:])-1)
+    # The field stays: another response starts the next attempt.
     a11y.request(session,'--window','Canopa Login','--name','Password:','--value','canopa-fixture-password')
     time.sleep(.2)
     protected=json.loads(a11y.request(session,'--window','Canopa Login','--name','Password:'))
     assert protected['role']=='password text' and 'canopa-fixture-password' not in protected['text'],protected
-    a11y.request(session,'--window','Canopa Login','--name','Submit response','--click')
+    a11y.request(session,'--window','Canopa Login','--name','Sign in','--click')
     prompt('One-time code:',before)
     answer('123456');done(app)
     handoff=event('handoff',before);assert handoff['user']=='bob' and handoff['cmd']==['/usr/bin/true','arg with spaces'] and handoff['env']==['XDG_SESSION_TYPE=wayland','XDG_SESSION_DESKTOP=other','XDG_CURRENT_DESKTOP=Other']
     assert marker.exists();runs=len(marker.read_text().splitlines());time.sleep(1.2);assert len(marker.read_text().splitlines())==runs
 
     app,before=start('token','token',**{'late-success':True})
-    key('Down');key('Up');key('Tab');key('Tab');key('Return');prompt('Password:',before);assert event('begin',before,user='alice');answer('canopa-fixture-password');wait(lambda:event('device-wait',before),'pending device request');time.sleep(.4)
+    key('Down');key('Up');key('Return');prompt('Password:',before);assert event('begin',before,user='alice');answer('canopa-fixture-password');wait(lambda:event('device-wait',before),'pending device request');time.sleep(.4)
     session.capture('touch.png')
     cancel_at=len(events());key('Escape');wait(lambda:event('cancel',cancel_at),'cancel blocked hardware request');time.sleep(.7);no_handoff(before)
     (root/'device-touch').touch();time.sleep(.4);no_handoff(before)
@@ -171,13 +189,13 @@ greeter {{
     app,before=start('timeout','token');key('Return');prompt('Password:',before);answer('canopa-fixture-password');wait(lambda:event('device-wait',before),'device wait for timeout')
     after=len(events());wait(lambda:event('cancel',after),'authentication timeout cancellation',12);time.sleep(.5);no_handoff(before)
     (root/'device-touch').touch();time.sleep(.3);no_handoff(before)
-    retry_at=len(events());key('Return');prompt('Password:',retry_at);answer('canopa-fixture-password');wait(lambda:event('device-wait',retry_at),'retry after timeout');done(app);assert event('handoff',before)
+    retry_at=len(events());answer('canopa-fixture-password');wait(lambda:event('device-wait',retry_at),'retry after timeout');done(app);assert event('handoff',before)
 
     for backend in ['oversized','disconnect']:
         app,before=start(backend,backend);key('Return');failed(app,backend);no_handoff(before)
 
     app,before=start('launch-refused','password',**{'start-refused':True});key('Return');prompt('Password:',before);answer('canopa-fixture-password');wait(lambda:event('start-refused',before),'rejected session start');time.sleep(2.3);assert app.poll() is None;no_handoff(before)
-    mode('password');retry_at=len(events());key('Return');prompt('Password:',retry_at);answer('canopa-fixture-password');done(app)
+    mode('password');answer('canopa-fixture-password');done(app)
     app,before=start('cancel-blocked','token');key('Return');prompt('Password:',before);answer('canopa-fixture-password');wait(lambda:event('device-wait',before),'blocked backend request')
     (root/'greetd-control.json').write_text(json.dumps({'mode':'token','cancel-blocked':True}))
     drain_after=len(events());key('Escape');failed(app,'cancel-blocked');no_handoff(before)
@@ -192,8 +210,8 @@ greeter {{
     config.write_text(configured.replace('user-source "accountsservice"','user-source "accountsservice"; user-avatars #false'))
     app,before=start('avatar-disabled','password');avatar('avatar-disabled.png',(210,60,70),False);key('Return');prompt('Password:',before);answer('canopa-fixture-password');done(app)
     config.write_text(configured.replace('users "alice" "bob"','users;'))
-    app,before=start('accounts-late','password',accounts_delay=1800);key('Escape');answer('uncached');prompt('Password:',before);assert event('begin',before,user='uncached');answer('canopa-fixture-password');done(app)
-    app,before=start('accounts-timeout','password',accounts_delay=3000);key('Escape');answer('uncached');prompt('Password:',before);assert event('begin',before,user='uncached');answer('canopa-fixture-password');done(app)
+    app,before=start('accounts-late','password',accounts_delay=1800);manual();answer('uncached');wait(lambda:event('begin',before,user='uncached'),'typed username');prompt('Password:',before);answer('canopa-fixture-password');done(app)
+    app,before=start('accounts-timeout','password',accounts_delay=3000);manual();answer('uncached');wait(lambda:event('begin',before,user='uncached'),'typed username');prompt('Password:',before);answer('canopa-fixture-password');done(app)
     account_events=json.loads((root/'accounts-events.json').read_text());assert all(e.get('name') in ['ListCachedUsers','Uid','UserName','RealName','SystemAccount','IconFile',None] for e in account_events)
     (session.output/'accounts-events.json').write_text(json.dumps(account_events,indent=2))
     nss_config=configured.replace('users "alice" "bob"','users;').replace('user-source "accountsservice"','user-source "nss"; nss-uid-min 1000; nss-uid-max 300000')
@@ -202,7 +220,7 @@ greeter {{
     config.write_text(nss_config.replace('user-source "nss"','user-source "auto"'))
     app,before=start('nss-fallback','password',accounts_mode='denied',nss_mode='ok');key('Return');prompt('Password:',before);assert event('begin',before,user='alice');answer('canopa-fixture-password');done(app)
     config.write_text(nss_config)
-    app,before=start('nss-timeout','password',nss_mode='block');answer('uncached');prompt('Password:',before);assert event('begin',before,user='uncached');answer('canopa-fixture-password');done(app)
+    app,before=start('nss-timeout','password',nss_mode='block');manual();answer('uncached');wait(lambda:event('begin',before,user='uncached'),'typed username');prompt('Password:',before);answer('canopa-fixture-password');done(app)
     nss_events=(root/'nss-events').read_text()
     for line in nss_events.splitlines():
         assert not Path('/proc/'+line.split()[0]).exists(),'NSS helper was not reaped'

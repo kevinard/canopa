@@ -115,6 +115,9 @@ pub struct Item {
     pub name: String,
     pub width: f32,
     pub height: f32,
+    /// The height a centred region leaves for it. A taller one grows downward
+    /// first, so what is above it stays where it is.
+    pub reserve: f32,
 }
 #[derive(Clone, Debug)]
 pub struct Placement {
@@ -251,6 +254,17 @@ impl Layout {
         }
         Ok(())
     }
+    /// Whether the form is stacked under a clock in the middle, so a lock screen
+    /// can rest on that clock alone.
+    pub fn glances(&self) -> bool {
+        self.regions.iter().any(|region| {
+            let has = |name: &str| region.widgets.iter().any(|widget| widget == name);
+            !region.row
+                && region.anchor.axes().1 == 1
+                && has("authentication")
+                && (has("clock") || has("date"))
+        })
+    }
     pub fn plan(&self, width: f32, height: f32, scale: f32, items: &[Item]) -> Vec<Placement> {
         let margin = (self.margin * scale).min(width / 8.).min(height / 8.);
         let available_w = (width - 2. * margin).max(1.);
@@ -282,6 +296,12 @@ impl Layout {
                 .min(1.);
             w *= fit;
             h *= fit;
+            // What a column's items take beyond their reserve.
+            let extra = if region.row {
+                0.
+            } else {
+                items.iter().map(|i| i.height - i.reserve).sum::<f32>() * fit
+            };
             let (ax, ay) = region.anchor.axes();
             let x = (match ax {
                 0 => margin,
@@ -291,7 +311,7 @@ impl Layout {
                 .clamp(margin, (width - margin - w).max(margin));
             let y = (match ay {
                 0 => margin,
-                1 => (height - h) / 2.,
+                1 => (height - h + extra) / 2.,
                 _ => height - margin - h,
             } + region.y * scale)
                 .clamp(margin, (height - margin - h).max(margin));
@@ -351,26 +371,31 @@ mod tests {
                 name: "clock".into(),
                 width: 180.,
                 height: 80.,
+                reserve: 80.,
             },
             Item {
                 name: "date".into(),
                 width: 200.,
                 height: 24.,
+                reserve: 24.,
             },
             Item {
                 name: "authentication".into(),
                 width: 320.,
                 height: 170.,
+                reserve: 170.,
             },
             Item {
                 name: "battery".into(),
                 width: 70.,
                 height: 24.,
+                reserve: 24.,
             },
             Item {
                 name: "keyboard".into(),
                 width: 100.,
                 height: 24.,
+                reserve: 24.,
             },
         ];
         for (w, h) in [(320., 240.), (640., 480.), (1920., 1080.), (3840., 2160.)] {

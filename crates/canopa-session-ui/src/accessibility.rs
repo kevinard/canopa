@@ -1,5 +1,8 @@
 //! Native AT-SPI presentation. Hidden responses never enter a published tree.
-use crate::{secret::Secret, view::SessionView};
+use crate::{
+    secret::Secret,
+    view::{ControlKind, SessionView},
+};
 use accesskit::{
     Action, ActionData, ActionHandler, ActionRequest, ActivationHandler, DeactivationHandler, Live,
     Node, NodeId, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
@@ -33,6 +36,7 @@ struct Meaning {
     hidden: bool,
     busy: bool,
     controls: Vec<(usize, String, bool, bool)>,
+    focus: Option<usize>,
     layout: Option<String>,
 }
 struct Published {
@@ -68,7 +72,7 @@ impl ActionHandler for Handler {
             .meaning
             .prompt
             .as_ref()
-            .filter(|_| !state.meaning.hidden);
+            .filter(|_| !state.meaning.hidden && !state.meaning.busy);
         let operation = match request.action {
             Action::SetValue if request.target_node == INPUT && input.is_some() => {
                 let Some(value) = value else {
@@ -205,7 +209,8 @@ impl Accessibility {
         focused: bool,
     ) {
         let visible = |name: &str| {
-            settings.widgets.iter().any(|n| n == name)
+            // The clock and date are part of the layout, not optional widgets.
+            (matches!(name, "clock" | "date") || settings.widgets.iter().any(|n| n == name))
                 // One accessibility tree represents every lock surface. Do not
                 // read out a widget the user chose to hide on any monitor.
                 && !settings.hidden_widgets.values().flatten().any(|n| n == name)
@@ -223,14 +228,23 @@ impl Accessibility {
                 .filter(|(name, _)| visible(name))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
-            prompt: view.prompt.as_ref().map(|p| (p.id, p.text.clone(), p.echo)),
-            hidden: view.hide_input,
+            prompt: view.prompt.as_ref().map(|p| {
+                let asked = if p.is_password() {
+                    crate::password_prompt()
+                } else {
+                    p.text.clone()
+                };
+                (p.id, asked, p.echo)
+            }),
+            // An account waiting for one action has no field to edit.
+            hidden: view.hide_input || !view.has_field(),
             busy: view.busy,
             controls: view
                 .controls
                 .iter()
-                .map(|c| (c.id, c.label.clone(), c.selected, c.enabled))
+                .map(|c| (c.id, c.label.clone(), c.selected, view.ready(c).enabled))
                 .collect(),
+            focus: view.focused(),
             layout: None,
         };
         if view.can_reveal() {
@@ -245,12 +259,12 @@ impl Accessibility {
                 true,
             ));
         }
-        if view.can_select_layout {
+        if view.offers_layout() {
             meaning.controls.push((
                 crate::input::LAYOUT_CONTROL,
                 fl!("session-keyboard-layout", layout = view.layout.as_str()),
                 false,
-                true,
+                view.layout_ready(),
             ));
             meaning.layout = Some(view.layout.clone());
         }
@@ -264,16 +278,25 @@ impl Accessibility {
                 Role::PasswordInput
             });
             node.set_label(prompt.clone());
-            node.set_description(if view.caps {
+            let description = if view.caps {
                 fl!(
                     "session-input-description-caps",
                     layout = view.layout.as_str()
                 )
             } else {
                 fl!("session-input-description", layout = view.layout.as_str())
+            };
+            // Rules for what is typed, shown under the field.
+            node.set_description(match view.custom.get("field-hint") {
+                Some(rules) => format!("{rules}. {description}"),
+                None => description,
             });
-            node.add_action(Action::SetValue);
-            node.add_action(Action::SetTextSelection);
+            if view.busy {
+                node.set_read_only();
+            } else {
+                node.add_action(Action::SetValue);
+                node.add_action(Action::SetTextSelection);
+            }
             node.set_children([TEXT]);
             let value = if *echo {
                 view.secret.text().to_owned()
@@ -307,25 +330,60 @@ impl Accessibility {
                     character_index: index(view.secret.cursor()),
                 },
             });
-            children.push(INPUT);
             nodes.push((INPUT, node));
             nodes.push((TEXT, text));
         }
-        for (index, (_, value)) in view
-            .custom
+        // A dialog reads as it looks: what is asked, by whom, the facts, and
+        // then the field.
+        let panel = view.authentication_panel.as_ref();
+        let written = panel.map_or_else(Vec::new, |panel| panel.written());
+        let notifications = view
+            .notifications
             .iter()
-            .filter(|(name, _)| visible(name))
+            .filter(|_| visible("notifications"));
+        let media = view.media.iter().filter(|_| visible("media"));
+        // What others read at a glance: the time, the date and the battery.
+        let glance = view
+            .clock_texts()
+            .into_iter()
+            .chain(view.battery_text().map(|text| ("battery", text)))
+            .chain(view.weather_text().map(|text| ("weather", text)))
+            .filter(|(name, _)| visible(name));
+        let passive = notifications
+            .flat_map(|text| text.lines())
+            .map(str::to_owned)
+            .chain(media.map(|now| match now.artist.as_str() {
+                "" => now.title.clone(),
+                artist => format!("{} · {artist}", now.title),
+            }))
+            .chain(glance.map(|(_, text)| text));
+        for (index, value) in written
+            .into_iter()
+            .chain(
+                settings
+                    .widgets
+                    .iter()
+                    .filter(|name| visible(name))
+                    .filter_map(|name| view.custom.get(name).cloned()),
+            )
+            .chain(passive)
             .enumerate()
         {
             let id = NodeId(1000 + index as u64);
             let mut node = Node::new(Role::Label);
-            node.set_value(value.clone());
+            node.set_value(value);
             children.push(id);
             nodes.push((id, node));
         }
+        if input.is_some() {
+            children.push(INPUT);
+        }
         let mut status = Node::new(Role::Status);
         status.set_label(if view.failed {
-            fl!("session-status-error", message = view.message.as_str())
+            fl!(
+                "session-status-error",
+                message = view.message.trim_end_matches('.')
+            )
         } else {
             view.message.clone()
         });
@@ -339,11 +397,22 @@ impl Accessibility {
             children.push(NodeId(3));
             nodes.push((NodeId(3), user));
         }
-        let (submit, cancel) = view
-            .action_labels
-            .clone()
-            .unwrap_or_else(|| (fl!("session-action-submit"), fl!("session-action-cancel")));
-        for (id, label) in [(6, submit), (7, cancel)] {
+        // Keyboard actions with a button of their own are not repeated: a
+        // dialog has both, and a list or a question has only its own.
+        let dialog = panel.is_some_and(|panel| panel.dialog);
+        let submits = view
+            .controls
+            .iter()
+            .any(|control| view.primary_control == Some(control.id));
+        let field = input.is_some() && !dialog;
+        let cancels = (view.controls.iter()).any(|control| control.kind == ControlKind::Cancel);
+        for (id, label) in [
+            (field && !submits).then(|| (6, fl!("session-action-submit"))),
+            (field && !cancels).then(|| (7, fl!("session-action-cancel"))),
+        ]
+        .into_iter()
+        .flatten()
+        {
             let mut node = Node::new(Role::Button);
             node.set_label(label);
             node.add_action(Action::Click);
@@ -358,9 +427,14 @@ impl Accessibility {
                 node.set_selected(true);
             }
             if let Some(panel) = &view.authentication_panel {
+                // Accounts to authorize as can share a name.
+                let account = || match &view.controls.iter().find(|c| c.id == *control)?.kind {
+                    ControlKind::Account { detail, .. } if panel.dialog => detail.as_ref(),
+                    _ => None,
+                };
                 match (
                     panel.checked_control == Some(*control),
-                    panel.choice_details.get(control),
+                    panel.choice_details.get(control).or_else(account),
                 ) {
                     (true, Some(detail)) => node.set_description(fl!(
                         "session-current-selection-detail",
@@ -376,17 +450,27 @@ impl Accessibility {
             } else {
                 node.set_disabled();
             }
-            children.push(id);
+            // Showing the response belongs to the field, as with Tab.
+            let field = children.iter().position(|child| *child == INPUT);
+            match field.filter(|_| *control == crate::input::REVEAL_CONTROL) {
+                Some(field) => children.insert(field + 1, id),
+                None => children.push(id),
+            }
             nodes.push((id, node));
         }
         let update = tree(
             title,
             nodes,
             children,
-            if input.is_some() && focused {
-                INPUT
-            } else {
-                ROOT
+            match meaning.focus {
+                _ if !focused => ROOT,
+                Some(focus) => meaning
+                    .controls
+                    .iter()
+                    .position(|(id, ..)| *id == focus)
+                    .map_or(ROOT, |index| NodeId(10 + index as u64)),
+                None if input.is_some() => INPUT,
+                None => ROOT,
             },
         );
         let mut state = self.published.lock().unwrap();

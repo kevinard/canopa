@@ -27,7 +27,7 @@ typedef struct _CanopaAgent {
     gulong cancel_id;
     PolkitAgentSession *session;
     PolkitIdentity *identities[32];
-    uint32_t uids[32], count, selected, attempts;
+    uint32_t uids[32], count, selected;
     uint64_t generation, prompt;
     gboolean awaiting, ending, ready, stopping;
     gint64 retry_after;
@@ -63,10 +63,13 @@ static void stop_session(CanopaAgent *a) {
         g_object_unref(s);
     }
 }
+static void clear_deadline(CanopaAgent *a) {
+    if (a->deadline) { GSource *s=g_main_context_find_source_by_id(a->context,a->deadline); if (s) g_source_destroy(s); a->deadline=0; }
+}
 static void finish(CanopaAgent *a, gboolean finished) {
     if (!a->task || a->ending) return;
     a->ending=TRUE;
-    if (a->deadline) { GSource *s=g_main_context_find_source_by_id(a->context,a->deadline); if (s) g_source_destroy(s); a->deadline=0; }
+    clear_deadline(a);
     if (a->cancel_id) { g_signal_handler_disconnect(a->cancel,a->cancel_id); a->cancel_id=0; }
     stop_session(a);
     if (finished) g_task_return_boolean(a->task,TRUE);
@@ -80,6 +83,12 @@ static void finish(CanopaAgent *a, gboolean finished) {
 }
 static void cancelled(GCancellable *cancel G_GNUC_UNUSED, gpointer data) { finish(data,FALSE); }
 static gboolean expired(gpointer data) { CanopaAgent *a=data; a->deadline=0; finish(a,FALSE); return G_SOURCE_REMOVE; }
+/* Counted from the start of the request, and again from each key. */
+static void arm_deadline(CanopaAgent *a) {
+    clear_deadline(a);
+    GSource *timer=g_timeout_source_new_seconds(a->timeout);
+    g_source_set_callback(timer,expired,a,NULL); a->deadline=g_source_attach(timer,a->context); g_source_unref(timer);
+}
 static gboolean valid_text(const char *s, size_t maximum) {
     return s && strlen(s)<=maximum && g_utf8_validate(s,-1,NULL);
 }
@@ -148,10 +157,9 @@ static void completed(PolkitAgentSession *s, gboolean gained, gpointer data) {
     CanopaAgent *a=data;
     if (s!=a->session || !a->task) return;
     if (gained) { finish(a,TRUE); return; }
-    stop_session(a); a->attempts++;
-    /* A completed conversation is not an authorization receipt. Let the
-     * authority report denial when all attempts failed without a receipt. */
-    if (a->attempts>=3) { finish(a,TRUE); return; }
+    /* PAM limits the attempts; the request ends when it is cancelled or its
+     * time is up. */
+    stop_session(a);
     a->retry_after=g_get_monotonic_time()+2*G_USEC_PER_SEC;
     emit(a,5,"Authentication failed. Try again.",FALSE);
 }
@@ -194,11 +202,10 @@ static void begin(PolkitAgentListener *listener, const gchar *action, const gcha
         g_task_return_new_error(task,POLKIT_ERROR,POLKIT_ERROR_FAILED,"No supported identities");
         g_object_unref(task); return;
     }
-    a->generation++; a->prompt=0; a->attempts=0; a->retry_after=0;
+    a->generation++; a->prompt=0; a->retry_after=0;
     a->task=task; a->cookie=g_strdup(cookie); a->cancel=cancel ? g_object_ref(cancel) : g_cancellable_new();
     a->cancel_id=g_signal_connect(a->cancel,"cancelled",G_CALLBACK(cancelled),a);
-    GSource *timer=g_timeout_source_new_seconds(a->timeout);
-    g_source_set_callback(timer,expired,a,NULL); a->deadline=g_source_attach(timer,a->context); g_source_unref(timer);
+    arm_deadline(a);
     uint32_t subject_pid=0;
     const char *pid=details ? polkit_details_lookup(details,"polkit.subject-pid") : NULL;
     if (pid && *pid && strnlen(pid,11)<=10 && strspn(pid,"0123456789")==strlen(pid)) {
@@ -279,6 +286,7 @@ static gboolean dispatch(gpointer data) {
     if (d->action==0) { stop_signal(a); return G_SOURCE_REMOVE; }
     if (!a->task || d->generation!=a->generation) return G_SOURCE_REMOVE;
     if (d->action==1) finish(a,FALSE);
+    else if (d->action==4) arm_deadline(a);
     else if (d->action==2 && d->prompt==a->prompt) start_session(a,d->index);
     else if (d->action==3 && d->prompt==a->prompt && a->awaiting && a->session) {
         a->awaiting=FALSE; polkit_agent_session_response(a->session,d->response);

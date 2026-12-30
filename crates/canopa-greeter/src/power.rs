@@ -3,12 +3,17 @@ use std::time::Duration;
 use zbus::{Connection, Proxy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Suspend,
     Shutdown,
     Restart,
 }
 impl Action {
+    /// In the order the power options show them.
+    pub const ALL: [Self; 3] = [Self::Suspend, Self::Shutdown, Self::Restart];
+
     pub fn label(self) -> String {
         match self {
+            Self::Suspend => fl!("greeter-suspend"),
             Self::Shutdown => fl!("greeter-shut-down"),
             Self::Restart => fl!("greeter-restart"),
         }
@@ -17,9 +22,14 @@ impl Action {
     pub fn confirm_label(self) -> String {
         self.label()
     }
+    /// Whether it ends the sessions of people who are logged in.
+    pub fn ends_sessions(self) -> bool {
+        self != Self::Suspend
+    }
     /// The confirmation's heading: the question itself.
     pub fn question(self) -> String {
         match self {
+            Self::Suspend => self.label(),
             Self::Shutdown => fl!("greeter-shut-down-question"),
             Self::Restart => fl!("greeter-restart-question"),
         }
@@ -27,18 +37,37 @@ impl Action {
     /// The question asked before the action.
     pub fn warning(self) -> String {
         match self {
+            Self::Suspend => String::new(),
             Self::Shutdown => fl!("greeter-shut-down-warning"),
             Self::Restart => fl!("greeter-restart-warning"),
         }
     }
+    /// While the system carries it out.
+    pub fn pending(self) -> String {
+        match self {
+            Self::Suspend => fl!("greeter-suspending"),
+            Self::Shutdown => fl!("greeter-shutting-down"),
+            Self::Restart => fl!("greeter-restarting"),
+        }
+    }
+    /// When the system did not.
+    pub fn failed(self) -> String {
+        match self {
+            Self::Suspend => fl!("greeter-suspend-failed"),
+            Self::Shutdown => fl!("greeter-shut-down-failed"),
+            Self::Restart => fl!("greeter-restart-failed"),
+        }
+    }
     fn can(self) -> &'static str {
         match self {
+            Self::Suspend => "CanSuspend",
             Self::Shutdown => "CanPowerOff",
             Self::Restart => "CanReboot",
         }
     }
     fn method(self) -> &'static str {
         match self {
+            Self::Suspend => "Suspend",
             Self::Shutdown => "PowerOff",
             Self::Restart => "Reboot",
         }
@@ -46,15 +75,22 @@ impl Action {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Capabilities {
+    pub suspend: bool,
     pub shutdown: bool,
     pub restart: bool,
+    /// Someone is logged in and could lose work, so stopping asks first.
+    pub sessions: bool,
 }
 impl Capabilities {
     pub fn allows(self, action: Action) -> bool {
         match action {
+            Action::Suspend => self.suspend,
             Action::Shutdown => self.shutdown,
             Action::Restart => self.restart,
         }
+    }
+    pub fn any(self) -> bool {
+        Action::ALL.into_iter().any(|action| self.allows(action))
     }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +129,20 @@ async fn allowed(manager: &Proxy<'_>, action: Action) -> bool {
     .await
     .is_ok_and(|r| r.is_ok_and(|s| s == "yes"))
 }
+/// Whether a person, not a system account such as the greeter's, is logged in.
+/// Without an answer, assume so.
+async fn sessions(manager: &Proxy<'_>) -> bool {
+    type Users = Vec<(u32, String, zbus::zvariant::OwnedObjectPath)>;
+    let users = tokio::time::timeout(
+        Duration::from_secs(2),
+        manager.call::<_, _, Users>("ListUsers", &()),
+    )
+    .await;
+    match users {
+        Ok(Ok(users)) => users.iter().any(|(uid, ..)| (1000..65534).contains(uid)),
+        _ => true,
+    }
+}
 impl Worker {
     pub fn start(mut notify: impl FnMut(Update) + Send + 'static) -> Self {
         let (commands, mut requests) = tokio::sync::mpsc::channel::<Action>(1);
@@ -118,7 +168,7 @@ impl Worker {
                     let mut last=None;
                     loop {
                         let capabilities=tokio::select! {_=&mut stopped=>return,result=async {
-                            Capabilities{shutdown:allowed(&manager,Action::Shutdown).await,restart:allowed(&manager,Action::Restart).await}
+                            Capabilities{suspend:allowed(&manager,Action::Suspend).await,shutdown:allowed(&manager,Action::Shutdown).await,restart:allowed(&manager,Action::Restart).await,sessions:sessions(&manager).await}
                         }=>result};
                         if last!=Some(capabilities) {notify(Update::Capabilities(capabilities));last=Some(capabilities);}
                         tokio::select! {biased;

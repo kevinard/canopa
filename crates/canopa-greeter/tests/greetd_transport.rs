@@ -57,7 +57,7 @@ fn failed_password_retries_then_hands_off_to_real_greetd() {
                     })
                     .unwrap();
             }
-            Kind::Failed(_) => {
+            Kind::Refused => {
                 assert_eq!(event.generation, 1);
                 assert!(!failed);
                 failed = true;
@@ -97,7 +97,7 @@ fn failed_password_retries_then_hands_off_to_real_greetd() {
                 std::fs::write(root.join("greeter-finished"), b"ok").unwrap();
                 break;
             }
-            Kind::Fatal => panic!("real greetd transport failed"),
+            Kind::Failed(_) | Kind::Fatal => panic!("real greetd transport failed"),
             Kind::Cancelled(_) => panic!("unexpected cancellation"),
             Kind::Message { .. } => {}
         }

@@ -82,31 +82,28 @@ def verify(binary,session):
     before=request(uids=[1000],message='Change DNS servers',details={'polkit.subject-pid':str(subject.pid)},
                    publisher='Fixture Network Settings')
     a11y.request(session,'--window','Canopa Authorization','--name','Account: Alice Example')
-    a11y.request(session,'--window','Canopa Authorization','--name',f'Process {subject.pid}')
-    a11y.request(session,'--window','Canopa Authorization','--name','Fixture Network Settings')
-    a11y.request(session,'--window','Canopa Authorization','--name',f'Requested by Not an installed program\n{requester}\nIt calls itself “nm-connection-editor”')
+    for text in ('Not an installed program',str(requester),'It calls itself “nm-connection-editor”'):
+        a11y.request(session,'--window','Canopa Authorization','--name',text)
     shot=session.capture('identity-avatar.png').convert('RGB')
     assert sum(r>180 and g<80 and b<100 for r,g,b in shot.getdata())>100, 'identity avatar absent'
     lookups=[e['uid'] for e in json.loads((root/'accounts-events.json').read_text()) if e.get('event')=='find-user']
     assert lookups == [1000], lookups
     a11y.request(session,'--window','Canopa Authorization','--name','Request details','--click')
     a11y.request(session,'--window','Canopa Authorization','--name','Back','--click')
-    a11y.request(session,'--window','Canopa Authorization','--name','Administrator password')
+    a11y.request(session,'--window','Canopa Authorization','--name','Your password')
     answer('canopa-fixture-password');done(before)
     before=request('otp');session.capture('password.png')
-    a11y.request(session,'--window','Canopa Authorization','--name','Administrator password','--value','canopa-fixture-password')
+    a11y.request(session,'--window','Canopa Authorization','--name','Your password','--value','canopa-fixture-password')
     time.sleep(.2)
-    protected=json.loads(a11y.request(session,'--window','Canopa Authorization','--name','Administrator password'))
+    protected=json.loads(a11y.request(session,'--window','Canopa Authorization','--name','Your password'))
     assert protected['role']=='password text' and 'canopa-fixture-password' not in protected['text'],protected
-    a11y.request(session,'--window','Canopa Authorization','--name','Submit response','--click')
+    a11y.request(session,'--window','Canopa Authorization','--name','Authorize','--click')
     wait(lambda:sum(line.startswith('accepted') for line in native_events())>=1,'first factor');time.sleep(.4);session.capture('otp.png');answer('123456');done(before)
-    before=request(uids=[0,os.getuid()]);session.run([str(keyboard),'type','discarded']);key('Tab');time.sleep(.4);answer('canopa-fixture-password');done(before);assert any(e['event']=='receipt' and e['uid']==0 for e in events()[before:])
+    before=request(uids=[0,os.getuid()]);session.run([str(keyboard),'type','discarded']);a11y.request(session,'--window','Canopa Authorization','--name','Account: Root','--click');time.sleep(.4);answer('canopa-fixture-password');done(before);assert any(e['event']=='receipt' and e['uid']==0 for e in events()[before:])
     before=request();rejected=sum(line.startswith('rejected ') for line in native_events());answer('wrong')
     wait(lambda:sum(line.startswith('rejected ') for line in native_events())>rejected,'first password rejected')
-    time.sleep(2.3);started=sum(line.startswith('initiate ') for line in native_events());key('Return')
-    wait(lambda:sum(line.startswith('initiate ') for line in native_events())>started,'retry session started')
-    a11y.request(session,'--window','Canopa Authorization','--name','Administrator password')
-    answer('canopa-fixture-password');done(before)
+    # The next response can be given at once; it is sent when polkit asks again.
+    time.sleep(.4);answer('canopa-fixture-password');done(before)
     before=request(message='A long authorization description. '*12);key('Next');session.capture('details.png');key('Next');key('Prior');key('Return');answer('canopa-fixture-password');done(before)
     before=request('device');session.capture('device.png');assert not any(line.startswith('accepted') for line in native_events()[-1:]);(root/'polkit-touch').touch();done(before)
     before=request('late');key('Escape');done(before,False)

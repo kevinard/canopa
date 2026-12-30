@@ -8,17 +8,13 @@ polkit-title = Canopa Authorization
 # Window title.
 polkit-window-title = Authentication required
 polkit-heading = Authorize system change
-# Shown below the heading.
+# Shown below the heading when it is not the person’s own approval.
 polkit-subtitle = This change needs administrator permission
 polkit-request-details = Request details
-polkit-details-hint = Details · Page Up/Down: page · Enter: back
-polkit-retry = Retry
 polkit-authenticate = Authorize
 polkit-cancel = Cancel
 polkit-policy-details = Request details
 polkit-back-to-authentication = Back
-# $page of $count pages of request details.
-polkit-next-page = Next page ({ $page }/{ $count })
 polkit-waiting-for-authentication = Waiting for authentication…
 polkit-failed = Incorrect password. Try again.
 polkit-cancelling = Cancelling authentication…
@@ -32,10 +28,6 @@ polkit-identity = { $username } (UID { $uid })
 polkit-identity-named = { $name } · { $username } (UID { $uid })
 # The process that asked. $pid is a process ID.
 polkit-process = Process { $pid }
-polkit-request-subject = Request subject: Process { $pid }
-polkit-request-subject-named = Request subject: { $name } (process { $pid })
-# $publisher is the vendor of the polkit policy.
-polkit-policy-publisher = Policy publisher: { $publisher }
 # Sample request in rendered previews, standing in for polkit's own text.
 polkit-preview-message = Change DNS servers
 polkit-preview-prompt = Password:
@@ -46,21 +38,24 @@ polkit-fact-action = Policy action ID
 polkit-fact-account = Account
 polkit-fact-requester = Requested by
 polkit-fact-publisher = Policy source
-# A requesting process with its application name.
 polkit-checking = Checking…
-polkit-requested-by = Requested by { $name }
 # The card about the requesting program.
 # $package is the name of a software package.
-polkit-program-package = Installed by { $package }
-polkit-program-installed = Installed for every user
+polkit-program-package = From the package { $package }
+polkit-program-installed = Installed on this computer
 # For Python, a shell and other programs that run scripts.
 polkit-program-scripts = It can run any script, so check what you started
 polkit-program-replaced = Updated or removed since it started
 polkit-program-other = Not an installed program
 polkit-program-unknown = Unknown program
+# Under a program that gives no name.
+polkit-program-unexplained = Cancel if you did not start this
 # $name is what the program calls itself.
 polkit-program-claims = It calls itself “{ $name }”
 polkit-admin-required = Administrator account
 # Label of the password field when PAM asks for a plain password.
 polkit-admin-password = Administrator password
-polkit-password-hint = Your password is used only to approve this change
+# The field's label when the account is the person's own.
+polkit-your-password = Your password
+# The same label when there is no room to show the account above it.
+polkit-password-for = Password for { $name }

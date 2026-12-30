@@ -96,7 +96,9 @@ fn run() -> Result<()> {
         return Ok(());
     }
     if let Some(Operation::InternalReportDisplay { ref socket }) = cli.command {
-        return compositor::report_display(socket);
+        compositor::report_display(socket)?;
+        compositor::keep_in_view();
+        return Ok(());
     }
     if let Some(Operation::InternalNssUsers { ref policy }) = cli.command {
         let accounts = canopa_greeter::nss::helper(policy)?;

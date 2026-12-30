@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
 };
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slideshow {
     pub directory: PathBuf,
@@ -17,7 +17,7 @@ pub struct Slideshow {
     pub output: Option<String>,
     pub fit: Fit,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Saved {
     version: u32,
@@ -34,6 +34,16 @@ impl Default for Saved {
             slideshow: None,
         }
     }
+}
+/// The choices over the configuration.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choices {
+    /// What the daemon restores when it starts again.
+    pub saved: Saved,
+    /// What the displays have now: also temporary pictures, and the one a
+    /// running slideshow is at.
+    pub live: Saved,
 }
 fn image_valid(bg: &Background) -> bool {
     bg.image.as_deref().is_none_or(path_valid)
@@ -94,6 +104,21 @@ impl Saved {
         ensure!(bytes.len() <= 512 * 1024, "wallpaper state exceeds budget");
         canopa_file::private_state::write(path, &bytes)?;
         Ok(())
+    }
+    /// Without the pictures a running slideshow changes by itself.
+    pub fn settled(&self) -> Self {
+        let mut settled = self.clone();
+        match self.slideshow.as_ref().map(|show| &show.output) {
+            Some(Some(name)) => {
+                settled.outputs.remove(name);
+            }
+            Some(None) => {
+                settled.background = None;
+                settled.outputs.clear();
+            }
+            None => {}
+        }
+        settled
     }
     pub fn apply(&self, base: &Settings) -> Settings {
         let mut settings = base.clone();

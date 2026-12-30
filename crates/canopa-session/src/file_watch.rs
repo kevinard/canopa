@@ -109,10 +109,6 @@ impl Observer {
             thread: Some(thread),
         }
     }
-    pub fn set(&self, targets: Vec<Target>) {
-        let baseline = snapshot(&targets);
-        self.admitted(targets, baseline);
-    }
     pub fn admitted(&self, targets: Vec<Target>, baseline: Snapshot) {
         self.request.send_replace(Request { targets, baseline });
     }

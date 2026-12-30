@@ -69,6 +69,12 @@ window-rule {
     match app-id="^org\\.canopa\\.(Pinentry|Keyring|Polkit|Portal)$"
     open-floating true
 }
+// The wallpaper picker changes the desktop as you choose: float it so the
+// desktop stays in view around it.
+window-rule {
+    match app-id="^org\\.canopa\\.WallpaperPicker$"
+    open-floating true
+}
 // Authentication and passphrase prompts take focus. A bright focus border would
 // compete with their default action: a faint neutral edge and a deeper shadow
 // separate them from the desktop instead.

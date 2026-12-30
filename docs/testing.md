@@ -145,7 +145,7 @@ describes the fixtures, compositor selection and requirements in detail, and
 `python3 scripts/check-desktop-runner.py` checks that a machine has the tools.
 
 Session rendering changes need native runs with the default backend and with
-`ICED_BACKEND=tiny-skia`. Use `verify-greeter.py`, `verify-polkit.py`,
+`ICED_BACKEND=tiny-skia` (dialogs, which default to it: with `ICED_BACKEND=wgpu`). Use `verify-greeter.py`, `verify-polkit.py`,
 `verify-pinentry.py`, `verify-session-tools.py` and `verify-wallpaper-followups.py`
 for login, authorization, PIN, lock and picker coverage, each with a fresh output
 directory. The wallpaper followups also authenticate while one monitor stays

@@ -172,6 +172,16 @@ niri-ipc = { git = "https://github.com/kevinard/niri", rev = "f1a11e6fa47915500f
 debug = "line-tables-only"
 incremental = true
 
+# Decoding a 4K picture takes seconds without optimization: development builds of
+# the wallpaper, lock screen and thumbnails would not behave like Canopa.
+[profile.dev.package]
+fast_image_resize.opt-level = 3
+fdeflate.opt-level = 3
+image.opt-level = 3
+miniz_oxide.opt-level = 3
+png.opt-level = 3
+zune-jpeg.opt-level = 3
+
 # Opt in when inspecting variables/types with a debugger. This uses
 # target/debugging/ and leaves the ordinary development cache intact.
 [profile.debugging]

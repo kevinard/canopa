@@ -72,8 +72,11 @@ fn arc(cx: f32, cy: f32, r: f32, from: f32, to: f32) -> Vec<(f32, f32)> {
 fn dynamic_paths(emblem: Emblem) -> Option<Vec<Vec<(f32, f32)>>> {
     Some(match emblem {
         Emblem::Restart => vec![
-            arc(12., 12., 7.5, -60., 250.),
-            vec![(15.2, 2.9), (15.75, 5.5), (13.2, 6.4)],
+            // Two arrows chasing each other, unlike the power symbol's one gap.
+            arc(12., 12., 7.5, -165., -20.),
+            vec![(19.7, 5.2), (19.05, 9.43), (14.9, 8.7)],
+            arc(12., 12., 7.5, 15., 160.),
+            vec![(4.3, 18.8), (4.95, 14.57), (9.1, 15.3)],
         ],
         Emblem::CapsLock => vec![
             vec![
@@ -94,10 +97,8 @@ fn dynamic_paths(emblem: Emblem) -> Option<Vec<Vec<(f32, f32)>>> {
             vec![(12., 16.4), (12., 16.6)],
         ],
         Emblem::Moon => {
-            let mut path = arc(12., 12., 8.5, 55., 335.);
-            let mut inner = arc(15.2, 8.6, 7., 135., 252.);
-            inner.reverse();
-            path.extend(inner);
+            let mut path = arc(12., 12., 9., 5., 265.);
+            path.extend(arc(16.8, 7.2, 7., 216.6, 53.4));
             vec![path]
         }
         Emblem::Selected => vec![
@@ -237,7 +238,7 @@ pub(super) fn emblem(
         Emblem::Chevron => &[&[(9., 6.), (15., 12.), (9., 18.)]],
         Emblem::ChevronBack => &[&[(15., 6.), (9., 12.), (15., 18.)]],
         Emblem::Check => &[&[(5., 12.), (10., 17.), (19., 7.)]],
-        Emblem::ChevronDown => &[&[(6., 9.), (12., 15.), (18., 9.)]],
+        Emblem::ChevronDown => &[&[(5., 8.5), (12., 15.5), (19., 8.5)]],
         Emblem::Eye => &[
             &[
                 (2.0, 12.0),

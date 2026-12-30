@@ -23,17 +23,20 @@ name = "canopa-night-light"
 path = "src/bin/night_light.rs"
 
 [dependencies]
+canopa-assets.workspace = true
 canopa-services.workspace = true
 canopa-i18n.workspace = true
 canopa-session-ui.workspace = true
 canopa-widgets.workspace = true
 futures-util.workspace = true
+iced = { workspace = true, features = ["tiny-skia", "svg"] }
 tokio = { workspace = true, features = ["process"] }
 zbus.workspace = true
 anyhow.workspace = true
 canopa-config.workspace = true
 canopa-file.workspace = true
 canopa-theme.workspace = true
+canopa-ui = { workspace = true, features = ["accessibility"] }
 chrono.workspace = true
 clap.workspace = true
 image.workspace = true

@@ -35,6 +35,8 @@ pub struct Background {
     dimensions: (u32, u32),
     /// The clearer picture a resting lock screen fades to.
     rest: Option<iced::widget::image::Handle>,
+    /// The desktop's own picture: what the surface appears from and leaves to.
+    clear: Option<iced::widget::image::Handle>,
 }
 fn rgba_handle(image: image::RgbImage) -> iced::widget::image::Handle {
     let (width, height) = image.dimensions();
@@ -48,14 +50,28 @@ impl Background {
             handle: rgba_handle(image),
             dimensions,
             rest: None,
+            clear: None,
         }
     }
-    /// A background with the picture shown while the surface rests.
-    pub fn with_rest(mut self, rest: Option<image::RgbImage>) -> Self {
-        self.rest = rest
-            .filter(|image| image.dimensions() == self.dimensions)
-            .map(rgba_handle);
+    /// Appear from and leave to a plain colour.
+    pub fn over(mut self, color: canopa_theme::Rgb) -> Self {
+        let pixel = image::Rgb([color.0, color.1, color.2]);
+        self.clear = Some(rgba_handle(image::RgbImage::from_pixel(1, 1, pixel)));
         self
+    }
+    /// Every version of an output's wallpaper a lock screen fades between.
+    pub fn for_lock(wallpaper: crate::view::Wallpaper, settings: &Settings) -> Result<Self> {
+        let (form, rest) = std::thread::scope(|scope| {
+            let rest = scope.spawn(|| wallpaper.rest(settings));
+            (
+                wallpaper.form(settings),
+                rest.join().expect("wallpaper preparation"),
+            )
+        });
+        let mut background = Self::from_rgb(form?);
+        background.rest = rest?.map(rgba_handle);
+        background.clear = wallpaper.picture().map(rgba_handle);
+        Ok(background)
     }
     pub fn dimensions(&self) -> (u32, u32) {
         self.dimensions
@@ -90,6 +106,12 @@ pub enum Pointer {
     Press,
     Release,
     Scroll { x: f32, y: f32 },
+}
+impl Pointer {
+    /// Whether it shows that someone is there, which moving over does not.
+    pub fn deliberate(&self) -> bool {
+        matches!(self, Self::Press | Self::Scroll { .. })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -273,6 +295,60 @@ impl FrameGate {
     }
 }
 
+/// Scrolls just enough to show a part of the scrolled content.
+struct Reveal(Rect);
+impl iced::advanced::widget::Operation for Reveal {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+    fn scrollable(
+        &mut self,
+        _: Option<&iced::advanced::widget::Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        translation: iced::Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        let Self(target) = self;
+        // The gap between two rows, so that a list stops at whole ones (see
+        // `LIST_HEIGHT`).
+        let margin = target.height / 8.;
+        let highest = target.y + target.height + margin - bounds.height;
+        let lowest = target.y - margin;
+        let furthest = (content.height - bounds.height).max(0.);
+        let y = translation.y.max(highest).min(lowest).clamp(0., furthest);
+        state.scroll_to(iced::widget::scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        });
+    }
+}
+
+/// Scrolls what scrolls, wherever the pointer is.
+struct Shift {
+    by: f32,
+    moved: bool,
+}
+impl iced::advanced::widget::Operation for Shift {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+    fn scrollable(
+        &mut self,
+        _: Option<&iced::advanced::widget::Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        translation: iced::Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        let furthest = (content.height - bounds.height).max(0.);
+        let to = (translation.y + self.by).clamp(0., furthest);
+        self.moved |= (to - translation.y).abs() >= 1.;
+        let offset = iced::widget::scrollable::AbsoluteOffset { x: 0., y: self.by };
+        state.scroll_by(offset, bounds, content);
+    }
+}
+
 struct Surface {
     // Drop the graphics surface before its renderer and retained native owners.
     target: Option<NativeSurface>,
@@ -293,6 +369,8 @@ struct Surface {
     scale: f32,
     hidden: Vec<String>,
     revision: Revision,
+    /// The control last scrolled into view.
+    followed: Option<usize>,
 }
 impl Surface {
     fn new(
@@ -311,7 +389,10 @@ impl Surface {
         Self {
             target: None,
             gate: FrameGate::default(),
-            software: false,
+            // A small, mostly still dialog opens several times faster, and in a
+            // fraction of the memory, without starting a GPU device for it.
+            software: view.authentication_panel.as_ref().is_some_and(|p| p.dialog)
+                && std::env::var_os("ICED_BACKEND").is_none(),
             retry_at: None,
             layout: 0,
             background: None,
@@ -327,6 +408,7 @@ impl Surface {
             scale,
             hidden: hidden.to_vec(),
             revision: Revision::of(view),
+            followed: None,
         }
     }
     fn synchronize(&mut self, view: &SessionView) {
@@ -340,6 +422,7 @@ impl Surface {
             // without changing the renderer/backend paired with the surface.
             iced::advanced::Renderer::reset(&mut self.renderer, Rectangle::with_size(self.size));
             self.revision = revision;
+            self.followed = None;
         }
     }
     fn failed(&mut self, error: &graphics::compositor::SurfaceError) {
@@ -398,7 +481,8 @@ impl Surface {
         }
         let scene = view.scene(settings, self.size, self.scale, &self.hidden);
         self.hits = scene.hits.clone();
-        let rest = scene.rest;
+        let (rest, clear) = (scene.rest, scene.clear);
+        let follow = scene.follow;
         let foreground = scene.element(self.size);
         let element: Element<'static> = if let Some(background) = &self.background {
             let mut layers = vec![
@@ -407,14 +491,16 @@ impl Surface {
                     .height(self.size.height)
                     .into(),
             ];
-            if let Some(clear) = background.rest.as_ref().filter(|_| rest > 0.) {
-                layers.push(
-                    iced::widget::image(clear.clone())
-                        .width(self.size.width)
-                        .height(self.size.height)
-                        .opacity(rest)
-                        .into(),
-                );
+            for (picture, opacity) in [(&background.rest, rest), (&background.clear, clear)] {
+                if let Some(picture) = picture.as_ref().filter(|_| opacity > 0.) {
+                    layers.push(
+                        iced::widget::image(picture.clone())
+                            .width(self.size.width)
+                            .height(self.size.height)
+                            .opacity(opacity)
+                            .into(),
+                    );
+                }
             }
             layers.push(foreground);
             iced::widget::Stack::with_children(layers).into()
@@ -427,6 +513,14 @@ impl Surface {
             cache,
             &mut self.renderer,
         ));
+        // Scrolling by hand stays until the keyboard moves on.
+        let focused = follow.map(|(id, _)| id);
+        if let (Some(ui), Some((_, bounds)), true) =
+            (&mut self.ui, follow, focused != self.followed)
+        {
+            ui.operate(&self.renderer, &mut Reveal(bounds));
+        }
+        self.followed = focused;
         self.visual_revision = Some(key);
     }
     fn draw_ui(&mut self, settings: &Settings) -> iced::window::RedrawRequest {
@@ -480,8 +574,9 @@ impl Host {
         view.changed();
         let (width, height) = image.dimensions();
         crate::background::dimensions(width, height)?;
+        let scale = scale * settings.text_scale();
         ensure!(
-            scale.is_finite() && (0.2..=4.).contains(&scale),
+            scale.is_finite() && (0.2..=6.).contains(&scale),
             "invalid presentation scale"
         );
         let size = Size::new(width as f32, height as f32);
@@ -557,8 +652,9 @@ impl Host {
             background,
         } = frame;
         crate::background::dimensions(width, height)?;
+        let scale = scale * settings.text_scale();
         ensure!(
-            scale.is_finite() && (0.2..=4.).contains(&scale),
+            scale.is_finite() && (0.2..=6.).contains(&scale),
             "invalid presentation scale"
         );
         self.notifier = Some(graphics.clone());
@@ -700,6 +796,8 @@ impl Host {
                 // Motion continues on the next frame callback, and only while it runs.
                 if view.animating() {
                     surface.gate.dirty = true;
+                } else if let Some(at) = view.next_blink() {
+                    graphics.redraw_at(at);
                 }
                 match redraw_request {
                     iced::window::RedrawRequest::NextFrame => surface.gate.dirty = true,
@@ -795,6 +893,23 @@ impl Host {
         (messages, cursor, redraw)
     }
 
+    fn scroll(&mut self, view: &SessionView, settings: &Settings, output: &str, y: f32) -> bool {
+        let Some(surface) = self.surfaces.get_mut(output) else {
+            return false;
+        };
+        surface.synchronize(view);
+        surface.prepare_ui(view, settings);
+        let mut shift = Shift {
+            by: -y * surface.scale,
+            moved: false,
+        };
+        if let Some(ui) = &mut surface.ui {
+            ui.operate(&surface.renderer, &mut shift);
+        }
+        surface.gate.dirty = true;
+        shift.moved
+    }
+
     pub(crate) fn retire(&mut self, output: &str) {
         self.surfaces.remove(output);
         if self.surfaces.is_empty() {
@@ -814,11 +929,21 @@ impl Host {
 }
 
 impl SessionView {
+    /// Scroll a surface's content by logical pixels from the keyboard. Returns
+    /// whether there was anywhere to go.
+    pub fn scroll(&self, settings: &Settings, output: &str, y: f32) -> bool {
+        self.on_surface(output, || {
+            self.presentation
+                .borrow_mut()
+                .scroll(self, settings, output, y)
+        })
+    }
     pub fn pointer(&self, settings: &Settings, output: &str, pointer: Pointer) -> Interaction {
-        let (messages, cursor, redraw) = self
-            .presentation
-            .borrow_mut()
-            .pointer(self, settings, output, pointer);
+        let (messages, cursor, redraw) = self.on_surface(output, || {
+            self.presentation
+                .borrow_mut()
+                .pointer(self, settings, output, pointer)
+        });
         let mut controls = Vec::new();
         let mut selection = None;
         for message in messages {
@@ -854,9 +979,11 @@ impl SessionView {
         window: NativeWindow,
         frame: Frame<'_>,
     ) -> Result<()> {
-        self.presentation
-            .borrow_mut()
-            .present(self, settings, graphics, window, frame)
+        self.on_surface(frame.key, || {
+            self.presentation
+                .borrow_mut()
+                .present(self, settings, graphics, window, frame)
+        })
     }
 
     /// Drop widget state and renderer caches when an output or dialog retires.
@@ -1339,6 +1466,7 @@ mod tests {
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
+            question: None,
         });
         view.controls = (0..30)
             .map(|id| Control::new(id, format!("Account {id}")))
@@ -1352,6 +1480,17 @@ mod tests {
             first != second,
             "long choosers must scroll within the output"
         );
+        assert!(view.scroll(&settings, "", 2000.));
+        assert!(!view.scroll(&settings, "", 2000.), "already at the top");
+        assert!(
+            frame(&view, &settings, "").0 != second,
+            "scroll keys must work wherever the pointer is"
+        );
+        view.set_focus(Some(29));
+        assert!(
+            frame(&view, &settings, "").0 != second,
+            "the keyboard must bring its choice into view"
+        );
 
         let panel = view.authentication_panel.as_mut().unwrap();
         panel.dialog = true;
@@ -1362,7 +1501,6 @@ mod tests {
             .insert("message-0".into(), "Request detail ".repeat(250));
         view.message = "Status detail ".repeat(250);
         view.controls = vec![Control::new(42, "Continue")];
-        frame(&view, &settings, "");
         view.pointer(&settings, "", Pointer::Move { x: 320., y: 200. });
         view.pointer(&settings, "", Pointer::Scroll { x: 0., y: -10000. });
         frame(&view, &settings, "");
@@ -1386,7 +1524,7 @@ mod tests {
             emblem: crate::view::Emblem::Accounts,
             dialog: false,
             choices: &[],
-            utilities: &[],
+            utilities: &[33],
             disclosure: None,
             list_actions: true,
             checked_control: None,
@@ -1395,6 +1533,7 @@ mod tests {
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
+            question: None,
         });
         view.primary_control = None;
         view.can_select_layout = true;
@@ -1409,6 +1548,8 @@ mod tests {
         ));
         view.controls
             .push(Control::new(32, "Power").with_kind(crate::view::ControlKind::Power));
+        view.controls
+            .push(Control::new(33, "Back").with_kind(crate::view::ControlKind::Back));
         let hits = frame(&view, &settings, "").1;
         let corner = hits
             .iter()
@@ -1419,6 +1560,8 @@ mod tests {
             corner.y > 300. && corner.y + corner.height <= 400.,
             "corner must stay inside the viewport: {corner:?}"
         );
+        let back = hits.iter().find(|(id, _)| *id == 33).expect("back").1;
+        assert!(back.y + back.height <= 400., "back must stay in view");
         view.pointer(&settings, "", Pointer::Move { x: 320., y: 180. });
         view.pointer(&settings, "", Pointer::Scroll { x: 0., y: -1000. });
         frame(&view, &settings, "");

@@ -68,6 +68,26 @@ impl Look {
         }
     }
 
+    /// Warning and error text: over a light wallpaper or card the palette's
+    /// tones alone are too faint to read.
+    /// The accent's strength in a default action that is not ready yet.
+    fn resting(&self) -> f32 {
+        if self.dark { 0.32 } else { 0.28 }
+    }
+    pub fn warning(&self) -> Rgb {
+        self.legible(self.palette.warning, 0.45)
+    }
+    pub fn danger(&self) -> Rgb {
+        self.legible(self.palette.danger, 0.3)
+    }
+    fn legible(&self, tone: Rgb, strength: f32) -> Rgb {
+        if self.dark {
+            tone
+        } else {
+            super::raster::mix(tone, self.palette.text, strength)
+        }
+    }
+
     /// A control's corner radius at this scale, never past a pill.
     pub fn button_radius(&self, height: f32, scale: f32) -> f32 {
         (self.radius.button * scale).min(height / 2.)
@@ -155,7 +175,6 @@ impl Look {
         match kind {
             Kind::Primary => self.on_accent,
             // Text set below with the same strength as a disabled default action.
-            Kind::Resting => self.palette.text,
             Kind::Danger => self.palette.danger,
             _ => self.palette.text,
         }
@@ -171,8 +190,6 @@ pub(crate) enum Kind {
     Glass,
     /// No resting background (links, back, utilities).
     Quiet,
-    /// The default action before there is anything to submit: its accent, faded.
-    Resting,
     /// An outlined control in a dialog footer.
     Secondary,
     /// A destructive confirmation.
@@ -226,11 +243,6 @@ pub(crate) fn button_style(
             }
             Kind::Danger => {
                 // A destructive action is unmistakable: a solid, deep danger fill.
-                let toward = if look.dark {
-                    Color::WHITE
-                } else {
-                    Color::BLACK
-                };
                 let base = if look.dark {
                     // The theme's danger hue, saturated and deepened until white
                     // text keeps 5:1: unmistakable, never muddy.
@@ -252,7 +264,9 @@ pub(crate) fn button_style(
                 } else {
                     0.
                 };
-                (Some(lift(base, toward, amount)), Color::TRANSPARENT, 0.)
+                // Darker, so that its white text stays readable.
+                let fill = lift(base, Color::BLACK, amount);
+                (Some(fill), Color::TRANSPARENT, 0.)
             }
             Kind::Glass => {
                 let mut fill = look.glass();
@@ -264,17 +278,6 @@ pub(crate) fn button_style(
                     0.
                 };
                 (Some(fill), look.glass_edge(), 1.)
-            }
-            Kind::Resting => {
-                // The same look as an unavailable default action, with hover feedback.
-                let alpha = if pressed {
-                    0.38
-                } else if hovered {
-                    0.34
-                } else {
-                    0.28
-                };
-                (Some(rgba(p.accent, alpha)), Color::TRANSPARENT, 0.)
             }
             Kind::Quiet => {
                 let alpha = if pressed {
@@ -329,7 +332,12 @@ pub(crate) fn button_style(
                 } else {
                     Color { a: alpha, ..text }
                 };
-                (Some(fill), Color::TRANSPARENT, 0.)
+                let edge = if checked {
+                    rgba(p.accent, 0.3)
+                } else {
+                    look.hairline()
+                };
+                (Some(fill), edge, 1.)
             }
         };
         let foreground = if kind == Kind::Danger {
@@ -340,11 +348,8 @@ pub(crate) fn button_style(
         button::Style {
             background: if disabled && kind == Kind::Primary {
                 // The main action, not ready yet: its accent, faded, without a
-                // border; the label stays readable in the text colour.
-                Some(Background::Color(fade(rgba(
-                    p.accent,
-                    if look.dark { 0.36 } else { 0.18 },
-                ))))
+                // border, under a quiet label that still reads.
+                Some(Background::Color(fade(rgba(p.accent, look.resting()))))
             } else {
                 background.map(|mut color| {
                     if disabled {
@@ -355,19 +360,15 @@ pub(crate) fn button_style(
             },
             // Unavailable controls keep their colours at reduced strength, so
             // they still read as present.
-            text_color: fade(
-                if disabled && kind == Kind::Primary || kind == Kind::Resting {
-                    let mut label = canopa_ui::color(p.text);
-                    label.a = if look.dark { 0.62 } else { 0.6 };
-                    label
-                } else {
-                    let mut color = canopa_ui::color(foreground);
-                    if disabled {
-                        color.a *= 0.6;
-                    }
-                    color
-                },
-            ),
+            text_color: fade(if disabled && kind == Kind::Primary {
+                canopa_ui::color(p.muted)
+            } else {
+                let mut color = canopa_ui::color(foreground);
+                if disabled {
+                    color.a *= 0.6;
+                }
+                color
+            }),
             border: Border {
                 color: fade(if focused && !disabled {
                     // On list rows the ring contrasts with the current choice's tint.
@@ -381,6 +382,8 @@ pub(crate) fn button_style(
                 }),
                 width: if focused && !disabled {
                     2.
+                } else if disabled && kind == Kind::Primary {
+                    0.
                 } else {
                     border_width
                 },
@@ -395,9 +398,9 @@ pub(crate) fn button_style(
 /// Two harmonious tones for an avatar without a picture, chosen from `seed`
 /// so each account keeps its colour.
 pub(crate) fn avatar_tones(seed: &str, accent: Rgb) -> (Color, Color) {
-    // Quiet tones around the theme's accent: each account keeps its own hue
-    // step, so pictures differ while sitting with the accent.
-    const STEPS: [f32; 8] = [0., 18., -18., 36., -36., 9., -27., 27.];
+    // Quiet tones stepped away from the theme's accent, far enough apart to
+    // tell accounts at a glance.
+    const STEPS: [f32; 8] = [0., 40., -40., 80., 120., 160., 200., -80.];
     let hash = seed
         .chars()
         .flat_map(char::to_lowercase)

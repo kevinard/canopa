@@ -48,11 +48,20 @@ pub enum Command {
     Cancel { generation: u64 },
 }
 pub enum Kind {
-    Prompt { text: String, echo: bool },
-    Message { text: String, error: bool },
+    Prompt {
+        text: String,
+        echo: bool,
+    },
+    Message {
+        text: String,
+        error: bool,
+    },
     Authenticated,
     Started,
     Cancelled(String),
+    /// The account's system did not accept the responses.
+    Refused,
+    /// The login service could not go on, for the reason it gave.
     Failed(String),
     Fatal,
 }
@@ -267,14 +276,13 @@ async fn run(
                 } => {
                     // Even auth_error may leave an allocated configuring session.
                     reset_after_failure(&mut stream).await?;
-                    let text = if error_type == "auth_error" {
-                        fl!("greeter-authentication-failed")
-                    } else {
-                        clean(description)
-                    };
                     notify(Event {
                         generation,
-                        kind: Kind::Failed(text),
+                        kind: if error_type == "auth_error" {
+                            Kind::Refused
+                        } else {
+                            Kind::Failed(clean(description))
+                        },
                     });
                     break;
                 }

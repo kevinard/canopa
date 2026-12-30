@@ -11,7 +11,13 @@ fn main() -> anyhow::Result<()> {
     canopa_i18n::init();
     let mut args = std::env::args_os().skip(1);
     let output = PathBuf::from(args.next().expect("output directory"));
-    let light = args.next().is_some_and(|a| a == "light");
+    let mode = args.next().unwrap_or_default();
+    let light = mode == "light";
+    let (width, height) = match mode.to_str() {
+        Some("hd") => (1920, 1080),
+        Some("portrait") => (1080, 1920),
+        _ => (1280, 800),
+    };
     let config = args.next().map(PathBuf::from);
     std::fs::create_dir_all(&output)?;
     let request = if let Some(config) = &config {
@@ -47,7 +53,7 @@ fn main() -> anyhow::Result<()> {
         Ok(ui)
     };
     let save = |ui: &lock_ui::LockUi, name: &str| -> anyhow::Result<()> {
-        ui.render(&settings, "gallery", 1280, 800)?
+        ui.render(&settings, "gallery", width, height)?
             .save_with_format(output.join(format!("{name}.png")), image::ImageFormat::Png)?;
         Ok(())
     };
@@ -82,12 +88,38 @@ fn main() -> anyhow::Result<()> {
     save(&ui, "lock-revealed")?;
     let mut ui = fresh()?;
     ui.failed = true;
-    ui.message = "Incorrect password. Try again.".into();
+    ui.message = lock_ui::refused();
     ui.caps = true;
     save(&ui, "lock-error")?;
+    let mut ui = fresh()?;
+    lock_ui::password_expired(&mut ui, 1);
+    save(&ui, "lock-expired")?;
+    // Its questions lead to another one, not to the desktop.
+    let mut ui = fresh()?;
+    let prompt = lock_ui::Prompt {
+        id: 2,
+        text: "New password:".into(),
+        echo: false,
+    };
+    lock_ui::ask(&mut ui, &prompt);
+    ui.prompt = Some(prompt);
+    ui.secret.push("correct horse");
+    lock_ui::update_actions(&mut ui, true);
+    save(&ui, "lock-new-password")?;
+    // A check that takes long can be cancelled.
+    let mut ui = fresh()?;
+    ui.secret.push("correct horse");
+    // The button keeps the width it was drawn with.
+    save(&ui, "lock-checking-slow")?;
+    ui.prompt = None;
+    ui.busy = true;
+    ui.follow_check();
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    lock_ui::update_actions(&mut ui, false);
+    save(&ui, "lock-checking-slow")?;
     // Motion, as frame sequences at 30 frames per second.
-    let background = lock_ui::LockUi::prepare_background(&settings, "gallery", 960, 600)?;
-    let clear = lock_ui::LockUi::prepare_rest_background(&settings, "gallery", 960, 600)?;
+    let wallpaper = lock_ui::LockUi::wallpaper(&settings, "gallery", 960, 600)?;
+    let (form, rest) = (wallpaper.form(&settings)?, wallpaper.rest(&settings)?);
     let record = |name: &str,
                   ui: &mut lock_ui::LockUi,
                   frames: usize,
@@ -106,7 +138,7 @@ fn main() -> anyhow::Result<()> {
             ui.render_on_output(
                 &settings,
                 "gallery",
-                ui.rest_background(background.clone(), clear.as_ref()),
+                ui.backdrop(form.clone(), rest.as_ref(), Some(&wallpaper)),
             )?
             .0
             .save(directory.join(format!("{frame:04}.png")))?;
@@ -160,7 +192,19 @@ fn main() -> anyhow::Result<()> {
                 text: "Password".into(),
                 echo: false,
             });
-            lock_ui::update_actions(ui, true);
+            lock_ui::update_actions(ui, false);
+        }
+    })?;
+    let mut ui = fresh()?;
+    ui.secret.push("xxxxxxxx");
+    record("lock-unlock", &mut ui, 44, &mut |frame, ui| {
+        if frame == 14 {
+            ui.prompt = None;
+            ui.busy = true;
+            lock_ui::update_actions(ui, false);
+        }
+        if frame == 26 {
+            ui.motion().leave();
         }
     })?;
     if light && config.is_none() {

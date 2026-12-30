@@ -69,7 +69,8 @@ def verify(binary, session):
     ctl('reload',success=False)
     assert painted((220,35,45),'wallpaper-invalid-reload.png')
     config.write_text(f'schema-version 1\nwallpaper {{ image "{blue}"; }}\nlockscreen {{ widgets; }}\n')
-    ctl('reload')
+    # Reloading keeps saved choices; resetting returns to the configuration.
+    ctl('reset')
     session.wait_for(lambda: painted((25,75,190),'wallpaper-reload.png'), 'valid reload')
     # Scale configure and a fresh buffer, without replacing the daemon PID.
     session.run(['niri','msg','output',name,'scale','1.25'])
@@ -78,7 +79,7 @@ def verify(binary, session):
     session.wait_for(lambda: status() and status()[0]['width'] == 1280, 'restored scale')
     ctl('set', blue, '--all')  # acknowledgement follows buffer submission
     ticks = lambda: sum(map(int, Path(f'/proc/{daemon.pid}/stat').read_text().split(') ',1)[1].split()[11:13]))
-    time.sleep(0.3)
+    time.sleep(1)  # Past the cross-fade.
     start=ticks();time.sleep(2);idle_ticks=ticks()-start
     assert idle_ticks <= 1, idle_ticks
     rss = next(line for line in Path(f'/proc/{daemon.pid}/status').read_text().splitlines() if line.startswith('VmRSS:'))
@@ -114,14 +115,9 @@ def verify(binary, session):
         return process
 
     def type_password(password):
-        # A retry starts PAM asynchronously. Wait for its actual input field;
-        # a fixed delay can type before the prompt exists on software renderers.
+        # The field is always there: what is typed before PAM asks answers it.
         a11y.request(session, '--window', 'Canopa Lock', '--name', 'Fixture password:')
         session.run(['wtype','-d','15',password,'-k','Return'])
-
-    def retry():
-        session.run(['wtype','-k','Return'])
-        time.sleep(.5)
 
     config.write_text(f'schema-version 1\nwallpaper {{ image "{blue}"; }}\n'
                       f'lockscreen {{ image "{session.runtime / "missing-lock.png"}"; widgets; }}\n')
@@ -138,12 +134,12 @@ def verify(binary, session):
     second=subprocess.run([*prefix,str(locker),'--defaults'],env=session.env,capture_output=True,text=True,timeout=10)
     assert second.returncode != 0 and 'refused' in second.stderr, second.stderr
     type_password('wrong-password');time.sleep(3);assert locked.poll() is None
+    # Escape goes to the resting view, and any key back to the field.
     session.run(['wtype','-k','Escape']);assert locked.poll() is None
+    session.run(['wtype','-k','Return'])
     deny.touch()
-    retry()
     type_password('canopa-fixture-password');time.sleep(3);assert locked.poll() is None
     deny.unlink()
-    retry()
     type_password('canopa-fixture-password')
     assert locked.wait(timeout=10)==0, (session.output/'lock.log').read_text()
     session.processes.remove(locked)
@@ -159,7 +155,6 @@ def verify(binary, session):
         pass  # Compositor may deny ordinary capture while locked.
     recovery=start_lock('lock-recovery.log')
     type_password('wrong-password');time.sleep(3);assert recovery.poll() is None
-    retry()
     type_password('canopa-fixture-password');assert recovery.wait(timeout=10)==0
     session.processes.remove(recovery)
     session.wait_for(lambda: painted((25,75,190),'recovered.png'), 'authenticated lock recovery')

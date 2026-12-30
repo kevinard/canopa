@@ -116,7 +116,7 @@ impl Text {
         size: f32,
         max_width: f32,
         color: Rgb,
-        selection: Option<(Range<usize>, usize, Rgb)>,
+        selection: Option<(Range<usize>, Rgb)>,
     ) {
         self.draw_styled(
             image,
@@ -139,7 +139,7 @@ impl Text {
         size: f32,
         max_width: f32,
         color: Rgb,
-        selection: Option<(Range<usize>, usize, Rgb)>,
+        selection: Option<(Range<usize>, Rgb)>,
         style: Style,
     ) {
         let (weight, anchor, monospace) = match style {
@@ -161,11 +161,10 @@ impl Text {
             Anchor::End => position.0 - width,
         };
         let top = position.1 - baseline;
-        if let Some((range, cursor, accent)) = selection {
+        if let Some((range, accent)) = selection.filter(|(range, _)| !range.is_empty()) {
             for run in buffer.layout_runs() {
-                if !range.is_empty()
-                    && let Some((x, w)) =
-                        run.highlight(Cursor::new(0, range.start), Cursor::new(0, range.end))
+                if let Some((x, w)) =
+                    run.highlight(Cursor::new(0, range.start), Cursor::new(0, range.end))
                 {
                     rect(
                         image,
@@ -176,20 +175,6 @@ impl Text {
                         accent,
                         0.35,
                     );
-                }
-                if let Some((x, _)) = run.highlight(Cursor::new(0, cursor), Cursor::new(0, cursor))
-                {
-                    rect(
-                        image,
-                        left + x,
-                        top + run.line_top,
-                        1.5,
-                        run.line_height,
-                        accent,
-                        1.,
-                    );
-                } else if text.is_empty() {
-                    rect(image, left, top, 1.5, size, accent, 1.);
                 }
             }
         }
@@ -225,6 +210,14 @@ fn rect(image: &mut RgbImage, x: f32, y: f32, w: f32, h: f32, color: Rgb, alpha:
             }
         }
     }
+}
+/// Whether text runs from right to left: as its first letter does.
+pub(crate) fn right_to_left(text: &str) -> bool {
+    let letter = |c: char| match c {
+        '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' => Some(true),
+        c => c.is_alphabetic().then_some(false),
+    };
+    text.chars().find_map(letter).unwrap_or(false)
 }
 #[cfg(test)]
 mod tests {

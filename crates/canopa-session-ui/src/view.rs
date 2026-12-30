@@ -2,24 +2,61 @@ use crate::{background, secret::Secret, settings::Settings};
 use anyhow::Result;
 use canopa_theme::Rgb;
 use image::RgbImage;
+use xkbcommon::xkb::Keysym;
 
 mod iced;
 mod panel;
 mod raster;
 mod style;
 pub use panel::{
-    AUTHORIZATION_DIALOG_SIZE, AuthenticationPanel, DIALOG_MARGIN, DIALOG_MAX_HEIGHT,
-    DIALOG_MIN_HEIGHT, DIALOG_SIZE, Requester, account_label, initials,
+    AuthenticationPanel, DIALOG_MARGIN, DIALOG_MAX_HEIGHT, DIALOG_MIN_HEIGHT, DIALOG_WIDTH,
+    Requester, account_label, initials,
 };
 pub use raster::Emblem;
 
 pub const REQUEST_PAGE_LINES: usize = 6;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Prompt {
     pub id: u64,
     pub text: String,
     pub echo: bool,
+}
+impl Prompt {
+    /// The question as PAM asks it, without its colon.
+    pub fn question(&self) -> &str {
+        self.text.trim().trim_end_matches(':').trim()
+    }
+    /// The question as the surfaces show it: PAM often asks for the password in
+    /// English only.
+    pub(crate) fn shown(&self) -> String {
+        if self.is_password() {
+            let known = fl!("session-password-prompt");
+            known.trim_end_matches(':').trim().to_owned()
+        } else {
+            self.question().to_owned()
+        }
+    }
+    /// Whether this asks for the account's password in PAM's own words, rather
+    /// than for a PIN, a one-time code or something else.
+    pub fn is_password(&self) -> bool {
+        let known = fl!("session-password-prompt");
+        !self.echo
+            && [known.trim_end_matches(':').trim(), "password"]
+                .iter()
+                .any(|name| self.question().eq_ignore_ascii_case(name))
+    }
+}
+
+/// What a key did to the keyboard focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FocusKey {
+    /// It moved the focus.
+    Moved,
+    /// It presses this control.
+    Press(usize),
+    /// It is for the surface: typing, Escape or Enter in the response field.
+    Other,
 }
 
 /// What a control means, so the shared view lays it out without reading its
@@ -30,20 +67,20 @@ pub enum ControlKind {
     Action,
     /// Returns to the previous screen; drawn with a back arrow.
     Back,
-    /// Opens the account chooser; `text` is the short label drawn on the row.
-    AccountChooser { text: String },
+    /// Leads to other accounts; `text` is the short label drawn on the row,
+    /// `known` whether they are listed there rather than typed.
+    AccountChooser { text: String, known: bool },
     /// Opens the desktop chooser; `session` is the selected desktop's name.
     DesktopChooser { session: String },
-    /// Chooses the identity that authenticates, drawn with its avatar.
-    Identity,
     /// Opens the power menu; drawn as a round button with the power symbol.
     Power,
     /// A large choice drawn with its icon above the label (power actions).
     Tile(Emblem),
     /// An action that cannot be undone, drawn in the danger colour.
     Destructive,
-    /// Signs in as a listed account; `selected` marks the current one, which
-    /// shows the consumer's avatar.
+    /// Chooses a listed account: signs in with it, or authenticates as it in a
+    /// dialog, where the panel's `checked_control` is the chosen one. `selected`
+    /// marks the current one, which shows the consumer's avatar.
     Account {
         name: String,
         detail: Option<String>,
@@ -52,7 +89,13 @@ pub enum ControlKind {
     /// An account offered beside the form, which switches to it directly.
     /// Empty initials draw the generic person (another account).
     AccountShortcut { name: String, initials: String },
+    /// Leaves a later question or a slow check of a form, in the place of the
+    /// accounts under its field.
+    Cancel,
 }
+
+/// How long a response is checked before a form offers to cancel it.
+const SLOW: std::time::Duration = std::time::Duration::from_secs(3);
 
 #[derive(Clone, Debug)]
 pub struct Control {
@@ -60,7 +103,9 @@ pub struct Control {
     /// The accessible name, and the visible text unless `kind` draws its own.
     pub label: String,
     pub kind: ControlKind,
-    /// Keyboard selection (focus ring) in surfaces without pointer focus.
+    /// The account's own picture, in place of its initials.
+    pub picture: Option<std::sync::Arc<image::RgbaImage>>,
+    /// Where the keyboard focus starts, on surfaces without a response field.
     pub selected: bool,
     pub enabled: bool,
 }
@@ -71,6 +116,7 @@ impl Control {
             id,
             label: label.into(),
             kind: ControlKind::Action,
+            picture: None,
             selected: false,
             enabled: true,
         }
@@ -92,7 +138,14 @@ pub struct NowPlaying {
     pub playing: bool,
 }
 
-pub(crate) type VisualRevision = (u64, (usize, u64), usize, usize, bool, u64);
+pub(crate) type VisualRevision = (u64, (usize, u64), usize, usize, bool, Option<usize>, u64);
+/// How large the lock and login screens are drawn on a display of this size,
+/// in physical pixels: the same turned upright as lying down.
+pub fn screen_scale(width: u32, height: u32) -> f32 {
+    let (long, short) = (width.max(height) as f32, width.min(height) as f32);
+    (long / 1280.).min(short / 800.).clamp(0.2, 3.)
+}
+
 #[derive(PartialEq)]
 struct Observed {
     clock: String,
@@ -119,6 +172,72 @@ impl Observed {
     }
 }
 
+/// An output's wallpaper, fitted as the desktop shows it.
+pub struct Wallpaper {
+    image: RgbImage,
+    /// False for a plain backdrop, which is never softened.
+    picture: bool,
+}
+impl Wallpaper {
+    /// Behind the sign-in form: softened and dimmed as configured.
+    pub fn form(&self, settings: &Settings) -> Result<RgbImage> {
+        self.softened(settings, settings.blur, settings.dim)
+    }
+    /// Behind a resting lock screen: barely softened and lifted less, so the
+    /// picture reads before anyone signs in. None when there is no picture.
+    pub fn rest(&self, settings: &Settings) -> Result<Option<RgbImage>> {
+        self.picture
+            .then(|| self.softened(settings, settings.blur / 8, settings.dim * 3 / 5))
+            .transpose()
+    }
+    /// The picture exactly as on the desktop, when there is one.
+    pub(crate) fn picture(self) -> Option<RgbImage> {
+        self.picture.then_some(self.image)
+    }
+
+    fn softened(&self, settings: &Settings, blur: u8, dim: u8) -> Result<RgbImage> {
+        let mut image = self.image.clone();
+        if !self.picture {
+            return Ok(image);
+        }
+        let (width, height) = image.dimensions();
+        background::soften(&mut image, f32::from(blur) * screen_scale(width, height))?;
+        // A gentle scrim keeps the clock and the bottom controls legible
+        // over bright parts of a picture; the configured dim lies over it.
+        let dark = settings.appearance.color_scheme == canopa_theme::ColorScheme::Dark;
+        let shade = if dark { 0. } else { 255. };
+        let color = [settings.color.0, settings.color.1, settings.color.2];
+        for (y, row) in image.chunks_exact_mut(width as usize * 3).enumerate() {
+            let t = y as f32 / height as f32;
+            let weight =
+                0.22 * (1. - t / 0.35).max(0.).powi(2) + 0.30 * ((t - 0.72) / 0.28).max(0.).powi(2);
+            // One table per row and channel: every pixel is a lookup.
+            let tables = color.map(|color| {
+                std::array::from_fn::<u8, 256, _>(|value| {
+                    let value = (value as f32 * (1. - weight) + shade * weight) as u16;
+                    ((value * u16::from(100 - dim) + u16::from(color) * u16::from(dim)) / 100) as u8
+                })
+            });
+            for pixel in row.chunks_exact_mut(3) {
+                for (channel, table) in pixel.iter_mut().zip(&tables) {
+                    *channel = table[usize::from(*channel)];
+                }
+            }
+        }
+        Ok(image)
+    }
+}
+
+/// The card on screen, relative to the screen's centre in logical pixels, so
+/// that the next step's card grows out of it.
+#[derive(Clone, Copy, Default)]
+struct Card {
+    /// The step that is shown, and the card it took over from.
+    step: Option<std::time::Instant>,
+    from: Option<crate::layout::Rect>,
+    shown: Option<crate::layout::Rect>,
+}
+
 pub struct SessionView {
     scene_revision: std::cell::Cell<u64>,
     observed: std::cell::RefCell<Observed>,
@@ -136,8 +255,15 @@ pub struct SessionView {
     pub username: String,
     pub secret: Secret,
     pub busy: bool,
+    /// Since when a response is being checked.
+    check: Option<std::time::Instant>,
+    /// The choice that shows the work while `busy`, instead of the default action.
+    pub working: Option<usize>,
     /// Confirmation/message dialogs retain controls without a response field.
     pub hide_input: bool,
+    /// Enter alone answers the current question. An empty password is not an
+    /// attempt, but later questions and new passphrases may be left empty.
+    pub accepts_empty: bool,
     /// Draw only the background: the neutral frame a surface leaves on screen
     /// when it hands the display to the next program.
     pub blank: bool,
@@ -149,7 +275,6 @@ pub struct SessionView {
     pub can_select_layout: bool,
     /// Consumer-owned generation for asynchronous actions; contains no response data.
     pub interaction_epoch: (u64, u64),
-    pub action_labels: Option<(String, String)>,
     pub battery: Option<canopa_widgets::battery::BatteryState>,
     pub media: Option<NowPlaying>,
     /// A lock screen nobody is using rests: a large clock and the passive
@@ -160,7 +285,15 @@ pub struct SessionView {
     pub custom: std::collections::BTreeMap<String, String>,
     /// The prompt whose secret response is shown; any other prompt is masked.
     reveal: Option<u64>,
+    /// The only surface that shows it, when the view is on several displays.
+    reveal_on: Option<String>,
+    /// Another surface than `reveal_on` is being painted or pointed at.
+    veiled: std::cell::Cell<bool>,
+    /// The control Tab moved the keyboard focus to. None is the surface's own
+    /// start: the response field, or the control marked `selected`.
+    focus: Option<usize>,
     motion: crate::motion::Motion,
+    card: std::cell::Cell<Card>,
     /// The full-screen submit action's last label, kept while the system checks
     /// so the button keeps its size with a spinner in it.
     pub(crate) last_submit: std::cell::RefCell<Option<String>>,
@@ -196,7 +329,10 @@ impl SessionView {
             username,
             secret: Secret::default(),
             busy: false,
+            working: None,
+            check: None,
             hide_input: false,
+            accepts_empty: false,
             blank: false,
             prompt: None,
             message: String::new(),
@@ -205,14 +341,17 @@ impl SessionView {
             layout: String::new(),
             can_select_layout: false,
             interaction_epoch: (0, 0),
-            action_labels: None,
             battery: None,
             media: None,
             resting: false,
             notifications: None,
             custom: Default::default(),
             reveal: None,
+            reveal_on: None,
+            veiled: Default::default(),
+            focus: None,
             last_submit: Default::default(),
+            card: Default::default(),
             layout_unavailable: false,
             motion: {
                 let motion = crate::motion::Motion::default();
@@ -234,6 +373,10 @@ impl SessionView {
         self.observe_motion();
         self.motion.animating()
     }
+    /// When the caret next changes, for hosts to present again.
+    pub(crate) fn next_blink(&self) -> Option<std::time::Instant> {
+        self.motion.next_blink()
+    }
     fn observe_motion(&self) {
         use std::hash::{Hash, Hasher};
         let mut stage = std::collections::hash_map::DefaultHasher::new();
@@ -247,11 +390,57 @@ impl SessionView {
         self.blank.hash(&mut stage);
         self.motion.observe_rest(self.resting);
         self.motion.observe(stage.finish(), self.failed, self.busy);
+        let accepts = self.prompt.is_some() && !self.busy && !self.hide_input && !self.resting;
+        self.motion
+            .observe_input(accepts.then(|| (self.secret.revision().1, self.secret.count())));
+    }
+    /// Where to draw a step's card on its way from the previous step's one, and
+    /// how present its contents are. None when there was no card before it.
+    fn carry_card(
+        &self,
+        target: crate::layout::Rect,
+        screen: ::iced::Size,
+        scale: f32,
+    ) -> (crate::layout::Rect, Option<f32>) {
+        use crate::layout::Rect;
+        let target = Rect {
+            x: (target.x - screen.width / 2.) / scale,
+            y: (target.y - screen.height / 2.) / scale,
+            width: target.width / scale,
+            height: target.height / scale,
+        };
+        let mut card = self.enter_step();
+        let motion = self.motion.frame();
+        let stage = motion.stage;
+        let lerp = |from: f32, to: f32| from + (to - from) * stage;
+        let shown = card.from.map_or(target, |from| Rect {
+            x: lerp(from.x, target.x),
+            y: lerp(from.y, target.y),
+            width: lerp(from.width, target.width),
+            height: lerp(from.height, target.height),
+        });
+        card.shown = Some(shown);
+        self.card.set(card);
+        let bounds = Rect {
+            x: shown.x * scale + screen.width / 2.,
+            y: shown.y * scale + screen.height / 2.,
+            width: shown.width * scale,
+            height: shown.height * scale,
+        };
+        (bounds, card.from.map(|_| motion.stage_opacity))
+    }
+    fn enter_step(&self) -> Card {
+        let mut card = self.card.get();
+        if card.step != self.motion.step() {
+            card.step = self.motion.step();
+            card.from = card.shown.take();
+        }
+        card
     }
     /// Show or mask the current secret response. Returns false when no masked
     /// response is being entered. A new prompt is always masked again.
     pub fn toggle_reveal(&mut self) -> bool {
-        let Some(prompt) = self.prompt.as_ref().filter(|p| !p.echo && !self.hide_input) else {
+        let Some(prompt) = self.prompt.as_ref().filter(|_| self.can_reveal()) else {
             return false;
         };
         self.reveal = if self.revealed() {
@@ -261,19 +450,234 @@ impl SessionView {
         };
         true
     }
+    /// Show or mask the response on one of several displays, so it never
+    /// appears on the others (a projector, for example).
+    pub fn toggle_reveal_on(&mut self, surface: &str) {
+        let elsewhere = self.revealed() && self.reveal_on.as_deref() != Some(surface);
+        if elsewhere || self.toggle_reveal() {
+            self.reveal_on = Some(surface.to_owned());
+        }
+    }
+    /// The question arrived for what is being typed: a response shown by the eye
+    /// button stays shown, where a new question starts masked.
+    pub fn carry_reveal(&mut self, prompt: u64) {
+        let shown = self.prompt.as_ref().map(|prompt| prompt.id);
+        if self.reveal.is_some() && self.reveal == shown {
+            self.reveal = Some(prompt);
+        }
+    }
+    /// Do something with one surface, which shows the response only when it is
+    /// the surface it was revealed on.
+    pub(crate) fn on_surface<T>(&self, surface: &str, act: impl FnOnce() -> T) -> T {
+        let elsewhere = self.reveal_on.as_deref().is_some_and(|on| on != surface);
+        self.veiled.set(elsewhere);
+        let result = act();
+        self.veiled.set(false);
+        result
+    }
     /// Whether the current secret response is shown as typed.
     pub fn revealed(&self) -> bool {
-        self.prompt
-            .as_ref()
-            .is_some_and(|p| !p.echo && !self.hide_input && self.reveal == Some(p.id))
+        !self.veiled.get()
+            // Once submitted, nobody needs to read it.
+            && !self.busy
+            && self
+                .prompt
+                .as_ref()
+                .is_some_and(|p| !p.echo && !self.hide_input && self.reveal == Some(p.id))
     }
-    /// Whether the reveal control is offered for the current prompt.
+    /// Whether the field runs from right to left, so that Left moves on and
+    /// Right moves back: bullets as the interface does, text as it is written.
+    pub fn mirrored(&self) -> bool {
+        match &self.prompt {
+            Some(prompt) if prompt.echo || self.revealed() => {
+                crate::text::right_to_left(self.secret.text())
+            }
+            Some(_) => canopa_i18n::direction().is_rtl(),
+            None => false,
+        }
+    }
+    /// Whether the reveal control is offered for the current prompt. While a
+    /// response is checked the field holds placeholders, not the response.
     pub fn can_reveal(&self) -> bool {
-        self.prompt.as_ref().is_some_and(|p| !p.echo) && !self.hide_input
+        self.prompt.as_ref().is_some_and(|p| !p.echo) && !self.hide_input && !self.busy
+    }
+    /// Whether a response field takes the keyboard when no control has it.
+    pub fn has_field(&self) -> bool {
+        self.prompt.is_some()
+            && !self.hide_input
+            // A chosen account confirms with one action: its list shows focus.
+            && !self
+                .authentication_panel
+                .as_ref()
+                .is_some_and(|panel| panel.confirm_identity)
+    }
+    /// Whether the keyboard layout can be changed here: in a dialog the control
+    /// belongs to the response field.
+    pub(crate) fn offers_layout(&self) -> bool {
+        let dialog = self
+            .authentication_panel
+            .as_ref()
+            .is_some_and(|panel| panel.dialog);
+        self.can_select_layout && !self.layout.is_empty() && (!dialog || self.has_field())
+    }
+    /// Where Tab goes, in order: the response field (None) and what belongs to
+    /// it, then the available controls. The keyboard layout is beside power, or
+    /// belongs to a dialog's field, as on screen.
+    fn focus_stops(&self) -> impl Iterator<Item = Option<usize>> {
+        let layout = (self.offers_layout() && self.layout_ready())
+            .then_some(Some(crate::input::LAYOUT_CONTROL));
+        let dialog = self
+            .authentication_panel
+            .as_ref()
+            .is_some_and(|panel| panel.dialog);
+        self.has_field()
+            .then_some(None)
+            .into_iter()
+            .chain(
+                (self.has_field() && self.can_reveal())
+                    .then_some(Some(crate::input::REVEAL_CONTROL)),
+            )
+            .chain(layout.filter(|_| dialog))
+            .chain(self.available(false))
+            .chain(layout.filter(|_| !dialog))
+            .chain(self.available(true))
+    }
+    fn available(&self, power: bool) -> impl Iterator<Item = Option<usize>> {
+        self.controls
+            .iter()
+            .filter(move |control| {
+                self.ready(control).enabled && (control.kind == ControlKind::Power) == power
+            })
+            .map(|control| Some(control.id))
+    }
+    /// Whether a full-screen form is checking a response, while everything
+    /// beside its field waits.
+    pub fn checking(&self) -> bool {
+        self.busy
+            && !self.searching()
+            && !self.hide_input
+            && self
+                .authentication_panel
+                .as_ref()
+                .is_none_or(|panel| !panel.dialog && !panel.list_actions)
+    }
+    /// Whether a check takes long enough to offer a way out of it.
+    pub fn slow(&self) -> bool {
+        self.checking() && self.check.is_some_and(|since| since.elapsed() >= SLOW)
+    }
+    /// Follow the check on every change. Returns when it will be a slow one.
+    pub fn follow_check(&mut self) -> Option<std::time::Instant> {
+        if !self.checking() {
+            self.check = None;
+            return None;
+        }
+        let since = *self.check.get_or_insert_with(std::time::Instant::now);
+        (!self.slow()).then(|| since + SLOW)
+    }
+    /// Whether the keyboard layout can be changed now.
+    pub fn layout_ready(&self) -> bool {
+        !self.layout_unavailable && !self.checking()
+    }
+    /// A control as it is now: the default action waits for a response, and
+    /// the session's controls wait while one is checked.
+    pub(crate) fn ready<'a>(&self, control: &'a Control) -> std::borrow::Cow<'a, Control> {
+        let unanswered = self.primary_control == Some(control.id)
+            && self.has_field()
+            && self.prompt.as_ref().is_some_and(|prompt| !prompt.echo)
+            && self.secret.is_empty()
+            && !self.accepts_empty;
+        let session = matches!(
+            control.kind,
+            ControlKind::Power | ControlKind::DesktopChooser { .. }
+        );
+        if (unanswered || session && self.checking()) && control.enabled {
+            let mut control = control.clone();
+            control.enabled = false;
+            std::borrow::Cow::Owned(control)
+        } else {
+            std::borrow::Cow::Borrowed(control)
+        }
+    }
+    /// Scroll a dialog with a key: its details, or what is above its actions.
+    /// Returns false when the key is for something else: arrows move between
+    /// buttons where there is no field, and Page Down opens the details once
+    /// there is nothing further down.
+    pub fn scroll_key(&self, settings: &Settings, key: Keysym) -> bool {
+        let Some(panel) = &self.authentication_panel else {
+            return false;
+        };
+        let Some(lines) = crate::input::scroll_key(key) else {
+            return false;
+        };
+        let details = !panel.facts.is_empty();
+        let arrow = matches!(
+            key,
+            Keysym::Up | Keysym::Down | Keysym::KP_Up | Keysym::KP_Down
+        );
+        if arrow && !details && !self.has_field() {
+            return false;
+        }
+        let moved = self.scroll(settings, "", lines);
+        moved || details || key != Keysym::Page_Down || panel.disclosure.is_none()
+    }
+    /// The control with keyboard focus, or None for the response field.
+    pub fn focused(&self) -> Option<usize> {
+        let moved = self
+            .focus
+            .filter(|_| self.focus_stops().any(|stop| stop == self.focus));
+        moved.or_else(|| {
+            let start = self.controls.iter().find(|control| control.selected)?;
+            (!self.has_field()).then_some(start.id)
+        })
+    }
+    /// Give a control the keyboard focus, or return it to where it starts.
+    pub fn set_focus(&mut self, control: Option<usize>) {
+        self.focus = control;
+    }
+    fn move_focus(&mut self, backwards: bool) {
+        let stops: Vec<_> = self.focus_stops().collect();
+        if stops.is_empty() {
+            return;
+        }
+        let at = stops.iter().position(|stop| *stop == self.focused());
+        self.focus = stops[match (at, backwards) {
+            (Some(at), false) => (at + 1) % stops.len(),
+            (Some(at), true) => (at + stops.len() - 1) % stops.len(),
+            (None, false) => 0,
+            (None, true) => stops.len() - 1,
+        }];
+    }
+    /// Offer a key to the keyboard focus before the surface's own keys. Tab
+    /// moves it, and so do the arrows where there is no response field; Enter
+    /// and Space press the focused control; typing goes back to the field.
+    pub fn focus_key(&mut self, key: Keysym) -> FocusKey {
+        let arrows = !self.has_field();
+        let rtl = canopa_i18n::direction().is_rtl();
+        match key {
+            Keysym::Tab => self.move_focus(false),
+            Keysym::ISO_Left_Tab => self.move_focus(true),
+            Keysym::Down if arrows => self.move_focus(false),
+            Keysym::Up if arrows => self.move_focus(true),
+            Keysym::Right if arrows => self.move_focus(rtl),
+            Keysym::Left if arrows => self.move_focus(!rtl),
+            Keysym::Return | Keysym::KP_Enter | Keysym::space => {
+                return self.focused().map_or(FocusKey::Other, FocusKey::Press);
+            }
+            _ => {
+                let typing = key.key_char().is_some_and(|c| c != '\u{1b}')
+                    || crate::input::edit_key(key, false, false).is_some();
+                if typing && self.has_field() {
+                    self.focus = None;
+                }
+                return FocusKey::Other;
+            }
+        }
+        FocusKey::Moved
     }
     /// A fresh backend challenge always starts masked, even if it reuses an ID.
     pub fn mask_response(&mut self) {
         self.reveal = None;
+        self.reveal_on = None;
         self.assets.borrow_mut().clear_fields();
         self.cancel_interactions();
     }
@@ -332,34 +736,45 @@ impl SessionView {
         width: u32,
         height: u32,
     ) -> Result<RgbImage> {
-        let image = Self::prepare_background(settings, name, width, height)?;
-        let clear = Self::prepare_rest_background(settings, name, width, height)?;
-        let image = self.rest_background(image, clear.as_ref());
+        let wallpaper = Self::wallpaper(settings, name, width, height)?;
+        let image = self.backdrop(
+            wallpaper.form(settings)?,
+            wallpaper.rest(settings)?.as_ref(),
+            Some(&wallpaper),
+        );
         Ok(self.render_on_output(settings, name, image)?.0)
     }
 
-    /// For previews: the wallpaper as a resting surface shows it at this
-    /// moment, blending in the clearer picture. Native hosts fade it instead.
-    pub fn rest_background(&self, mut image: RgbImage, clear: Option<&RgbImage>) -> RgbImage {
+    /// For previews: the wallpaper as the surface shows it at this moment,
+    /// blending in the resting and the untouched picture. Native hosts fade
+    /// textures instead.
+    pub fn backdrop(
+        &self,
+        mut image: RgbImage,
+        rest: Option<&RgbImage>,
+        wallpaper: Option<&Wallpaper>,
+    ) -> RgbImage {
         self.observe_motion();
-        let rest = if self
+        if self
             .authentication_panel
             .as_ref()
-            .is_some_and(|panel| !panel.dialog)
+            .is_none_or(|panel| panel.dialog)
         {
-            self.motion.frame().rest
-        } else {
-            0.
-        };
-        if let Some(clear) =
-            clear.filter(|clear| rest > 0. && clear.dimensions() == image.dimensions())
-        {
-            for (target, source) in image.pixels_mut().zip(clear.pixels()) {
-                for channel in 0..3 {
-                    target[channel] = (f32::from(target[channel]) * (1. - rest)
-                        + f32::from(source[channel]) * rest)
-                        .round() as u8;
-                }
+            return image;
+        }
+        let motion = self.motion.frame();
+        for (layer, opacity) in [
+            (rest, motion.rest),
+            (wallpaper.map(|wallpaper| &wallpaper.image), motion.clear),
+        ] {
+            let Some(layer) =
+                layer.filter(|layer| opacity > 0. && layer.dimensions() == image.dimensions())
+            else {
+                continue;
+            };
+            for (target, source) in image.iter_mut().zip(layer.iter()) {
+                *target = (f32::from(*target) * (1. - opacity) + f32::from(*source) * opacity)
+                    .round() as u8;
             }
         }
         image
@@ -370,38 +785,17 @@ impl SessionView {
         width: u32,
         height: u32,
     ) -> Result<RgbImage> {
-        Self::prepare_softened(settings, name, width, height, settings.blur, settings.dim)
-            .map(|(image, _)| image)
+        Self::wallpaper(settings, name, width, height)?.form(settings)
     }
 
-    /// The wallpaper a resting lock screen shows: barely softened and lifted
-    /// less, so the picture reads before anyone signs in. None when the
-    /// background is not a picture.
-    pub fn prepare_rest_background(
+    /// Decode and fit an output's wallpaper once, for every way this surface
+    /// shows it.
+    pub fn wallpaper(
         settings: &Settings,
         name: &str,
         width: u32,
         height: u32,
-    ) -> Result<Option<RgbImage>> {
-        Self::prepare_softened(
-            settings,
-            name,
-            width,
-            height,
-            settings.blur / 8,
-            settings.dim * 3 / 5,
-        )
-        .map(|(image, picture)| picture.then_some(image))
-    }
-
-    fn prepare_softened(
-        settings: &Settings,
-        name: &str,
-        width: u32,
-        height: u32,
-        blur: u8,
-        dim: u8,
-    ) -> Result<(RgbImage, bool)> {
+    ) -> Result<Wallpaper> {
         let bg = settings.for_output(name);
         // Match a desktop that shows the embedded wallpaper on this output.
         let built_in = bg.image.is_none()
@@ -413,10 +807,10 @@ impl SessionView {
             && !settings.solid_color
             && settings.color == settings.appearance.palette().background
         {
-            return Ok((
-                raster::backdrop(&settings.appearance, width, height)?,
-                false,
-            ));
+            return Ok(Wallpaper {
+                image: raster::backdrop(&settings.appearance, width, height)?,
+                picture: false,
+            });
         }
         background::dimensions(width, height)?;
         let source = if built_in {
@@ -424,41 +818,16 @@ impl SessionView {
         } else {
             bg.image.as_deref().map(background::load).transpose()?
         };
-        let mut image =
-            background::render_source(source.as_ref(), bg.fit, settings.color, width, height)?;
-        if source.is_some() {
-            background::soften(
-                &mut image,
-                f32::from(blur) * (width as f32 / 1280.).min(height as f32 / 800.),
-            );
-            // A gentle scrim keeps the clock and the bottom controls legible
-            // over bright parts of a picture.
-            let dark = settings.appearance.color_scheme == canopa_theme::ColorScheme::Dark;
-            let shade = if dark { 0. } else { 255. };
-            for (y, row) in image.rows_mut().enumerate() {
-                let t = y as f32 / height as f32;
-                let weight = 0.22 * (1. - t / 0.35).max(0.).powi(2)
-                    + 0.30 * ((t - 0.72) / 0.28).max(0.).powi(2);
-                for pixel in row {
-                    for channel in pixel.0.iter_mut() {
-                        *channel = (f32::from(*channel) * (1. - weight) + shade * weight) as u8;
-                    }
-                }
-            }
-            for pixel in image.pixels_mut() {
-                for (channel, color) in
-                    pixel
-                        .0
-                        .iter_mut()
-                        .zip([settings.color.0, settings.color.1, settings.color.2])
-                {
-                    *channel = ((u16::from(*channel) * u16::from(100 - dim)
-                        + u16::from(color) * u16::from(dim))
-                        / 100) as u8;
-                }
-            }
-        }
-        Ok((image, source.is_some()))
+        Ok(Wallpaper {
+            image: background::render_source(
+                source.as_ref(),
+                bg.fit,
+                settings.color,
+                width,
+                height,
+            )?,
+            picture: source.is_some(),
+        })
     }
     pub fn render_over(&self, settings: &Settings, image: RgbImage) -> Result<RgbImage> {
         Ok(self.render_with_hits(settings, image)?.0)
@@ -490,9 +859,7 @@ impl SessionView {
         image: RgbImage,
     ) -> Result<(RgbImage, Vec<(usize, crate::layout::Rect)>)> {
         let (width, height) = image.dimensions();
-        let scale = (width as f32 / 1280.)
-            .min(height as f32 / 800.)
-            .clamp(0.2, 3.);
+        let scale = screen_scale(width, height);
         self.render_filtered(settings, surface, image, scale, settings.hidden_on(output))
     }
 
@@ -586,11 +953,7 @@ impl SessionView {
                             | "request-title"
                             | "message-0"
                             | "message-1"
-                            | "action"
                             | "account"
-                            | "subject-process"
-                            | "subject-name"
-                            | "policy-publisher"
                             | "avatar"
                     )
             }) {
@@ -599,14 +962,7 @@ impl SessionView {
             let value = match widget.as_str() {
                 "username" => Some(self.username.clone()),
                 "keyboard" => Some(self.layout.clone()).filter(|s| !s.is_empty()),
-                "battery" => self.battery.as_ref().filter(|b| b.present).map(|b| {
-                    let level = canopa_i18n::format::percent(b.percentage.clamp(0., 100.).round());
-                    if b.power_state.is_charging() {
-                        fl!("session-battery-charging", level = level)
-                    } else {
-                        level
-                    }
-                }),
+                "battery" => self.battery_text(),
                 "media" => {
                     if let Some(now) = self.media.clone() {
                         content.insert(widget.clone(), Content::Media(now));
@@ -694,16 +1050,7 @@ impl SessionView {
                     .find(|pair| pair[1] == "authentication")
             })
             .map(|pair| pair[0].as_str());
-        let pin_origin = auth_region.is_some_and(|region| {
-            use crate::layout::Anchor;
-            matches!(
-                region.anchor,
-                Anchor::Center | Anchor::CenterLeft | Anchor::CenterRight
-            ) && region
-                .widgets
-                .iter()
-                .any(|name| name == "clock" || name == "date")
-        });
+        let pin_origin = settings.layout.glances();
         let corners_free = !settings.layout.regions.iter().any(|region| {
             use crate::layout::Anchor;
             matches!(region.anchor, Anchor::BottomLeft | Anchor::BottomRight)
@@ -712,6 +1059,30 @@ impl SessionView {
                     .iter()
                     .any(|name| content.contains_key(name) || settings.widgets.contains(name))
         });
+        // With large text on a small display the form closes up and its clock
+        // keeps the usual size, before the text itself has to shrink.
+        let text_scale = settings.text_scale();
+        let tight = pin_origin
+            && self.authentication_panel.as_ref().is_some_and(|panel| {
+                let above = ["clock", "date"].iter().filter_map(|name| {
+                    auth_region?.widgets.iter().find(|widget| widget == name)?;
+                    match content.get(*name)? {
+                        Content::Text { size, .. } => Some(size + 7. + settings.layout.gap),
+                        _ => None,
+                    }
+                });
+                !panel.dialog
+                    && text_scale > 1.
+                    && above.sum::<f32>()
+                        + panel.height_reserve
+                        + 2. * settings.layout.margin
+                        + CORNERS
+                        > height / scale
+            });
+        let shrunk = if tight { 1. / text_scale } else { 1. };
+        if let Some(Content::Text { size, .. }) = content.get_mut("clock") {
+            *size *= shrunk;
+        }
         let mut panel = self.authentication_panel.as_ref().map(|panel| {
             let username =
                 inline_identity == Some("username") && content.remove("username").is_some();
@@ -733,8 +1104,14 @@ impl SessionView {
                 pin_origin,
                 corners_free,
                 height / scale,
+                tight,
             )
         });
+        // A card takes the clock's place when both would be small.
+        if tight && panel.as_ref().is_some_and(|plan| plan.has_card()) {
+            content.remove("clock");
+            content.remove("date");
+        }
         // A battery level at the bottom centre joins the corner controls.
         if let Some(plan) = panel.as_mut()
             && settings.layout.regions.iter().any(|region| {
@@ -752,6 +1129,10 @@ impl SessionView {
         {
             content.remove("battery");
         }
+        let above_corners = height
+            - panel.as_ref().map_or(0., |plan| {
+                plan.corner_reserve(self, width / scale, settings.layout.margin) * scale
+            });
         let items: Vec<_> = content
             .iter()
             .map(|(name, content)| {
@@ -774,7 +1155,8 @@ impl SessionView {
                     }
                     Content::Authentication => {
                         panel.as_ref().map_or((400., auth_height), |panel| {
-                            panel.size((height / scale - 2. * settings.layout.margin).max(1.))
+                            panel
+                                .size((above_corners / scale - 2. * settings.layout.margin).max(1.))
                         })
                     }
                 };
@@ -782,10 +1164,17 @@ impl SessionView {
                     name: name.clone(),
                     width: w * scale,
                     height: h * scale,
+                    reserve: match content {
+                        // Every step keeps the clock where the form has it.
+                        Content::Authentication if pin_origin => {
+                            panel.as_ref().map_or(h, |plan| plan.reserve(h))
+                        }
+                        _ => h,
+                    } * scale,
                 }
             })
             .collect();
-        let placements = settings.layout.plan(width, height, scale, &items);
+        let placements = settings.layout.plan(width, above_corners, scale, &items);
         let mut scene = iced::Scene::new(self.assets.clone());
         let dialog = self
             .authentication_panel
@@ -808,20 +1197,38 @@ impl SessionView {
         scene.rest = if glance_capable { motion.rest } else { 0. };
         scene.shake = motion.shake * scale;
         scene.spinner = motion.spinner;
-        // A chosen account confirms with one action: its list shows focus.
-        scene.field_focus = self.prompt.is_some()
-            && !self.hide_input
-            && !self
-                .authentication_panel
-                .as_ref()
-                .is_some_and(|panel| panel.confirm_identity);
+        scene.clear = motion.clear;
+        scene.typed = motion.typed;
+        scene.caret = motion.caret;
+        scene.accepted = self.motion.leaving();
+        scene.focus = self.focused();
+        scene.field_focus = self.has_field() && scene.focus.is_none();
         let rest = scene.rest;
         let mut media_placed = false;
         let lerp = |a: f32, b: f32| a + (b - a) * rest;
-        let clock_size = settings.clock_size as f32;
+        let clock_size = settings.clock_size as f32 * shrunk;
         // One anchor whatever the cards: notifications appear below it.
         let rest_clock_top = height * 0.2;
-        let rest_date_top = rest_clock_top + (clock_size * REST_CLOCK + 22.) * scale;
+        // A clock wider than the screen shrinks; the date stays close to it.
+        let rest_clock = placements
+            .iter()
+            .find(|placement| placement.name == "clock")
+            .map_or(1., |placement| placement.scale);
+        let rest_date_top = rest_clock_top + (clock_size * REST_CLOCK * rest_clock + 22.) * scale;
+        // The invitation keeps one place under the date; cards follow it.
+        let rest_hint =
+            rest_date_top + (settings.text_size as f32 * REST_DATE + 7. + 24. + 19.) * scale;
+        let rest_cards = rest_hint + (19. + 28.) * scale;
+        let rest_media = rest_cards
+            + match content.get("notifications") {
+                Some(Content::Notices(lines)) => (notices_height(lines) + 12.) * scale,
+                _ => 0.,
+            };
+        // The bottom row's controls, when they reach under the centred cards.
+        let beside = panel.as_ref().map_or(0., |plan| plan.corner_width(self))
+            + settings.layout.margin
+            + 12.;
+        let under_cards = (width - CARD_WIDTH * scale) / 2. < beside * scale;
         let in_form =
             |name: &str| auth_region.is_some_and(|region| region.widgets.iter().any(|w| w == name));
         for placement in placements {
@@ -862,7 +1269,15 @@ impl SessionView {
             // controls, in both views: only the clock and the form move.
             if glance_capable && placement.name == "media" {
                 bounds.y = height - (settings.layout.margin + 20. + MEDIA_HEIGHT / 2.) * scale;
+                // Above that row when the controls would reach under the card.
+                if under_cards {
+                    bounds.y -= (MEDIA_HEIGHT / 2. + 32.) * scale;
+                }
                 media_placed = true;
+                // At rest, notifications go before it on a small screen.
+                if rest_media > bounds.y - MEDIA_HEIGHT / 2. * scale {
+                    scene.alpha *= form_presence(rest);
+                }
             }
             if rest > 0. && placement.name == "notifications" {
                 scene.alpha *= form_presence(rest);
@@ -926,6 +1341,12 @@ impl SessionView {
                 Content::Authentication => {
                     if let Some(panel) = &panel {
                         let base = scene.base;
+                        if !panel.has_card() {
+                            self.card.set(Card {
+                                shown: None,
+                                ..self.enter_step()
+                            });
+                        }
                         scene.alpha = base.0 * motion.stage_opacity;
                         scene.offset = (base.1.0, base.1.1 + motion.stage_rise * scale);
                         panel.populate(self, settings, &mut scene, bounds, scale, size);
@@ -1024,31 +1445,25 @@ impl SessionView {
             let glance = glance_presence(rest);
             scene.alpha *= glance;
             scene.offset.1 += (1. - glance) * 16. * scale;
-            let mut top =
-                rest_date_top + (settings.text_size as f32 * REST_DATE + 7.) * scale + 24. * scale;
-            // The invitation keeps one place under the date; cards follow it.
-            scene.wake_hint(self, settings, (width / 2., top + 19. * scale), scale);
-            top += (38. + 28.) * scale;
+            scene.wake_hint(self, settings, (width / 2., rest_hint), scale);
             let card = |top: f32, height: f32| crate::layout::Rect {
                 x: (width - CARD_WIDTH * scale) / 2.,
                 y: top,
                 width: CARD_WIDTH * scale,
                 height: height * scale,
             };
-            for name in ["notifications", "media"] {
-                match content.get(name) {
-                    Some(Content::Notices(lines)) => {
-                        let height = 54. + 22. * notice_rows(lines).len() as f32;
-                        scene.notice_card(self, settings, lines, card(top, height), scale);
-                        top += (height + 12.) * scale;
-                    }
-                    // Shown here only when the form's layout has no room for it.
-                    Some(Content::Media(now)) if !media_placed => {
-                        scene.media_card(self, settings, now, card(top, MEDIA_HEIGHT), scale);
-                        top += (MEDIA_HEIGHT + 12.) * scale;
-                    }
-                    _ => {}
-                }
+            if let Some(Content::Notices(lines)) = content.get("notifications") {
+                let bounds = card(rest_cards, notices_height(lines));
+                scene.notice_card(self, settings, lines, bounds, scale);
+            }
+            // Shown here only when the form's layout has no room for it.
+            let room =
+                height - (settings.layout.margin + if under_cards { 52. } else { 0. }) * scale;
+            if let Some(Content::Media(now)) = content.get("media")
+                && !media_placed
+                && rest_media + MEDIA_HEIGHT * scale <= room
+            {
+                scene.media_card(self, settings, now, card(rest_media, MEDIA_HEIGHT), scale);
             }
             (scene.alpha, scene.offset) = base;
         }
@@ -1071,6 +1486,10 @@ impl SessionView {
     }
     pub(crate) fn clear_response_images(&self) {
         self.assets.borrow_mut().clear_fields();
+    }
+    /// At work before it is known who signs in: there is nothing to answer.
+    pub(crate) fn searching(&self) -> bool {
+        self.busy && self.username.is_empty()
     }
     pub(crate) fn field_placeholder(&self) -> String {
         if self.busy
@@ -1100,6 +1519,26 @@ impl SessionView {
         self.scene_revision
             .set(self.scene_revision.get().wrapping_add(1));
     }
+    pub(crate) fn battery_text(&self) -> Option<String> {
+        let battery = self.battery.as_ref().filter(|b| b.present)?;
+        let level = canopa_i18n::format::percent(battery.percentage.clamp(0., 100.).round());
+        Some(if battery.power_state.is_charging() {
+            fl!("session-battery-charging", level = level)
+        } else {
+            level
+        })
+    }
+    pub(crate) fn weather_text(&self) -> Option<String> {
+        self.observed.borrow().weather.clone()
+    }
+    /// The time and date as last observed.
+    pub(crate) fn clock_texts(&self) -> [(&'static str, String); 2] {
+        let observed = self.observed.borrow();
+        [
+            ("clock", observed.clock.clone()),
+            ("date", observed.date.clone()),
+        ]
+    }
     /// Observe passive data only from the host's clock/watch event, never from
     /// present(). An unchanged weather document does not invalidate the scene.
     pub fn tick(&self, settings: &Settings) -> bool {
@@ -1120,38 +1559,47 @@ impl SessionView {
             self.secret.anchor(),
             self.secret.cursor(),
             self.revealed(),
+            self.focused(),
             self.motion.revision(),
         )
     }
     fn layout_control(&self) -> Option<Control> {
-        self.can_select_layout.then(|| {
+        self.offers_layout().then(|| {
             let mut control = Control::new(
                 crate::input::LAYOUT_CONTROL,
                 fl!("session-keyboard-control", layout = self.layout.as_str()),
             );
-            control.enabled = !self.layout_unavailable;
+            control.enabled = self.layout_ready();
             control
         })
     }
 
-    /// The logical height a dialog window needs for its current content, between
-    /// `minimum` and `maximum`. Dialog clients size their windows from it.
-    pub fn dialog_height(&self, minimum: u32, maximum: u32) -> u32 {
-        let Some(panel) = self.authentication_panel.as_ref().filter(|p| p.dialog) else {
-            return maximum;
-        };
+    /// The window a dialog needs for its current content, in the compositor's
+    /// logical pixels. `room` is the height the compositor says there is, if it
+    /// does (see `dialog_limit`). A long request scrolls inside a bounded window.
+    pub fn dialog_size(&self, settings: &Settings, room: Option<u32>) -> (u32, u32) {
+        let scale = settings.text_scale();
+        let limit = room.map_or(SAFE_HEIGHT, |room| dialog_limit(room) as f32);
+        let maximum = (limit / scale).clamp(DIALOG_MIN_HEIGHT as f32, DIALOG_MAX_HEIGHT as f32);
         let layout_control = self.layout_control();
-        let plan = panel.plan(
-            self,
-            layout_control.as_ref(),
-            false,
-            false,
-            false,
-            false,
-            true,
-            maximum as f32,
-        );
-        (plan.natural_dialog_height(self).ceil() as u32).clamp(minimum, maximum)
+        let height = self.authentication_panel.as_ref().map_or(maximum, |panel| {
+            panel
+                .plan(
+                    self,
+                    layout_control.as_ref(),
+                    false,
+                    false,
+                    false,
+                    false,
+                    true,
+                    maximum,
+                    false,
+                )
+                .natural_dialog_height()
+        });
+        let height = height.clamp(DIALOG_MIN_HEIGHT as f32, maximum);
+        let scaled = |length: f32| (length * scale).ceil() as u32;
+        (scaled(DIALOG_WIDTH as f32), scaled(height))
     }
 
     fn authentication_hints(&self) -> Vec<String> {
@@ -1236,7 +1684,20 @@ impl SessionView {
 
 /// How much larger the clock and date are while a lock screen rests.
 const REST_CLOCK: f32 = 2.;
+/// The bottom row that a card or form may have to leave to the corner controls.
+const CORNERS: f32 = 52.;
 const REST_DATE: f32 = 1.2;
+/// A dialog enlarged by the text scale still fits a small screen.
+const SAFE_HEIGHT: f32 = 700.;
+/// The tallest a dialog gets in the height the compositor says there is, which
+/// leaves room for its frame.
+pub fn dialog_limit(room: u32) -> u32 {
+    room.saturating_sub(32)
+}
+/// The notification card's height while a lock screen rests.
+fn notices_height(lines: &[String]) -> f32 {
+    54. + 22. * notice_rows(lines).len() as f32
+}
 /// The passive cards' width, and the media card's height.
 const CARD_WIDTH: f32 = 420.;
 const MEDIA_HEIGHT: f32 = 56.;
@@ -1266,9 +1727,9 @@ pub(crate) fn notice_rows(lines: &[String]) -> Vec<String> {
 }
 
 /// How present the form is as a lock screen rests (0 to 1 rest), and how
-/// present the glance view is: each gives way almost fully before the other.
+/// present the glance view is: each has mostly given way before the other shows.
 pub(crate) fn form_presence(rest: f32) -> f32 {
-    (1. - rest / 0.55).clamp(0., 1.)
+    (1. - rest / 0.5).clamp(0., 1.)
 }
 pub(crate) fn glance_presence(rest: f32) -> f32 {
     ((rest - 0.45) / 0.55).clamp(0., 1.)
@@ -1391,6 +1852,82 @@ mod tests {
         assert_eq!(other, backdrop);
     }
 
+    #[test]
+    fn tab_goes_through_the_field_and_what_can_be_pressed_and_typing_returns() {
+        let settings = Settings::load(
+            &canopa_config::Request::Defaults,
+            canopa_config::Component::Lockscreen,
+        )
+        .unwrap()
+        .0;
+        let mut view = SessionView::preview(&settings, "alex".into()).unwrap();
+        let mut waiting = Control::new(1, "Continue");
+        waiting.enabled = false;
+        view.controls = vec![waiting, Control::new(2, "Cancel")];
+        assert_eq!(view.focus_key(Keysym::Return), FocusKey::Other);
+        let mut stops = Vec::new();
+        for _ in 0..3 {
+            assert_eq!(view.focus_key(Keysym::Tab), FocusKey::Moved);
+            stops.push(view.focused());
+        }
+        assert_eq!(stops, [Some(crate::input::REVEAL_CONTROL), Some(2), None]);
+        view.focus_key(Keysym::ISO_Left_Tab);
+        assert_eq!(view.focus_key(Keysym::Return), FocusKey::Press(2));
+        assert_eq!(view.focus_key(Keysym::a), FocusKey::Other);
+        assert_eq!(view.focused(), None);
+        // While a response is checked, the session's controls wait.
+        view.controls
+            .push(Control::new(3, "Power").with_kind(ControlKind::Power));
+        assert!(view.focus_stops().any(|stop| stop == Some(3)));
+        view.busy = true;
+        assert!(!view.focus_stops().any(|stop| stop == Some(3)));
+        view.busy = false;
+        view.controls.pop();
+        // Without a field the arrows move, from the control the surface marks.
+        view.hide_input = true;
+        view.controls[0].enabled = true;
+        view.controls[1].selected = true;
+        assert_eq!(view.focused(), Some(2));
+        view.focus_key(Keysym::Left);
+        assert_eq!(view.focus_key(Keysym::space), FocusKey::Press(1));
+    }
+    #[test]
+    fn a_step_with_a_card_takes_over_the_previous_card() {
+        use crate::layout::Rect;
+        use std::time::{Duration, Instant};
+        let settings = Settings::load(
+            &canopa_config::Request::Defaults,
+            canopa_config::Component::Lockscreen,
+        )
+        .unwrap()
+        .0;
+        let view = SessionView::new(&settings, "Alice".into()).unwrap();
+        let screen = ::iced::Size::new(1280., 800.);
+        let card = |height| Rect {
+            x: 430.,
+            y: 200.,
+            width: 420.,
+            height,
+        };
+        let start = Instant::now();
+        let at = |ms| {
+            view.motion
+                .set_clock(Some(start + Duration::from_millis(ms)))
+        };
+        at(0);
+        view.motion.enable();
+        view.motion.observe(1, false, false);
+        let (first, before) = view.carry_card(card(200.), screen, 1.);
+        assert_eq!((first.height, before), (200., None));
+        at(1000);
+        view.motion.observe(2, false, false);
+        let (next, contents) = view.carry_card(card(400.), screen, 1.);
+        assert_eq!(next.height, 200.);
+        assert!(contents.is_some_and(|shown| shown > 0. && shown < 1.));
+        at(2000);
+        let (next, contents) = view.carry_card(card(400.), screen, 1.);
+        assert_eq!((next.height, contents), (400., Some(1.)));
+    }
     #[test]
     fn unchanged_identity_refreshes_preserve_the_scene_revision() {
         let settings = Settings::load(
@@ -1537,6 +2074,7 @@ output "DP-1" { hide-widgets "username"; }
             account: None,
             confirm_identity: false,
             facts: Vec::new(),
+            question: None,
         });
         view.controls = vec![
             Control::new(1, "Alice"),

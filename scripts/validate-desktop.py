@@ -132,7 +132,8 @@ class Session:
         self.env["NIRI_SOCKET"] = str(sockets[0])
         displays = self.wait_for(
             lambda: [p for p in self.runtime.glob("wayland-*")
-                     if p.is_socket() and p.name != "wayland-parent"], "Niri display",
+                     if p.is_socket() and p.name != "wayland-parent"
+                     and not p.name.endswith("-restricted")], "Niri display",
         )
         # Absolute path also works for fixtures with separate client runtime dirs.
         self.env["WAYLAND_DISPLAY"] = str(displays[0])

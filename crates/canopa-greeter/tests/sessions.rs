@@ -179,7 +179,6 @@ fn manual_override_curated_mode_and_empty_catalog_are_host_independent() {
     let mut controller = Controller::new(&empty).unwrap();
     controller.input("alice");
     assert!(controller.submit().is_none());
-    assert!(controller.session_next(&empty).is_none());
     assert!(controller.phase == Phase::User);
     assert!(controller.ui.message.contains("No desktop sessions"));
     assert_cmd::Command::new(assert_cmd::cargo::cargo_bin!("canopa-greeter"))

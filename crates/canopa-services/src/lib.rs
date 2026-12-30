@@ -22,6 +22,7 @@
 //! | [`accounts`] | AccountsService | [`accounts::Accounts`] ([`accounts::User`]: name, type, language, picture, automatic login) | [`accounts::watch`] | add, remove, rename, account type, language, formats, picture, automatic login, password at next login (polkit) |
 //! | [`permission_store`] | the portal permission store (session bus) | [`permission_store::Permissions`] per entry | [`permission_store::changes`] | set, revoke, delete |
 //! | [`lockdown`] | the Canopa portal backend (session bus) | [`lockdown::Lockdown`] | – | [`lockdown::set_allowed`] |
+//! | [`file_chooser`] | the desktop portal (session bus) | – | – | [`file_chooser::open`] |
 //! | [`cups_pk_helper`] | cups-pk-helper (CUPS administration through polkit) | – | – | add, remove, default printer, cancel any job |
 //! | [`geoclue`] | GeoClue | [`geoclue::Place`] | – | [`geoclue::locate`] (once, city accuracy) |
 //! | [`night_light`] | `canopa-night-light` (session bus) | [`night_light::NightLight`] | [`night_light::watch`] | [`night_light::set_active`], [`night_light::preview`] |
@@ -46,6 +47,7 @@ pub mod bluetooth;
 pub mod bus;
 pub mod cups_pk_helper;
 mod error;
+pub mod file_chooser;
 pub mod geoclue;
 pub mod hostname;
 pub mod locale;

@@ -56,7 +56,10 @@ pub fn run(settings: &Settings, dialog: Dialog) -> Result<i32> {
         } else {
             dialog.cancel
         },
-        repeat: dialog.password_new.then(|| fl!("pinentry-repeat-password")),
+        repeat: dialog
+            .password_new
+            .then(|| fl!("pinentry-repeat-passphrase")),
+        confirms_empty: false,
         timeout: settings.auth_timeout,
         ..defaults
     };

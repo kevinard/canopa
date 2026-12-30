@@ -183,10 +183,11 @@ focus, identity and validation; nothing in the crate knows a domain.
 | `accessibility::*` (feature `accessibility`) | AT-SPI trees; see [Accessibility](#accessibility) |
 
 The Shell's surfaces and Notify's banners are layer surfaces (`iced_exwlshell`).
-Files, Settings and the portal dialogs are ordinary Iced (winit) windows. The
+Files, Settings, the wallpaper picker and the portal dialogs are ordinary Iced (winit)
+windows. The
 session interfaces use Iced widget trees and its standard wgpu compositor with
-tiny-skia fallback in `canopa-session-ui`, hosted by their existing Wayland loops. The wallpaper
-daemon only submits prepared background images.
+tiny-skia fallback in `canopa-session-ui`, hosted by their existing Wayland loops; the
+polkit and pinentry dialogs start with tiny-skia. The wallpaper daemon only submits prepared background images.
 
 ## Window conventions
 
@@ -520,8 +521,8 @@ the lock screen and control.
   extension discovery shared by the Shell and Settings, through a bounded,
   private, locked store.
 - [`canopa-session-ui`](../../crates/canopa-session-ui/README.md): the
-  Iced presentation of the lock screen, greeter, polkit agent,
-  pinentry and wallpaper picker, with erased secret input and its own AT-SPI
+  Iced presentation of the lock screen, greeter, polkit agent and
+  pinentry, with erased secret input and its own AT-SPI
   tree. See [session.md](session.md).
 - [`canopa-panel-protocol`](../../crates/canopa-panel-protocol/README.md): see
   [panel-protocol.md](panel-protocol.md).

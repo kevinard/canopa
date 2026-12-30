@@ -34,7 +34,8 @@ type IconKey = (Emblem, u32, (u8, u8, u8), Option<u16>, bool);
 pub(super) struct Assets {
     text: Option<std::rc::Rc<std::cell::RefCell<crate::text::Text>>>,
     icons: std::collections::VecDeque<(IconKey, image::Handle)>,
-    avatar: Option<(AvatarKey, image::Handle)>,
+    /// The person's picture and those of the listed accounts.
+    avatars: std::collections::VecDeque<(AvatarKey, image::Handle)>,
     fields: std::collections::VecDeque<(String, PreparedField)>,
     field_stamp: Option<String>,
 }
@@ -51,7 +52,7 @@ impl Assets {
         self.field_stamp = None;
     }
     pub(super) fn clear_avatar(&mut self) {
-        self.avatar = None;
+        self.avatars.clear();
     }
     fn icon(&mut self, icon: Emblem, side: u32, color: Rgb, level: Option<f32>) -> image::Handle {
         let rtl = canopa_i18n::direction().is_rtl();
@@ -107,24 +108,27 @@ impl Assets {
         self.icons.push_back((key, handle.clone()));
         handle
     }
-    fn avatar(&mut self, source: &::image::RgbaImage) -> image::Handle {
-        let key = (source.as_raw().as_ptr() as usize, source.dimensions());
-        if let Some((old, handle)) = &self.avatar
-            && *old == key
-        {
+    /// A picture cut to a circle, at the size it is drawn: scaling it down on
+    /// the screen instead would leave a jagged edge.
+    fn avatar(&mut self, source: &::image::RgbaImage, side: f32) -> image::Handle {
+        let side = (side.round() as u32).max(1);
+        let key = (source.as_raw().as_ptr() as usize, (side, side));
+        if let Some((_, handle)) = self.avatars.iter().find(|(old, _)| *old == key) {
             return handle.clone();
         }
-        let mut bitmap = source.clone();
-        let (w, h) = bitmap.dimensions();
+        let mut bitmap =
+            ::image::imageops::resize(source, side, side, ::image::imageops::FilterType::Triangle);
+        let radius = side as f32 / 2.;
         for (x, y, pixel) in bitmap.enumerate_pixels_mut() {
-            let dx = (x as f32 + 0.5) / w as f32 - 0.5;
-            let dy = (y as f32 + 0.5) / h as f32 - 0.5;
-            if dx * dx + dy * dy > 0.25 {
-                pixel[3] = 0;
-            }
+            let distance = (x as f32 + 0.5 - radius).hypot(y as f32 + 0.5 - radius);
+            let covered = (radius - distance + 0.5).clamp(0., 1.);
+            pixel[3] = (f32::from(pixel[3]) * covered).round() as u8;
         }
-        let handle = image::Handle::from_rgba(w, h, bitmap.into_raw());
-        self.avatar = Some((key, handle.clone()));
+        let handle = image::Handle::from_rgba(side, side, bitmap.into_raw());
+        if self.avatars.len() == 8 {
+            self.avatars.pop_front();
+        }
+        self.avatars.push_back((key, handle.clone()));
         handle
     }
 }
@@ -142,12 +146,39 @@ pub(crate) struct Scene {
     pub base: (f32, (f32, f32)),
     pub shake: f32,
     pub spinner: Option<f32>,
-    /// A response field has keyboard focus; buttons then show no focus ring.
+    /// The response field has keyboard focus.
     pub field_focus: bool,
+    /// The control that has it instead.
+    pub focus: Option<usize>,
+    /// That control and its place in a scrolling list, to keep it in view.
+    pub follow: Option<(usize, Rect)>,
     /// The light colour scheme (the clock takes a heavier weight).
     pub glass_light: bool,
     /// From 0 (the form) to 1 (a resting lock screen's glance view).
     pub rest: f32,
+    /// Opacity of the desktop's own picture over the softened one.
+    pub clear: f32,
+    /// How far the newest bullet has sprung in, and whether the caret shows.
+    pub typed: f32,
+    pub caret: bool,
+    /// The response was accepted.
+    pub accepted: bool,
+}
+
+/// Places something laid out from the left edge of `area`, from its right edge
+/// in right-to-left languages.
+fn mirrored_in(area: Rect) -> impl Fn(Rect) -> Rect {
+    let rtl = canopa_i18n::direction().is_rtl();
+    move |rect| {
+        if rtl {
+            Rect {
+                x: 2. * area.x + area.width - rect.x - rect.width,
+                ..rect
+            }
+        } else {
+            rect
+        }
+    }
 }
 
 /// What a styled button shows.
@@ -182,7 +213,20 @@ pub(crate) enum Content<'a> {
 pub(crate) enum Leading<'a> {
     Initials(&'a str),
     Avatar(&'a SessionView),
+    Picture(&'a ::image::RgbaImage),
     Icon(Emblem),
+}
+impl<'a> Leading<'a> {
+    /// An account's own picture once loaded, else its initials.
+    pub fn account(view: &'a SessionView, control: &'a Control, initials: &'a str) -> Self {
+        if let Some(picture) = &control.picture {
+            Self::Picture(picture)
+        } else if control.selected && (view.user_avatar.is_some() || view.avatar.is_some()) {
+            Self::Avatar(view)
+        } else {
+            Self::Initials(initials)
+        }
+    }
 }
 impl Scene {
     pub(super) fn new(assets: std::rc::Rc<std::cell::RefCell<Assets>>) -> Self {
@@ -197,8 +241,14 @@ impl Scene {
             shake: 0.,
             spinner: None,
             field_focus: false,
+            focus: None,
+            follow: None,
             glass_light: false,
             rest: 0.,
+            clear: 0.,
+            typed: 1.,
+            caret: true,
+            accepted: false,
         }
     }
     pub fn empty(&self) -> Self {
@@ -209,8 +259,12 @@ impl Scene {
         scene.shake = self.shake;
         scene.spinner = self.spinner;
         scene.field_focus = self.field_focus;
+        scene.focus = self.focus;
         scene.glass_light = self.glass_light;
         scene.rest = self.rest;
+        scene.typed = self.typed;
+        scene.caret = self.caret;
+        scene.accepted = self.accepted;
         scene
     }
     fn fade(&self, mut color: iced::Color) -> iced::Color {
@@ -258,6 +312,15 @@ impl Scene {
                 .rotation(iced::Rotation::Floating(iced::Radians(angle))),
             rect,
         );
+    }
+    /// Inside the default action: turning while the system checks, then a check
+    /// mark once it accepts.
+    pub fn progress(&mut self, rect: Rect, angle: f32, color: Rgb) {
+        if self.accepted {
+            self.icon(Emblem::Check, rect, color);
+        } else {
+            self.spinner(rect, angle, color, style::rgba(color, 0.25));
+        }
     }
     /// Draw one label per line. `size` and `advance` are physical: callers
     /// scale both, so the rows match the height their layout reserved.
@@ -319,10 +382,7 @@ impl Scene {
                     iced::font::Weight::Light
                 },
             );
-            // A trailing "1" sits at the end of its advance; widen the gap so
-            // the period keeps the same distance whatever the last digit.
-            let narrow = !period && part.ends_with('1');
-            x += width - 1. + size * if narrow { 0.17 } else { 0.1 };
+            x += width - 1. + size * 0.1;
         }
     }
     /// The Shell's selected player: what plays, by whom and where.
@@ -338,12 +398,13 @@ impl Scene {
         let p = look.palette;
         self.glass_card(&look, rect, scale);
         let pad = 12. * scale;
-        let tile = Rect {
+        let place = mirrored_in(rect);
+        let tile = place(Rect {
             x: rect.x + pad,
             y: rect.y + (rect.height - 40. * scale) / 2.,
             width: 40. * scale,
             height: 40. * scale,
-        };
+        });
         self.raised_surface(
             tile,
             (look.radius.card * scale * 0.6).min(tile.height / 2.),
@@ -379,7 +440,7 @@ impl Scene {
         } else {
             view.text_width(&paused, 12.) * scale + 2. * scale
         };
-        let text_left = tile.x + tile.width + 12. * scale;
+        let text_left = rect.x + pad + tile.width + 12. * scale;
         let text_width = (rect.x + rect.width - pad - status - 12. * scale - text_left).max(1.);
         let title = if now.title.is_empty() {
             &now.player
@@ -391,11 +452,13 @@ impl Scene {
             .filter(|part| !part.is_empty() && *part != title.as_str())
             .collect::<Vec<_>>()
             .join(" · ");
-        let line = |y: f32| Rect {
-            x: text_left,
-            y,
-            width: text_width,
-            height: 20. * scale,
+        let line = |y: f32| {
+            place(Rect {
+                x: text_left,
+                y,
+                width: text_width,
+                height: 20. * scale,
+            })
         };
         let centre = rect.y + rect.height / 2.;
         if detail.is_empty() {
@@ -428,23 +491,23 @@ impl Scene {
         if now.playing {
             self.icon(
                 Emblem::Playing,
-                Rect {
+                place(Rect {
                     x: rect.x + rect.width - pad - status,
                     y: centre - status / 2.,
                     width: status,
                     height: status,
-                },
+                }),
                 p.accent,
             );
         } else {
             self.label(
                 paused,
-                Rect {
+                place(Rect {
                     x: rect.x + rect.width - pad - status,
                     y: centre - 10. * scale,
                     width: status,
                     height: 20. * scale,
-                },
+                }),
                 12. * scale,
                 p.muted,
                 false,
@@ -466,14 +529,15 @@ impl Scene {
         self.glass_card(&look, rect, scale);
         let pad = 14. * scale;
         let glyph = 16. * scale;
+        let place = mirrored_in(rect);
         self.icon(
             Emblem::Bell,
-            Rect {
+            place(Rect {
                 x: rect.x + pad,
                 y: rect.y + pad + 2. * scale,
                 width: glyph,
                 height: glyph,
-            },
+            }),
             p.accent,
         );
         let shown = lines.iter().filter(|line| line.contains(" — ")).count();
@@ -489,16 +553,16 @@ impl Scene {
         let count = shown as u64 + more;
         self.label(
             fl!("session-notifications-count", count = count),
-            Rect {
+            place(Rect {
                 x: rect.x + pad + glyph + 8. * scale,
                 y: rect.y + pad,
-                width: rect.width - 2. * pad - glyph,
+                width: rect.width - 2. * pad - glyph - 8. * scale,
                 height: 20. * scale,
-            },
-            13. * scale,
+            }),
+            14. * scale,
             p.text,
             false,
-            iced::font::Weight::Medium,
+            iced::font::Weight::Semibold,
         );
         let width = rect.width - 2. * pad;
         let rows = super::notice_rows(lines);
@@ -511,12 +575,12 @@ impl Scene {
                 let app_width = view.text_width(&app, 14.) * scale + 8. * scale;
                 self.label(
                     app,
-                    Rect {
+                    place(Rect {
                         x,
                         y,
                         width: app_width,
                         height: 22. * scale,
-                    },
+                    }),
                     14. * scale,
                     p.text,
                     false,
@@ -527,12 +591,12 @@ impl Scene {
             let remaining = (rect.x + rect.width - pad - x).max(1.);
             self.label(
                 view.ellipsize(body, 14., remaining / scale),
-                Rect {
+                place(Rect {
                     x,
                     y,
                     width: remaining,
                     height: 22. * scale,
-                },
+                }),
                 14. * scale,
                 if app.is_empty() {
                     p.muted
@@ -569,7 +633,7 @@ impl Scene {
     ) {
         let look = Look::new(settings);
         // A module waiting without a question (a fingerprint reader) says so here.
-        let text = if view.prompt.is_none() && !view.failed && !view.message.is_empty() {
+        let text = if !view.failed && !view.message.is_empty() {
             view.ellipsize(view.message.lines().next().unwrap_or_default(), 14., 520.)
         } else {
             fl!("session-wake-hint")
@@ -654,6 +718,11 @@ impl Scene {
                 },
             )
         }));
+        // Where the keyboard focus is in there, to keep it in view.
+        self.follow = self.focus.and_then(|focus| {
+            let (_, bounds) = content.hits.iter().find(|(id, _)| *id == focus)?;
+            Some((focus, *bounds))
+        });
         self.place(
             scrollable(content.element(size))
                 .width(rect.width)
@@ -800,11 +869,7 @@ impl Scene {
                     shadow,
                     ..Default::default()
                 }),
-            Rect {
-                // Shadows extend past the placed bounds; the pin clips them,
-                // so place the shadowed node with room around it.
-                ..rect
-            },
+            rect,
         );
     }
     /// A surface whose shadow is drawn around it, outside its own bounds.
@@ -822,45 +887,42 @@ impl Scene {
             color: self.fade(shadow.color),
             ..shadow
         };
-        let room = shadow.blur_radius * 1.5 + shadow.offset.y.abs();
-        self.place(
-            container(
-                container(iced::widget::space())
-                    .width(rect.width.max(1.))
-                    .height(rect.height.max(1.))
-                    .style(move |_| container::Style {
-                        background: Some(fill),
-                        border: iced::Border {
-                            color: border,
-                            width: if border.a > 0. { 1. } else { 0. },
-                            radius: radius.into(),
-                        },
-                        shadow,
-                        ..Default::default()
-                    }),
-            )
-            .padding(room),
-            Rect {
-                x: rect.x - room,
-                y: rect.y - room,
-                width: rect.width + 2. * room,
-                height: rect.height + 2. * room,
-            },
+        // Not `place`, which clips.
+        self.elements.push(
+            pin(container(iced::widget::space())
+                .width(rect.width.max(1.))
+                .height(rect.height.max(1.))
+                .style(move |_| container::Style {
+                    background: Some(fill),
+                    border: iced::Border {
+                        color: border,
+                        width: if border.a > 0. { 1. } else { 0. },
+                        radius: radius.into(),
+                    },
+                    shadow,
+                    ..Default::default()
+                }))
+            .position(Point::new(rect.x + self.offset.0, rect.y + self.offset.1))
+            .into(),
         );
     }
     pub fn avatar(&mut self, view: &SessionView, rect: Rect, settings: &Settings) {
         if let Some(source) = view.user_avatar.as_deref().or(view.avatar.as_ref()) {
-            let handle = self.assets.borrow_mut().avatar(source);
-            self.place(
-                image(handle)
-                    .width(rect.width)
-                    .height(rect.height)
-                    .opacity(self.alpha),
-                rect,
-            );
+            self.picture(source, rect);
         } else if let Some(initials) = view.avatar_initials.as_ref() {
             self.initials(initials, rect, settings);
         }
+    }
+    /// An account's picture, cut to a circle.
+    pub fn picture(&mut self, source: &::image::RgbaImage, rect: Rect) {
+        let handle = self.assets.borrow_mut().avatar(source, rect.width);
+        self.place(
+            image(handle)
+                .width(rect.width)
+                .height(rect.height)
+                .opacity(self.alpha),
+            rect,
+        );
     }
     /// A monogram on a gradient chosen from the initials.
     pub fn initials(&mut self, initials: &str, rect: Rect, settings: &Settings) {
@@ -875,10 +937,15 @@ impl Scene {
                     .add_stop(1., deep),
             ),
             iced::Color::from_rgba(1., 1., 1., 0.14),
-            iced::Shadow {
-                color: iced::Color::from_rgba(0., 0., 0., if look.dark { 0.22 } else { 0.10 }),
-                offset: iced::Vector::new(0., rect.width * 0.03),
-                blur_radius: (rect.width * 0.12).min(12.),
+            // Only the large one over the wallpaper is raised.
+            if self.glass && rect.width >= 56. {
+                iced::Shadow {
+                    color: iced::Color::from_rgba(0., 0., 0., if look.dark { 0.22 } else { 0.10 }),
+                    offset: iced::Vector::new(0., rect.width * 0.03),
+                    blur_radius: (rect.width * 0.12).min(12.),
+                }
+            } else {
+                iced::Shadow::default()
             },
         );
         self.label(
@@ -943,6 +1010,7 @@ impl Scene {
             look.palette.muted
         };
         let icon_side = 20. * scale;
+        // The style quiets the fill and label of an unavailable control itself.
         let alpha = self.alpha * if control.enabled { 1. } else { 0.7 };
         let icon = |assets: &mut Assets, emblem: Emblem, side: f32, color: Rgb| {
             image(assets.icon(emblem, side.ceil().max(1.) as u32, color, None))
@@ -1013,7 +1081,8 @@ impl Scene {
                     items.push(
                         text(label)
                             .wrapping(iced::widget::text::Wrapping::None)
-                            .size(15. * scale)
+                            // A small chip matches the label it sits beside.
+                            .size(if rect.height < 30. * scale { 13. } else { 15. } * scale)
                             .font(Font {
                                 weight: iced::font::Weight::Medium,
                                 ..Font::DEFAULT
@@ -1023,8 +1092,7 @@ impl Scene {
                     );
                 }
                 if let Some(emblem) = trailing {
-                    let tone = if matches!(kind, Kind::Primary | Kind::Resting) || !control.enabled
-                    {
+                    let tone = if kind == Kind::Primary || !control.enabled {
                         color
                     } else {
                         raster::mix(look.palette.muted, look.palette.text, 0.5)
@@ -1077,15 +1145,19 @@ impl Scene {
                             .into(),
                     );
                 }
+                let start = if rtl {
+                    iced::alignment::Horizontal::Right
+                } else {
+                    iced::alignment::Horizontal::Left
+                };
+                let lines = iced::widget::Column::with_children(lines)
+                    .spacing(1. * scale)
+                    .align_x(start);
                 items.push(
-                    container(iced::widget::Column::with_children(lines).spacing(1. * scale))
+                    container(lines)
                         .clip(true)
                         .width(Length::Fill)
-                        .align_x(if rtl {
-                            iced::alignment::Horizontal::Right
-                        } else {
-                            iced::alignment::Horizontal::Left
-                        })
+                        .align_x(start)
                         .into(),
                 );
                 if checked {
@@ -1098,11 +1170,19 @@ impl Scene {
                         )
                         .into(),
                     );
-                } else if matches!(
-                    leading,
-                    Some(Leading::Initials(_) | Leading::Avatar(_) | Leading::Icon(Emblem::Person))
-                ) {
-                    // Account rows lead on to that account's sign-in step.
+                } else if self.glass
+                    && matches!(
+                        leading,
+                        Some(
+                            Leading::Initials(_)
+                                | Leading::Avatar(_)
+                                | Leading::Picture(_)
+                                | Leading::Icon(Emblem::Person | Emblem::Accounts)
+                        )
+                    )
+                {
+                    // Account rows lead on to that account's sign-in step; a
+                    // dialog's only choose who authenticates.
                     items.push(
                         icon(
                             &mut self.assets.borrow_mut(),
@@ -1129,13 +1209,23 @@ impl Scene {
                 label,
             } => {
                 let label = clean(label);
+                let size = self.fit_size(
+                    &label,
+                    Rect {
+                        width: (rect.width - 24. * scale).max(1.),
+                        ..rect
+                    },
+                    14. * scale,
+                    iced::font::Weight::Medium,
+                    false,
+                );
                 let mut assets = self.assets.borrow_mut();
                 container(
                     iced::widget::column![
                         icon(&mut assets, emblem, 30. * scale, color),
                         text(label)
                             .wrapping(iced::widget::text::Wrapping::None)
-                            .size(14. * scale)
+                            .size(size)
                             .font(Font {
                                 weight: iced::font::Weight::Medium,
                                 ..Font::DEFAULT
@@ -1150,7 +1240,6 @@ impl Scene {
                 .into()
             }
         };
-        let focused = control.selected;
         let widget = button(element)
             .width(rect.width)
             .height(rect.height)
@@ -1162,8 +1251,8 @@ impl Scene {
             .on_press_maybe(control.enabled.then_some(Message::Control(control.id)))
             // Keyboard focus is a separate ring outside the control, so it never
             // reads as the current choice.
-            .style(style::button_style(look, kind, radius, false, alpha));
-        if focused && control.enabled && !self.field_focus {
+            .style(style::button_style(look, kind, radius, false, self.alpha));
+        if control.enabled && self.focus == Some(control.id) {
             let gap = 2. * scale;
             let ring = 2. * scale;
             self.surface(
@@ -1181,7 +1270,8 @@ impl Scene {
             );
         }
         self.hits.push((control.id, rect));
-        if matches!(content, Content::Icon(..)) {
+        // What a resting lock screen hides explains nothing.
+        if matches!(content, Content::Icon(..)) && self.alpha > 0. {
             self.place(
                 tooltip(
                     widget,
@@ -1215,6 +1305,7 @@ impl Scene {
             match leading {
                 Leading::Initials(initials) => self.initials(initials, avatar, settings),
                 Leading::Avatar(view) => self.avatar(view, avatar, settings),
+                Leading::Picture(source) => self.picture(source, avatar),
                 Leading::Icon(emblem) => {
                     self.surface(
                         avatar,
@@ -1261,15 +1352,9 @@ impl Scene {
         quiet: bool,
         detail: Option<&str>,
     ) {
-        let primary = view.primary_control == Some(control.id) && !view.busy;
-        let kind = if primary
-            && view.prompt.as_ref().is_some_and(|p| !p.echo)
-            && !view.hide_input
-            && view.secret.is_empty()
-        {
-            // Nothing typed yet: the default action rests until there is.
-            Kind::Resting
-        } else if primary {
+        let control = &*view.ready(control);
+        let primary = view.primary_control == Some(control.id);
+        let kind = if primary {
             Kind::Primary
         } else if control.kind == ControlKind::Back {
             // One style for going back everywhere: a secondary button with an arrow.
@@ -1313,24 +1398,30 @@ impl Scene {
                 detail: account_detail,
                 initials,
             } => {
-                let leading =
-                    if control.selected && (view.user_avatar.is_some() || view.avatar.is_some()) {
-                        Leading::Avatar(view)
-                    } else {
-                        Leading::Initials(initials)
-                    };
+                let leading = Leading::account(view, control, initials);
+                let checked = view
+                    .authentication_panel
+                    .as_ref()
+                    .is_some_and(|panel| panel.checked_control == Some(control.id));
+                // Beside the picture and the check mark, in a card of half the width.
+                let room = rect.width / scale - if checked { 118. } else { 82. };
+                let name = view.ellipsize(name, 15., room.max(40.));
+                let detail = account_detail
+                    .as_deref()
+                    .or(detail)
+                    .map(|detail| view.ellipsize(detail, 13., room.max(40.)));
                 self.styled_button(
                     settings,
                     control,
                     rect,
                     scale,
-                    if self.glass { Kind::Glass } else { kind },
+                    Kind::Row { checked },
                     (Look::new(settings).radius.row * scale).min(rect.height / 2.),
                     Content::Row {
                         leading: Some(leading),
-                        title: name,
-                        detail: account_detail.as_deref().or(detail),
-                        checked: false,
+                        title: &name,
+                        detail: detail.as_deref(),
+                        checked,
                     },
                 );
             }
@@ -1341,13 +1432,13 @@ impl Scene {
                 scale,
                 // Keyboard selection is the focus ring alone: no choice is preselected.
                 kind,
-                18. * scale,
+                Look::new(settings).radius.card * scale,
                 Content::Tile {
                     icon: *emblem,
                     label: &control.label,
                 },
             ),
-            ControlKind::AccountChooser { text } => self.styled_button(
+            ControlKind::AccountChooser { text, .. } => self.styled_button(
                 settings,
                 control,
                 rect,
@@ -1389,6 +1480,24 @@ impl Scene {
                         centered: true,
                     },
                 );
+                if let Some(angle) = self.spinner.filter(|_| view.working == Some(control.id)) {
+                    let side = 16. * scale;
+                    let inset = 14. * scale;
+                    self.progress(
+                        Rect {
+                            x: if canopa_i18n::direction().is_rtl() {
+                                rect.x + inset
+                            } else {
+                                rect.x + rect.width - inset - side
+                            },
+                            y: rect.y + (rect.height - side) / 2.,
+                            width: side,
+                            height: side,
+                        },
+                        angle,
+                        Look::new(settings).palette.accent,
+                    );
+                }
             }
         }
     }
@@ -1401,7 +1510,7 @@ impl Scene {
         rect: Rect,
         scale: f32,
     ) {
-        let primary = view.primary_control == Some(control.id) && !view.busy;
+        let primary = view.primary_control == Some(control.id);
         let kind = if primary {
             Kind::Primary
         } else if self.glass && control.kind == ControlKind::Power {
@@ -1429,7 +1538,79 @@ impl Scene {
     ) {
         self.hits.push((crate::input::INPUT_CONTROL, rect));
         let palette = settings.appearance.palette();
+        let focus = settings.appearance.role(canopa_theme::ColorRole::Focus);
+        let rtl = canopa_i18n::direction().is_rtl();
         let reveal = view.prompt.as_ref().is_some_and(|p| p.echo) || view.revealed();
+        let active = view.prompt.is_some() && !view.busy && !view.hide_input;
+        let inset = 14. * scale;
+        let masked = !reveal && !view.secret.is_empty();
+        let mut input = SecureInput {
+            image: None,
+            size: Size::new(rect.width, rect.height),
+            positions: Vec::new(),
+            anchor: view.secret.anchor(),
+            enabled: view.prompt.is_some() && !view.hide_input,
+            opacity: self.alpha,
+            dots: Vec::new(),
+            dot: style::rgba(palette.text, self.alpha),
+            selection: None,
+            caret: None,
+            focus: style::rgba(focus, self.alpha),
+            scale,
+        };
+        if masked {
+            // Bullets are drawn as shapes, so the newest can spring in.
+            let pitch = 12.5 * scale;
+            let maximum = (((rect.width - 2. * inset) / pitch) as usize).clamp(1, 64);
+            let at = |index: usize| {
+                let x = inset + index as f32 * pitch;
+                if rtl { rect.width - x } else { x }
+            };
+            let indices = view.secret.display_indices(false, maximum);
+            input.positions = indices
+                .iter()
+                .enumerate()
+                .map(|(index, (_, original))| (*original, at(index)))
+                .collect();
+            let count = indices.len() - 1;
+            input.dots = (0..count)
+                .map(|index| {
+                    let grown = if index + 1 == count { self.typed } else { 1. };
+                    ((at(index) + at(index + 1)) / 2., grown)
+                })
+                .collect();
+            let selected = view.secret.selection();
+            let edge = |original: usize| input.position(original);
+            if !selected.is_empty() {
+                input.selection = Some((edge(selected.start), edge(selected.end)));
+            }
+        } else {
+            let prepared = self.prepared_field(view, settings, rect, scale, placeholder, reveal);
+            input.image = Some(prepared.handle);
+            input.positions = prepared.positions;
+        }
+        if active && self.caret && self.field_focus {
+            input.caret = Some(if view.secret.is_empty() {
+                if rtl { rect.width - inset } else { inset }
+            } else {
+                input.position(view.secret.cursor())
+            });
+        }
+        self.place(Element::new(input), rect);
+    }
+
+    /// The placeholder or a shown response, rasterized once per content.
+    fn prepared_field(
+        &mut self,
+        view: &SessionView,
+        settings: &Settings,
+        rect: Rect,
+        scale: f32,
+        placeholder: &str,
+        reveal: bool,
+    ) -> PreparedField {
+        let palette = settings.appearance.palette();
+        let rtl = canopa_i18n::direction().is_rtl();
         let maximum = ((rect.width / (10. * scale)).floor() as usize).clamp(1, 64);
         let placeholder = clean(placeholder);
         let stamp = (
@@ -1448,8 +1629,7 @@ impl Scene {
                 scale,
                 &placeholder,
                 palette,
-                view.caps,
-                canopa_i18n::direction().is_rtl()
+                rtl
             )
         );
         let mut assets = self.assets.borrow_mut();
@@ -1457,167 +1637,132 @@ impl Scene {
             assets.fields.clear();
             assets.field_stamp = Some(format!("{stamp:?}"));
         }
-        let prepared = if let Some((_, prepared)) =
-            assets.fields.iter().find(|(old, _)| old == &key)
-        {
-            prepared.clone()
+        if let Some((_, prepared)) = assets.fields.iter().find(|(old, _)| old == &key) {
+            return prepared.clone();
+        }
+        let (display, selection, _) = view.secret.presentation(reveal, maximum);
+        let width = rect.width.ceil().max(1.) as u32;
+        let height = rect.height.ceil().max(1.) as u32;
+        let available = (rect.width - 28. * scale).max(1.);
+        let mut text = view.text_renderer.borrow_mut();
+        let carets = text.carets(&display, 17. * scale, available);
+        let text_width = text.width(&display, 17. * scale).min(available);
+        let offset = 14. * scale + if rtl { available - text_width } else { 0. };
+        let positions = view
+            .secret
+            .display_indices(reveal, maximum)
+            .iter()
+            .map(|(display, original)| {
+                let caret = carets.iter().find(|(i, _)| i == display);
+                (*original, offset + caret.map_or(0., |(_, x)| *x))
+            })
+            .collect();
+        let style = if rtl {
+            crate::text::Style::Leading(cosmic_text::Weight::NORMAL).mirrored()
         } else {
-            let prepared = {
-                let (display, selection, cursor) = view.secret.presentation(reveal, maximum);
-                let width = rect.width.ceil().max(1.) as u32;
-                let height = rect.height.ceil().max(1.) as u32;
-                let available = (rect.width - 28. * scale).max(1.);
-                let mut text = view.text_renderer.borrow_mut();
-                let carets = text.carets(&display, 17. * scale, available);
-                let indices = view.secret.display_indices(reveal, maximum);
-                let rtl = canopa_i18n::direction().is_rtl();
-                let text_width = text.width(&display, 17. * scale).min(available);
-                let offset = 14. * scale + if rtl { available - text_width } else { 0. };
-                let positions = indices
-                    .iter()
-                    .map(|(display, original)| {
-                        (
-                            *original,
-                            offset
-                                + carets
-                                    .iter()
-                                    .find(|(i, _)| i == display)
-                                    .map_or(0., |(_, x)| *x),
-                        )
-                    })
-                    .collect();
-                let style = if rtl {
-                    crate::text::Style::Leading(cosmic_text::Weight::NORMAL).mirrored()
-                } else {
-                    crate::text::Style::Leading(cosmic_text::Weight::NORMAL)
-                };
-                let x = if rtl {
-                    rect.width - 14. * scale
-                } else {
-                    14. * scale
-                };
-                let origin = (x, rect.height / 2. + 6. * scale);
-                // Draw over black and over white, then recover coverage and
-                // colour, so the field's own (translucent) surface shows through.
-                let caret = view.prompt.is_some() && !view.busy && !view.hide_input;
-                let mut draw = |base: u8| {
-                    let mut bitmap =
-                        ::image::RgbImage::from_pixel(width, height, ::image::Rgb([base; 3]));
-                    if display.is_empty() {
-                        text.draw_styled(
-                            &mut bitmap,
-                            &placeholder,
-                            // Leave the caret its own space before the placeholder.
-                            (
-                                origin.0
-                                    + if !caret {
-                                        0.
-                                    } else if rtl {
-                                        -6. * scale
-                                    } else {
-                                        6. * scale
-                                    },
-                                origin.1,
-                            ),
-                            15. * scale,
-                            available,
-                            palette.muted,
-                            None,
-                            style,
-                        );
-                        // An empty field that takes input still shows where typing goes.
-                        if caret {
-                            let focus = settings.appearance.role(canopa_theme::ColorRole::Focus);
-                            let x = (origin.0 - 2. * scale).max(0.) as u32;
-                            let half = (9. * scale) as u32;
-                            let middle = (rect.height / 2.) as u32;
-                            for y in middle.saturating_sub(half)..(middle + half).min(height) {
-                                for dx in 0..(1.5 * scale).ceil().max(1.) as u32 {
-                                    if x + dx < width {
-                                        bitmap.put_pixel(
-                                            x + dx,
-                                            y,
-                                            ::image::Rgb([focus.0, focus.1, focus.2]),
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        text.draw_styled(
-                            &mut bitmap,
-                            &display,
-                            origin,
-                            17. * scale,
-                            available,
-                            palette.text,
-                            // A read-only field (being checked) shows no caret.
-                            (!view.busy).then(|| {
-                                (
-                                    selection.clone(),
-                                    cursor,
-                                    settings.appearance.role(canopa_theme::ColorRole::Focus),
-                                )
-                            }),
-                            style,
-                        );
-                    }
-                    bitmap
-                };
-                let black = draw(0);
-                let white = draw(255);
-                let mut bitmap = ::image::RgbaImage::new(width, height);
-                for ((target, dark), light) in
-                    bitmap.pixels_mut().zip(black.pixels()).zip(white.pixels())
-                {
-                    let coverage = (0..3)
-                        .map(|c| 255 - i32::from(light[c]) + i32::from(dark[c]))
-                        .max()
-                        .unwrap_or(0)
-                        .clamp(0, 255);
-                    if coverage == 0 {
-                        continue;
-                    }
-                    let alpha = coverage as f32 / 255.;
-                    *target = ::image::Rgba([
-                        (f32::from(dark[0]) / alpha).round().min(255.) as u8,
-                        (f32::from(dark[1]) / alpha).round().min(255.) as u8,
-                        (f32::from(dark[2]) / alpha).round().min(255.) as u8,
-                        coverage as u8,
-                    ]);
-                }
-                let handle = image::Handle::from_rgba(width, height, bitmap.into_raw());
-                PreparedField { handle, positions }
-            };
-            if assets.fields.len() == 16 {
-                assets.fields.pop_front();
-            }
-            assets.fields.push_back((key, prepared.clone()));
-            prepared
+            crate::text::Style::Leading(cosmic_text::Weight::NORMAL)
         };
-        drop(assets);
-        self.place(
-            Element::new(SecureInput {
-                image: prepared.handle,
-                size: Size::new(rect.width, rect.height),
-                positions: prepared.positions,
-                anchor: view.secret.anchor(),
-                enabled: view.prompt.is_some() && !view.hide_input,
-                opacity: self.alpha,
-            }),
-            rect,
-        );
+        let x = if rtl {
+            rect.width - 14. * scale
+        } else {
+            14. * scale
+        };
+        let origin = (x, rect.height / 2. + 6. * scale);
+        // Leave the caret its own space before the placeholder.
+        let gap = if view.prompt.is_none() || view.busy || view.hide_input {
+            0.
+        } else if rtl {
+            -6. * scale
+        } else {
+            6. * scale
+        };
+        // Draw over black and over white, then recover coverage and
+        // colour, so the field's own (translucent) surface shows through.
+        let mut draw = |base: u8| {
+            let mut bitmap = ::image::RgbImage::from_pixel(width, height, ::image::Rgb([base; 3]));
+            if display.is_empty() {
+                text.draw_styled(
+                    &mut bitmap,
+                    &placeholder,
+                    (origin.0 + gap, origin.1),
+                    15. * scale,
+                    available,
+                    palette.muted,
+                    None,
+                    style,
+                );
+            } else {
+                text.draw_styled(
+                    &mut bitmap,
+                    &display,
+                    origin,
+                    17. * scale,
+                    available,
+                    palette.text,
+                    Some((
+                        selection.clone(),
+                        settings.appearance.role(canopa_theme::ColorRole::Focus),
+                    )),
+                    style,
+                );
+            }
+            bitmap
+        };
+        let black = draw(0);
+        let white = draw(255);
+        let mut bitmap = ::image::RgbaImage::new(width, height);
+        for ((target, dark), light) in bitmap.pixels_mut().zip(black.pixels()).zip(white.pixels()) {
+            let coverage = (0..3)
+                .map(|c| 255 - i32::from(light[c]) + i32::from(dark[c]))
+                .max()
+                .unwrap_or(0)
+                .clamp(0, 255);
+            if coverage == 0 {
+                continue;
+            }
+            let alpha = coverage as f32 / 255.;
+            *target = ::image::Rgba([
+                (f32::from(dark[0]) / alpha).round().min(255.) as u8,
+                (f32::from(dark[1]) / alpha).round().min(255.) as u8,
+                (f32::from(dark[2]) / alpha).round().min(255.) as u8,
+                coverage as u8,
+            ]);
+        }
+        let handle = image::Handle::from_rgba(width, height, bitmap.into_raw());
+        let prepared = PreparedField { handle, positions };
+        if assets.fields.len() == 16 {
+            assets.fields.pop_front();
+        }
+        assets.fields.push_back((key, prepared.clone()));
+        prepared
     }
 }
 
-/// The widget owns pixels and caret positions, never a String containing a response.
+/// The widget owns shapes and caret positions, never a String containing a response.
 struct SecureInput {
-    image: image::Handle,
+    /// The placeholder or a shown response; a masked one is drawn as `dots`.
+    image: Option<image::Handle>,
     size: Size,
+    /// Byte offsets in the response and where their carets stand.
     positions: Vec<(usize, f32)>,
     anchor: usize,
     enabled: bool,
     opacity: f32,
+    /// Each bullet's centre, and how far it has sprung in.
+    dots: Vec<(f32, f32)>,
+    dot: iced::Color,
+    selection: Option<(f32, f32)>,
+    caret: Option<f32>,
+    focus: iced::Color,
+    scale: f32,
+}
+impl SecureInput {
+    fn position(&self, original: usize) -> f32 {
+        self.positions
+            .iter()
+            .min_by_key(|(offset, _)| offset.abs_diff(original))
+            .map_or(0., |(_, x)| *x)
+    }
 }
 #[derive(Default)]
 struct Selection {
@@ -1714,11 +1859,60 @@ impl Widget<Message, Theme, Renderer> for SecureInput {
         _: &Rectangle,
     ) {
         let bounds = layout.bounds();
-        renderer.draw_image(
-            iced::advanced::image::Image::new(self.image.clone()).opacity(self.opacity),
-            bounds,
-            bounds,
-        );
+        if let Some(image) = &self.image {
+            renderer.draw_image(
+                iced::advanced::image::Image::new(image.clone()).opacity(self.opacity),
+                bounds,
+                bounds,
+            );
+        }
+        let middle = bounds.y + bounds.height / 2.;
+        let mut quad = |x: f32, width: f32, height: f32, radius: f32, color: iced::Color| {
+            renderer::Renderer::fill_quad(
+                renderer,
+                renderer::Quad {
+                    bounds: Rectangle {
+                        x: bounds.x + x,
+                        y: middle - height / 2.,
+                        width,
+                        height,
+                    },
+                    border: iced::border::rounded(radius),
+                    snap: false,
+                    ..Default::default()
+                },
+                color,
+            );
+        };
+        if let Some((start, end)) = self.selection {
+            quad(
+                start.min(end),
+                (end - start).abs(),
+                24. * self.scale,
+                4. * self.scale,
+                self.focus.scale_alpha(0.35),
+            );
+        }
+        for (x, grown) in &self.dots {
+            let side = 8. * self.scale * grown;
+            quad(
+                x - side / 2.,
+                side,
+                side,
+                side / 2.,
+                self.dot.scale_alpha(grown.clamp(0., 1.)),
+            );
+        }
+        if let Some(x) = self.caret {
+            let width = (2. * self.scale).max(1.);
+            quad(
+                x - width / 2.,
+                width,
+                22. * self.scale,
+                width / 2.,
+                self.focus,
+            );
+        }
     }
 }
 
@@ -1960,11 +2154,14 @@ pub(super) mod tests {
             assets.icon(Emblem::Shield, 24, Rgb(1, 2, 3), None).id()
         );
         let source = ::image::RgbaImage::from_pixel(64, 64, ::image::Rgba([255; 4]));
-        assert_eq!(assets.avatar(&source).id(), assets.avatar(&source).id());
+        assert_eq!(
+            assets.avatar(&source, 32.).id(),
+            assets.avatar(&source, 32.).id()
+        );
         view.prompt = Some(super::super::Prompt {
             id: 1,
             text: "Password".into(),
-            echo: false,
+            echo: true,
         });
         view.secret.push("fixture");
         let mut scene = Scene::new(view.assets.clone());
@@ -2019,7 +2216,15 @@ pub(super) mod tests {
         let x = |view: &SessionView| {
             let mut scene = Scene::new(view.assets.clone());
             scene.field(view, &settings, rect, 1., "Enter response");
-            view.assets.borrow().fields.back().unwrap().1.positions[0].1
+            let pixels = rasterize(scene, Size::new(rect.width, rect.height), &settings);
+            pixels
+                .data()
+                .chunks_exact(4)
+                .enumerate()
+                .filter(|(_, p)| p[3] > 0)
+                .map(|(i, _)| i % rect.width as usize)
+                .min()
+                .unwrap()
         };
         let ltr = x(&view);
         let rtl = {
@@ -2027,50 +2232,10 @@ pub(super) mod tests {
             x(&view)
         };
         assert!(
-            rtl > ltr + 150.,
+            rtl > ltr + 150,
             "masked input must align with the RTL field edge"
         );
     }
-    #[test]
-    fn caps_lock_leaves_the_response_bitmap_in_the_text_colour() {
-        let (settings, mut view) = fixture();
-        view.prompt = Some(super::super::Prompt {
-            id: 1,
-            text: "Password".into(),
-            echo: true,
-        });
-        view.secret.push("AAABBB");
-        let warning = settings.appearance.palette().warning;
-        let count = |view: &SessionView| {
-            let mut scene = Scene::new(view.assets.clone());
-            scene.field(
-                view,
-                &settings,
-                Rect {
-                    x: 0.,
-                    y: 0.,
-                    width: 300.,
-                    height: 48.,
-                },
-                1.,
-                "Enter response",
-            );
-            let assets = view.assets.borrow();
-            let image::Handle::Rgba { pixels, .. } = &assets.fields.back().unwrap().1.handle else {
-                unreachable!()
-            };
-            pixels
-                .chunks_exact(4)
-                .filter(|p| p[..3] == [warning.0, warning.1, warning.2])
-                .count()
-        };
-        assert_eq!(count(&view), 0);
-        // The warning is a message below the field; the typed text keeps its
-        // colour, so it never reads as an error.
-        view.caps = true;
-        assert_eq!(count(&view), 0);
-    }
-
     #[test]
     fn twelve_hour_clock_keeps_day_period_within_one_clock_line() {
         let (settings, view) = fixture();

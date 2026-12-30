@@ -128,8 +128,13 @@ impl Keyboard {
             (symbol, text)
         }
     }
-    pub fn edit(&self, key: Keysym) -> Option<Edit> {
-        edit_key(key, self.shift, self.control)
+    /// The edit a key makes. In a `mirrored` field Left moves on, Right back.
+    pub fn edit(&self, key: Keysym, mirrored: bool) -> Option<Edit> {
+        match edit_key(key, self.shift, self.control)? {
+            Edit::Left(extend) if mirrored => Some(Edit::Right(extend)),
+            Edit::Right(extend) if mirrored => Some(Edit::Left(extend)),
+            edit => Some(edit),
+        }
     }
 }
 pub fn edit_key(key: Keysym, shift: bool, control: bool) -> Option<Edit> {
@@ -142,6 +147,16 @@ pub fn edit_key(key: Keysym, shift: bool, control: bool) -> Option<Edit> {
         Keysym::Delete | Keysym::KP_Delete => Edit::Delete,
         Keysym::a | Keysym::A if control => Edit::SelectAll,
         Keysym::u | Keysym::U if control => Edit::Clear,
+        _ => return None,
+    })
+}
+/// How far a key scrolls a text the person reads, in logical pixels.
+pub fn scroll_key(key: Keysym) -> Option<f32> {
+    Some(match key {
+        Keysym::Down | Keysym::KP_Down => -40.,
+        Keysym::Up | Keysym::KP_Up => 40.,
+        Keysym::Page_Down | Keysym::KP_Page_Down => -200.,
+        Keysym::Page_Up | Keysym::KP_Page_Up => 200.,
         _ => return None,
     })
 }

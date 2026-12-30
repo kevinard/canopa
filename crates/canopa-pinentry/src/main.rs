@@ -87,20 +87,9 @@ fn run(cli: Cli) -> Result<i32> {
     if let Some(Operation::Preview { output }) = cli.command {
         let controller = canopa_pinentry::controller::Controller::new(
             &settings,
-            canopa_pinentry::protocol::Request {
-                title: "Alex Morgan · alex@example.org · Ed25519 OpenPGP key".into(),
-                description: "Fingerprint\n3CE7 7DD6 4F0A 2C50 27D5 45F4 C6C4 1BA5 2B00 921E"
-                    .into(),
-                ok: "Unlock key".into(),
-                requester: Some("git".into()),
-                ..Default::default()
-            },
+            canopa_pinentry::protocol::Request::sample(),
         )?;
-        let width = canopa_session_ui::view::DIALOG_SIZE.0;
-        let height = controller.ui.dialog_height(
-            canopa_session_ui::view::DIALOG_MIN_HEIGHT,
-            canopa_session_ui::view::DIALOG_MAX_HEIGHT,
-        );
+        let (width, height) = controller.ui.dialog_size(&settings, None);
         controller
             .ui
             .render_dialog(&settings, width, height, 1.)?
