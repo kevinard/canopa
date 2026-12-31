@@ -1,4 +1,5 @@
-//! Root-only panel transition. Rasterize once per transition, never once per frame.
+//! Root-only panel transition. Rasterize once per transition, and again during
+//! an entry only when the panel's content changed: never once per frame.
 //! The live widget tree stays in place, preserving focus and scrolling on entry.
 use std::{
     cell::RefCell,
@@ -92,15 +93,19 @@ pub enum Presentation {
     Still,
 }
 
+/// `revision` changes whenever `content` may show something else: an entry
+/// then captures it again.
 pub fn wrap<'a>(
     content: Element<'a, Message>,
     window: iced::window::Id,
     presentation: Presentation,
+    revision: u64,
 ) -> Element<'a, Message> {
     Element::new(Transition {
         content,
         window,
         presentation,
+        revision,
     })
 }
 
@@ -108,6 +113,39 @@ struct Transition<'a> {
     content: Element<'a, Message>,
     window: iced::window::Id,
     presentation: Presentation,
+    revision: u64,
+}
+
+/// The panel as an image, loaded in the renderer for as long as it is held.
+/// Without that, wgpu uploads a large image in the background and draws
+/// nothing until it is there.
+struct Capture {
+    image: iced::advanced::image::Allocation,
+    size: Size<u32>,
+}
+
+/// Which focusable widget of the content has focus, in traversal order.
+#[derive(Default)]
+struct Focused {
+    index: usize,
+    focused: Option<usize>,
+}
+
+impl Operation for Focused {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn focusable(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        _bounds: Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if state.is_focused() {
+            self.focused = Some(self.index);
+        }
+        self.index += 1;
+    }
 }
 
 #[derive(Default)]
@@ -115,7 +153,8 @@ struct State {
     presentation: Presentation,
     notified: bool,
     now: Option<Instant>,
-    image: RefCell<Option<iced::widget::image::Handle>>,
+    revision: u64,
+    capture: RefCell<Option<Capture>>,
     /// The compositor blur behind the panel was dropped for its exit.
     glass_dropped: bool,
     /// The content's own glass shape, as it last reported it.
@@ -285,6 +324,7 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
     fn state(&self) -> iced::advanced::widget::tree::State {
         iced::advanced::widget::tree::State::new(State {
             presentation: self.presentation,
+            revision: self.revision,
             ..State::default()
         })
     }
@@ -298,10 +338,17 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
             let (glass, published) = (state.glass.take(), state.published.take());
             *state = State {
                 presentation: self.presentation,
+                revision: self.revision,
                 glass,
                 published,
                 ..State::default()
             };
+        } else if state.revision != self.revision {
+            state.revision = self.revision;
+            // An exit keeps the content it had when it began to leave.
+            if !self.closing() {
+                state.capture.take();
+            }
         }
         tree.diff_children(std::slice::from_ref(&self.content));
     }
@@ -325,13 +372,31 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
-        if !self.closing() {
+        if self.closing() {
+            return;
+        }
+        let mut operate = |operation: &mut dyn Operation| {
             self.content.as_widget_mut().operate(
                 &mut tree.children[0],
                 layout,
                 renderer,
                 operation,
             );
+        };
+        // Most operations only measure; one that moves focus changes what is
+        // drawn without a message or a redraw request of its own.
+        let state = tree.state.downcast_mut::<State>();
+        if state.capture.get_mut().is_none() {
+            operate(operation);
+            return;
+        }
+        let mut before = Focused::default();
+        operate(&mut before);
+        operate(operation);
+        let mut after = Focused::default();
+        operate(&mut after);
+        if before.focused != after.focused {
+            state.capture.take();
         }
     }
     fn update(
@@ -404,6 +469,14 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
             &mut inner,
             viewport,
         );
+        // A widget that redraws itself (a hover, a switch sliding) is not in the
+        // capture either.
+        if inner.redraw_request() == iced::window::RedrawRequest::NextFrame
+            || inner.is_layout_invalid()
+            || inner.are_widgets_invalid()
+        {
+            state.capture.take();
+        }
         let reported = std::cell::Cell::new(None);
         shell.merge(inner, |message| match message {
             Message::Glass { window, shape } => {
@@ -506,14 +579,8 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
             draw_content(renderer);
             return;
         };
-        let mut image = state.image.borrow_mut();
-        // An entry shows live content: data that arrives while it plays (a
-        // device name, the launcher's default action) appears at once. An
-        // exit keeps the content it had when it began to leave.
-        if !animation.closing {
-            *image = None;
-        }
-        if image.is_none() {
+        let mut capture = state.capture.borrow_mut();
+        if capture.as_ref().is_none_or(|held| held.size != physical) {
             draw_content(renderer);
             let rgba = renderer::Headless::screenshot(
                 renderer,
@@ -523,12 +590,34 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
             );
             // This widget must be the window root: the capture consumed the full scene.
             renderer.reset(*viewport);
-            *image = Some(iced::widget::image::Handle::from_rgba(
+            let handle = iced::widget::image::Handle::from_rgba(
                 physical.width,
                 physical.height,
                 unpremultiply(rgba),
-            ));
+            );
+            *capture = match renderer.load_image(&handle) {
+                Ok(image) => Some(Capture {
+                    image,
+                    size: physical,
+                }),
+                Err(error) => {
+                    tracing::warn!(target: "canopa_shell::surface", %error, "panel capture failed");
+                    None
+                }
+            };
+            tracing::trace!(
+                target: "canopa_shell::surface",
+                width = physical.width,
+                height = physical.height,
+                closing = animation.closing,
+                elapsed = ?now.saturating_duration_since(animation.started),
+                "captured the panel for its transition"
+            );
         }
+        let Some(capture) = capture.as_ref() else {
+            draw_content(renderer);
+            return;
+        };
         let offset = self.offset(state, bounds);
         // Grow from the edge the panel comes from, at its control.
         let zoom = animation.zoom(now);
@@ -542,7 +631,7 @@ impl Widget<Message, Theme, Renderer> for Transition<'_> {
             height: snap(bounds.height * zoom),
         };
         renderer.draw_image(
-            iced::advanced::image::Image::new(image.as_ref().unwrap().clone())
+            iced::advanced::image::Image::new(capture.image.handle().clone())
                 .opacity(animation.opacity(now)),
             scaled,
             *viewport,
@@ -630,6 +719,7 @@ mod tests {
                     .into(),
                     iced::window::Id::unique(),
                     Presentation::Animated(animation),
+                    0,
                 );
                 let mut tree = Tree::new(view.as_widget());
                 let viewport = Rectangle::with_size(Size::new(100.0, 100.0));
@@ -689,6 +779,146 @@ mod tests {
                     "direction={direction:?}, touch={touch}"
                 );
             }
+        }
+    }
+
+    /// Runs one frame of a `size` panel's transition and returns its capture.
+    fn frame(
+        renderer: &mut Renderer,
+        tree: &mut Option<Tree>,
+        size: Size,
+        label: &'static str,
+        animation: Animation,
+        revision: u64,
+        at: Duration,
+    ) -> iced::advanced::image::Id {
+        let mut view = wrap(
+            iced::widget::container(iced::widget::text(label))
+                .width(size.width)
+                .height(size.height)
+                .style(|_| iced::Color::WHITE.into())
+                .into(),
+            iced::window::Id::unique(),
+            Presentation::Animated(animation),
+            revision,
+        );
+        let tree = tree.get_or_insert_with(|| Tree::new(view.as_widget()));
+        tree.diff(view.as_widget());
+        let viewport = Rectangle::with_size(size);
+        let node =
+            view.as_widget_mut()
+                .layout(tree, renderer, &layout::Limits::new(Size::ZERO, size));
+        view.as_widget_mut().update(
+            tree,
+            &Event::Window(iced::window::Event::RedrawRequested(animation.started + at)),
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut Shell::new(&mut Vec::new()),
+            &viewport,
+        );
+        renderer.reset(viewport);
+        view.as_widget().draw(
+            tree,
+            renderer,
+            &Theme::Dark,
+            &renderer::Style::default(),
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &viewport,
+        );
+        let state = tree.state.downcast_ref::<State>();
+        let capture = state.capture.borrow();
+        capture.as_ref().expect("a capture").image.handle().id()
+    }
+
+    fn animation(closing: bool, scale: f32) -> Animation {
+        Animation {
+            started: Instant::now(),
+            duration: Duration::from_millis(180),
+            from: 1.0,
+            closing,
+            direction: Vector::new(-1.0, 0.0),
+            scale,
+            anchor: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_entry_captures_again_only_when_its_content_changes() {
+        let mut renderer =
+            Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia"))
+                .await
+                .expect("software renderer");
+        for closing in [false, true] {
+            let animation = animation(closing, 1.0);
+            let mut tree = None;
+            let captures: Vec<_> = [
+                ("old", 0, 0),
+                ("old", 0, 16),
+                ("new", 1, 32),
+                ("new", 1, 48),
+            ]
+            .into_iter()
+            .map(|(label, revision, at)| {
+                frame(
+                    &mut renderer,
+                    &mut tree,
+                    Size::new(100.0, 60.0),
+                    label,
+                    animation,
+                    revision,
+                    Duration::from_millis(at),
+                )
+            })
+            .collect();
+            assert_eq!(captures[0], captures[1]);
+            // An exit keeps the content it had when it began to leave.
+            assert_eq!(captures[1] == captures[2], closing);
+            assert_eq!(captures[2], captures[3]);
+        }
+    }
+
+    /// Prints what each entry frame costs on the machine's GPU:
+    /// `cargo test -p canopa-shell --bin canopa-shell gpu_entry -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore = "needs a GPU"]
+    async fn gpu_entry_shows_a_large_panel_from_its_first_frame() {
+        let mut renderer = Renderer::new(iced::Font::DEFAULT, iced::Pixels(16.0), Some("wgpu"))
+            .await
+            .expect("a GPU");
+        // A launcher at scale 2: more than wgpu uploads synchronously.
+        let (size, scale) = (Size::new(720.0, 560.0), 2.0);
+        let physical = capture_size(Rectangle::with_size(size), scale).unwrap();
+        let animation = animation(false, scale);
+        // A running shell has drawn before: do not count building pipelines.
+        frame(
+            &mut renderer,
+            &mut None,
+            size,
+            "Panel",
+            animation,
+            0,
+            Duration::ZERO,
+        );
+        let mut tree = None;
+        for index in 0..10 {
+            let started = Instant::now();
+            frame(
+                &mut renderer,
+                &mut tree,
+                size,
+                "Panel",
+                animation,
+                0,
+                Duration::from_millis(16 * index),
+            );
+            let drawn = started.elapsed();
+            let shown = renderer.screenshot(physical, scale, iced::Color::TRANSPARENT);
+            let center = shown.len() / 2 + physical.width as usize * 2;
+            println!("frame {index}: {drawn:?}, alpha {}", shown[center + 3]);
+            assert!(shown[center + 3] > 0, "frame {index} shows nothing");
         }
     }
 

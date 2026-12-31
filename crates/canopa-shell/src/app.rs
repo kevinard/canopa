@@ -94,6 +94,8 @@ pub(crate) struct App {
     /// The shared AT-SPI bridge for the Shell's own surfaces; absent in unit tests.
     accessibility: Option<shell_accessibility::ShellAccessibility>,
     accessibility_focused_window: Option<iced::window::Id>,
+    /// Counts the messages after which a panel may look different.
+    panel_revision: u64,
     module_scroll: module_events::ScrollSteps,
     session_restore: session_restore::SessionRestore,
     notices: crate::notice::Outbox,
@@ -225,6 +227,47 @@ pub enum Message {
 }
 
 impl Message {
+    /// Whether the open panel may show something else after this message. Its
+    /// entry is drawn from a capture, taken again when this is true, so only
+    /// messages known to leave every panel alone are listed.
+    fn may_change_panel(&self) -> bool {
+        use messages::{PanelEvent, SurfaceEvent};
+        match self {
+            Message::ConfiguredModule { message, .. } => message.may_change_panel(),
+            Message::Panel(
+                PanelEvent::MotionReady(_)
+                | PanelEvent::MotionScale { .. }
+                | PanelEvent::MotionFinished { .. }
+                // The entry itself notices focus that moved.
+                | PanelEvent::FocusSearchInput { .. }
+                | PanelEvent::MenuScrollApplied,
+            )
+            | Message::Surface(
+                SurfaceEvent::CursorMoved(..)
+                // A resized panel is captured again for its size.
+                | SurfaceEvent::WindowSized(..)
+                | SurfaceEvent::Pointer { .. }
+                | SurfaceEvent::Tick
+                | SurfaceEvent::BarHoverEnter(_)
+                | SurfaceEvent::BarHoverExit(_)
+                | SurfaceEvent::ModuleHoverEnter(..)
+                | SurfaceEvent::ModuleHoverExit(..)
+                | SurfaceEvent::BarFocusGained(_)
+                | SurfaceEvent::BarFocusLost(_)
+                | SurfaceEvent::TooltipDwellElapsed { .. }
+                | SurfaceEvent::CloseTooltip { .. },
+            )
+            | Message::Glass { .. }
+            | Message::Accessibility(_)
+            | Message::CanopaAccessibilityFrame(_)
+            | Message::CanopaAccessibilityBounds { .. }
+            | Message::BarAutoHideFrame
+            | Message::PerfReport
+            | Message::WindowSessionSave(_) => false,
+            _ => true,
+        }
+    }
+
     fn diagnostic_label(&self) -> &'static str {
         match self {
             Message::Surface(event) => event.diagnostic_label(),
@@ -443,6 +486,7 @@ impl App {
             canopa_accessibility: None,
             accessibility: (!cfg!(test)).then(shell_accessibility::ShellAccessibility::new),
             accessibility_focused_window: None,
+            panel_revision: 0,
             module_scroll: Default::default(),
             session_restore: Default::default(),
             quick_toggles: Default::default(),
@@ -484,6 +528,9 @@ impl App {
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
         if let Message::Accessibility(event) = message {
             return self.handle_accessibility_event(event);
+        }
+        if message.may_change_panel() {
+            self.panel_revision = self.panel_revision.wrapping_add(1);
         }
         let task = self.apply(message);
         Task::batch([task, self.sync_accessibility(), self.sync_auto_hide()])

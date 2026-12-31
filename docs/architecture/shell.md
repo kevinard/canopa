@@ -193,7 +193,10 @@ ADR 0007 is superseded).
 - Panels present as popovers or edge drawers (`presentation auto|drawer|adaptive`,
   `drawer-mode overlay|push-bar`). Shared chrome and metrics come from
   `canopa-ui::panel`; open and close use a short slide and fade (`animation
-  { open-ms 180; close-ms 160 }`), rendered from a captured image of the panel
+  { open-ms 180; close-ms 160 }`), rendered from a captured image of the panel.
+  A transition captures the panel once; an entry captures it again only when its
+  content may have changed (`Message::may_change_panel`, or a widget that asked to
+  be redrawn), so data that arrives during the entry shows at once
   ([Shell ADR 0014](../shell/adr/0014-share-panel-chrome-and-bound-transition-lifetime.md)).
 - The first click outside an overlay dismisses it without reaching the window
   underneath ([Shell ADR 0015](../shell/adr/0015-dismiss-foreground-on-outside-click.md)).

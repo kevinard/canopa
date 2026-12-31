@@ -79,6 +79,7 @@ impl App {
                 canopa_ui::scroll_speed(render_panel_model(model)),
                 window,
                 presentation,
+                self.panel_revision,
             );
             return match root {
                 Some(root) => semantic(root, panel),

@@ -905,16 +905,6 @@ impl Foreground {
         // External content has a fixed physical size; only its view changes.
         self.panel
             .handle(super::panel_runtime::PanelRuntimeIntent::UpdateExternalContent(content));
-        // A captured entry frame cannot represent newly arranged provider controls.
-        // Keep their window/focus, but reveal the live document before accepting input.
-        if let Some(window) = self.active_panel_window()
-            && matches!(
-                self.panel_presentation(window),
-                crate::surface::panel_motion::Presentation::Animated(_)
-            )
-        {
-            self.finish_panel_motion(window, false);
-        }
     }
 
     fn prepare_panel(
