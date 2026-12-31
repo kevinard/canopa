@@ -160,14 +160,15 @@ impl App {
     }
 
     /// Show again what the streaming modules last said, after a reload that
-    /// changed how they look and not their commands.
+    /// changed how they look and not their commands. A process that ran only
+    /// for its open panel is about to be replaced, and says nothing here.
     pub(super) fn restore_streamed_modules(&mut self) -> Task<Message> {
         let states: Vec<_> = self
             .panels
             .running
             .iter()
             .filter_map(|(name, running)| {
-                let module = running.module.as_ref()?;
+                let module = running.module.as_ref().filter(|_| running.kept)?;
                 // It has said nothing yet.
                 if !module.has_changed().unwrap_or(true) {
                     return None;
@@ -415,9 +416,15 @@ mod tests {
             .begin_open_provider("session".into(), panel);
         let (before, _) = app.link_opening_panel("trains").unwrap();
         assert!(!app.panels.running["trains"].kept);
-        app.external_panel_session.close();
-        app.panels.kept.insert("trains".into());
+        let (process, updates) = watch::channel(None);
+        app.panels.running.get_mut("trains").unwrap().module = Some(updates);
+        process.send_replace(Some(ScriptState::default()));
+        let mut config = app.config.clone();
+        config.bars[0].modules.end.push("trains".into());
+        let _ = app.install_configuration(config).unwrap();
         let _ = app.sync_panels();
+        let id = ModuleId::new("trains");
+        assert_eq!(app.modules.state(&id), None, "it speaks for itself");
         let running = &app.panels.running["trains"];
         assert!(running.kept && !running.link.content().same_channel(&before.content()));
     }

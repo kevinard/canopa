@@ -166,6 +166,10 @@ impl crate::modules::render::ModuleRender for ScriptModule {
         let crate::modules::ModuleState::Script(state) = state else {
             return false;
         };
+        // A format's own words do not make up for a state that says nothing.
+        if self.parts(state).iter().all(|part| part.trim().is_empty()) {
+            return false;
+        }
         self.styled_segments_with_default(state, mode, &crate::config::Style::default())
             .map_or_else(
                 || !state.text.trim().is_empty(),
@@ -403,6 +407,18 @@ mod tests {
                 ..Default::default()
             },
         );
+        let worded = ScriptModule::new(
+            crate::modules::ModuleId::new("train"),
+            crate::config::ConfiguredCommand::shell_for_test("trains"),
+            ScriptMode::Streaming,
+            crate::config::FormatConfig {
+                collapsed: Some(
+                    crate::config::FormatTemplate::parse(&["{text} min"], &["text"], "format")
+                        .unwrap(),
+                ),
+                ..Default::default()
+            },
+        );
         let shown = |state: Option<&str>| {
             let state = ScriptState {
                 text: "12:05".into(),
@@ -420,6 +436,17 @@ mod tests {
             assert_eq!(segments.len(), 1, "no icon and no value");
             segments[0].1.color
         };
+        use crate::modules::render::ModuleRender;
+        let has_content = |text: &str| {
+            let state = ScriptState {
+                text: text.into(),
+                ..Default::default()
+            };
+            let state = crate::modules::ModuleState::Script(state);
+            worded.has_content(&state, crate::config::FormatMode::Collapsed)
+        };
+        assert!(has_content("5"));
+        assert!(!has_content(""), "the format's own text stands alone");
         let palette = crate::theme::palette();
         assert_eq!(shown(Some("late")), Some(palette.danger));
         assert_eq!(shown(Some("unstyled")), Some(palette.accent));
