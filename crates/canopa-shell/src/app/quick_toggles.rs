@@ -113,14 +113,14 @@ impl App {
         self.modules.opens_provider(name) || self.panels.runs(name)
     }
 
-    /// The backlight is polled only while Power & display can be opened.
+    /// The backlight is followed only while Power & display can be opened.
     fn backlight_subscription(&self) -> iced::Subscription<Message> {
         use iced::futures::StreamExt;
         if !self.watches_for("power") {
             return iced::Subscription::none();
         }
         iced::Subscription::run_with(BacklightWatch, |_| {
-            backlight::watch(std::time::Duration::from_secs(2))
+            backlight::watch(std::time::Duration::from_secs(60))
                 .map(|state| Message::QuickToggles(Event::Backlight(Box::new(state))))
         })
     }

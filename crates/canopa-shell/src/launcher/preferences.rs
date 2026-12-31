@@ -1,4 +1,4 @@
-//! Poll shared preferences and publish discovery off the UI thread, without queries.
+//! Follow shared preferences and publish discovery off the UI thread, without queries.
 use super::Config;
 #[cfg(not(test))]
 use canopa_launcher::Catalog;
@@ -65,6 +65,12 @@ fn stream(key: &Key) -> std::pin::Pin<Box<dyn iced::futures::Stream<Item = Event
     Box::pin(iced::stream::channel(
         1,
         move |mut sender: iced::futures::channel::mpsc::Sender<Event>| async move {
+            // Watched before the first read, so no change falls between them.
+            let mut files = canopa_shell::file_events::FileEvents::new(
+                canopa_launcher::preferences_path()
+                    .iter()
+                    .flat_map(|path| canopa_file::watch::entries(path)),
+            );
             let mut previous = None;
             let mut previous_catalog: Option<Catalog> = None;
             loop {
@@ -96,7 +102,7 @@ fn stream(key: &Key) -> std::pin::Pin<Box<dyn iced::futures::Stream<Item = Event
                         break;
                     }
                 }
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                files.changed().await;
             }
         },
     ))

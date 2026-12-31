@@ -409,6 +409,40 @@ async fn networkmanager_status_reports_wifi_next_to_a_wired_primary() {
 }
 
 #[tokio::test]
+async fn networkmanager_strength_comes_from_the_signal_alone() {
+    use crate::testing::{TestBus, network};
+    let bus = TestBus::new();
+    let nm = network::FakeNetworkManager::serve_demo(&bus).await;
+    let mut states = watch(bus.connect().await);
+    // What the fake answers to every read, whatever it signals.
+    let read = |status: &NetworkStatus| status.wifi.as_ref().unwrap().network.clone();
+    assert_eq!(read(&until(&mut states, |_| true).await), home(88));
+
+    let report = async |access_point: &str, strength: u8| {
+        let changed =
+            std::collections::HashMap::from([("Strength", zbus::zvariant::Value::from(strength))]);
+        nm.connection
+            .emit_signal(
+                None::<&str>,
+                access_point,
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                &(
+                    "org.freedesktop.NetworkManager.AccessPoint",
+                    changed,
+                    Vec::<String>::new(),
+                ),
+            )
+            .await
+            .unwrap();
+    };
+    // Another network's strength changes nothing.
+    report(network::CAFE, 20).await;
+    report(network::HOME, 40).await;
+    assert_eq!(read(&until(&mut states, |_| true).await), home(40));
+}
+
+#[tokio::test]
 async fn networkd_status_follows_iwd_for_the_wifi_radio_and_network() {
     use crate::testing::{
         TestBus,

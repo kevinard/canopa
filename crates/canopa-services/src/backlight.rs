@@ -2,10 +2,10 @@
 //! through logind.
 //!
 //! sysfs gives the current and maximum level; logind's `SetBrightness` on the
-//! session object writes it without root. There is no change signal for
-//! brightness, so [`watch`] polls. Firmware that changes a level by itself
-//! (brightness hotkeys handled in firmware) notifies [`hardware_changes`];
-//! writes by other programs do not.
+//! session object writes it without root. The kernel notifies
+//! [`hardware_changes`] when a display's level changes, whoever changed it;
+//! for a keyboard, only when its firmware did. No signal reports a device that
+//! appears, so [`watch`] also looks again from time to time.
 //!
 //! Brightness keys step on a perceptual curve ([`Backlight::stepped`]): equal
 //! presses look like equal changes, and the lowest press stays lit.
@@ -204,7 +204,7 @@ impl Backlight {
         session.set_brightness("backlight", &self.name, level).await
     }
 
-    /// The file the kernel notifies when firmware changes this backlight.
+    /// The file the kernel notifies when this backlight's level changes.
     pub fn notifications(&self, root: &Path) -> PathBuf {
         root.join(&self.name).join("actual_brightness")
     }
@@ -325,29 +325,49 @@ pub fn hardware_changes(files: Vec<PathBuf>) -> BoxStream<'static, PathBuf> {
     stream::select_all(watches).chain(stream::pending()).boxed()
 }
 
-/// Poll [`ROOT`] every `period`, yielding the device when it changes and
-/// [`ServiceState::Unavailable`] while there is none.
+/// Follow the device under [`ROOT`], yielding it when it changes and
+/// [`ServiceState::Unavailable`] while there is none. A device that appears,
+/// or whose driver does not notify, is seen within `period`.
 pub fn watch(period: Duration) -> StateStream<Backlight> {
     watch_at(Path::new(ROOT).to_owned(), period)
 }
 
 /// [`watch`] under another directory.
 pub fn watch_at(root: std::path::PathBuf, period: Duration) -> StateStream<Backlight> {
-    let mut ticks = tokio::time::interval(period);
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    Box::pin(futures_util::stream::unfold(
-        (ticks, root, None::<ServiceState<Backlight>>),
-        |(mut ticks, root, mut last)| async move {
-            loop {
-                ticks.tick().await;
-                let current = ServiceState::from(Backlight::discover(&root));
-                if last.as_ref() != Some(&current) {
-                    last = Some(current.clone());
-                    return Some((current, (ticks, root, last)));
-                }
+    struct Watch {
+        root: PathBuf,
+        last: Option<ServiceState<Backlight>>,
+        /// The device's notification file, and its changes.
+        file: Option<PathBuf>,
+        changes: BoxStream<'static, PathBuf>,
+    }
+    let watch = Watch {
+        root,
+        last: None,
+        file: None,
+        changes: stream::pending().boxed(),
+    };
+    Box::pin(stream::unfold(watch, move |mut watch| async move {
+        loop {
+            let light = Backlight::discover(&watch.root);
+            let file = light.as_ref().map(|light| light.notifications(&watch.root));
+            if file != watch.file {
+                watch.changes = hardware_changes(file.iter().cloned().collect());
+                watch.file = file;
+                // Read again: the level may have changed before this watch.
+                continue;
             }
-        },
-    ))
+            let current = ServiceState::from(light);
+            if watch.last.as_ref() != Some(&current) {
+                watch.last = Some(current.clone());
+                return Some((current, watch));
+            }
+            tokio::select! {
+                _ = watch.changes.next() => {}
+                () = tokio::time::sleep(period) => {}
+            }
+        }
+    }))
 }
 
 #[cfg(test)]

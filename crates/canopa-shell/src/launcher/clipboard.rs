@@ -817,6 +817,9 @@ fn saved_changes(epoch: &u64) -> impl iced::futures::Stream<Item = SavedChange> 
                     return;
                 }
             };
+            // Watched before the first read, so no change falls between them.
+            let mut files =
+                canopa_shell::file_events::FileEvents::new(canopa_file::watch::entries(&path));
             let mut previous = None;
             loop {
                 let path = path.clone();
@@ -856,7 +859,7 @@ fn saved_changes(epoch: &u64) -> impl iced::futures::Stream<Item = SavedChange> 
                         return;
                     }
                 }
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                files.changed().await;
             }
         },
     )
