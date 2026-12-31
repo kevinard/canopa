@@ -61,7 +61,8 @@ module shows `{icon}` and `{text}`.
 
 A module placed on several bars has one process. If it exits or sends an invalid
 line, the module shows as unavailable and the process starts again after 5
-seconds, or at once when its panel opens.
+seconds, or at once when its panel opens. Write as often as you like: the shell
+draws the latest state and skips the ones it had no time for.
 
 ## A module with a panel
 
@@ -102,7 +103,8 @@ panel everywhere. A name that is none of these is a configuration error, and so 
 a provider that shares its name with a streaming module.
 
 Buttons that open `bluetooth` or `power` are hidden while the machine lacks the
-hardware behind them. A provider declared under the same name keeps its button.
+hardware behind them. A provider or streaming module of the same name keeps its
+button.
 
 Configured actions always win over a module's default click. For the `network`
 module, `provider` selects or disables that default:
@@ -126,7 +128,8 @@ modules {
 - Standard input closes when the shell is done with the process: its module left
   the bar, its panel closed (without a module), its configuration changed, or the
   shell stops. Exit then. Three seconds later the shell kills its process group.
-- Read standard input: a process that lets 32 messages wait is stopped.
+- Read standard input: a process that lets 32 messages wait, or has closed its
+  standard input when a message comes, is stopped.
 - An invalid or oversized line, or an exit while the panel is open, shows a
   failure in the panel: a plain explanation, the technical message under
   **Details**, and **Retry**, which starts the process again in the same panel.
@@ -163,7 +166,8 @@ For rich content use `"kind":"rich"` with a [`PanelContent`](#rich-content) as
   contract. Repeating the previous revision is allowed only for a compatible form
   update that changes input values or errors, such as a password field edit; any
   other change must advance it (`Session::replace` with `Update::PreserveFormEdits`
-  does this check).
+  does this check). Breaking this rule counts as an invalid line. A process that
+  starts again may count from 1.
 - Responses may be sent at any time, not only in reply to an event.
 
 Messages from the shell:
@@ -174,7 +178,9 @@ Messages from the shell:
 {"type":"close","protocol_version":5}
 ```
 
-- `open` goes only to a process that already runs for its module.
+- `open` goes only to the process of a module on a bar, including one that starts
+  again because its panel opened. `close` follows even when the panel closes
+  before it had anything to show.
 - An event echoes the revision it was produced from and names an advertised
   control. Reject events for other revisions (`Session::accepts`).
 - A rich action with `"request_activation_token": true` may receive an event with

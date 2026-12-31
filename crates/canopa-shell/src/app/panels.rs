@@ -7,15 +7,16 @@ use std::collections::{HashMap, HashSet};
 
 use canopa_shell::panels::{Link, Sources, link};
 use iced::Task;
+use tokio::sync::watch;
 
 use super::{App, Message, messages::ModuleRuntimeEvent};
-use crate::config::Config;
+use crate::config::{Config, ConfiguredCommand};
 use crate::external_panel::{PanelCatalog, PanelSource, process};
 use crate::modules::{
     ModuleEvent, ModuleId,
     data_source::ModuleDataSourceIdentity,
     network::{NetworkEvent, NetworkState},
-    script::ScriptEvent,
+    script::{ScriptEvent, ScriptState},
 };
 
 #[derive(Default)]
@@ -23,13 +24,30 @@ pub(super) struct Panels {
     pub(super) sources: Sources,
     /// The names that run whether or not their panel is open.
     kept: HashSet<String>,
-    running: HashMap<String, Link>,
+    running: HashMap<String, Running>,
     /// The last status of the network, without its signal strength.
     network: Option<NetworkState>,
 }
 
+struct Running {
+    link: Link,
+    /// What the bar module of a streaming process shows; `None` once it stops.
+    module: Option<watch::Receiver<Option<ScriptState>>>,
+}
+
+/// Wait for the next state of a streaming module. One wait at a time, which
+/// takes the latest state, so a module that writes faster than the shell draws
+/// queues nothing.
+fn follow(module: ModuleId, mut updates: watch::Receiver<Option<ScriptState>>) -> Task<Message> {
+    Task::future(async move {
+        updates.changed().await.ok()?;
+        Some(ModuleRuntimeEvent::Streamed { module, updates })
+    })
+    .then(|event| event.map_or_else(Task::none, |event| Task::done(Message::Modules(event))))
+}
+
 /// Tell a panel's source about a reading, unless it repeats the last one.
-pub(super) fn tell<T: PartialEq>(source: &tokio::sync::watch::Sender<Option<T>>, reading: T) {
+pub(super) fn tell<T: PartialEq>(source: &watch::Sender<Option<T>>, reading: T) {
     source.send_if_modified(|last| {
         let changed = last.as_ref() != Some(&reading);
         if changed {
@@ -89,9 +107,15 @@ impl Panels {
 
     fn start(&mut self, name: &str, source: PanelSource<'_>) -> Task<Message> {
         let (link, host) = link();
-        self.running.insert(name.to_owned(), link);
         let kept = self.kept.contains(name);
-        match source {
+        let run = |command: &ConfiguredCommand, host| {
+            let (module, updates) = watch::channel(None);
+            let command = command.clone();
+            let process = process::run(name.to_owned(), command, host, module, kept);
+            (Task::future(process).discard(), updates)
+        };
+        let mut module = None;
+        let task = match source {
             PanelSource::Builtin => self
                 .sources
                 .run(name, host)
@@ -100,31 +124,40 @@ impl Panels {
                     // together: a panic would end the other panels too.
                     Task::future(async { drop(tokio::spawn(panel).await) }).discard()
                 }),
-            PanelSource::Provider(provider) => Task::stream(process::run(
-                name.to_owned(),
-                provider.command.clone(),
-                host,
-                kept,
-            ))
-            .discard(),
-            PanelSource::Module(module, command) => {
-                let id = ModuleId::new(&module.name);
-                Task::run(
-                    process::run(name.to_owned(), command.clone(), host, kept),
-                    move |state| {
-                        let event = state.map_or(ScriptEvent::Failed, ScriptEvent::Updated);
-                        Message::Modules(ModuleRuntimeEvent::Module(
-                            id.clone(),
-                            ModuleEvent::Script(event),
-                        ))
-                    },
-                )
+            PanelSource::Provider(provider) => run(&provider.command, host).0,
+            PanelSource::Module(config, command) => {
+                let (process, updates) = run(command, host);
+                module = Some(updates.clone());
+                Task::batch([process, follow(ModuleId::new(&config.name), updates)])
             }
-        }
+        };
+        self.running
+            .insert(name.to_owned(), Running { link, module });
+        task
     }
 }
 
 impl App {
+    /// Show the latest state of a streaming module, unless its process was
+    /// replaced since, and wait for the next one.
+    pub(super) fn handle_streamed_module(
+        &mut self,
+        module: ModuleId,
+        mut updates: watch::Receiver<Option<ScriptState>>,
+    ) -> Task<Message> {
+        let running = self.panels.running.get(module.configured_name());
+        if !running
+            .and_then(|running| running.module.as_ref())
+            .is_some_and(|current| current.same_channel(&updates))
+        {
+            return Task::none();
+        }
+        let state = updates.borrow_and_update().clone();
+        let event = ModuleEvent::Script(state.map_or(ScriptEvent::Failed, ScriptEvent::Updated));
+        let shown = self.handle_module_event(module.clone(), event);
+        Task::batch([shown, follow(module, updates)])
+    }
+
     /// Decide which panels run from the start, for this configuration.
     pub(super) fn plan_panels(&mut self) {
         let catalog = PanelCatalog::new(&self.config);
@@ -168,12 +201,12 @@ impl App {
                 .panels
                 .running
                 .get(name)
-                .is_some_and(|link| !link.is_closed());
+                .is_some_and(|running| !running.link.is_closed());
         if !reused {
             self.panels.running.remove(name);
         }
         let started = self.sync_panels();
-        Some((self.panels.running.get(name)?.clone(), started))
+        Some((self.panels.running.get(name)?.link.clone(), started))
     }
 }
 
@@ -210,6 +243,53 @@ mod tests {
     }
 
     #[test]
+    fn a_streaming_module_shows_the_latest_state_of_its_current_process() {
+        let mut config = Config {
+            modules: vec![streaming_module_for_test("trains", command("trains"))],
+            ..Config::default()
+        };
+        config.bars[0].modules.end = vec!["trains".into()];
+        let (mut app, _) = App::boot(config, vec![]);
+        let shown = |app: &App| {
+            app.modules
+                .states_of_kind(crate::modules::ModuleKind::Script)
+                .map(|state| match state {
+                    crate::modules::ModuleState::Script(state) => state.text.clone(),
+                    _ => String::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        let state = |text: &str| {
+            Some(ScriptState {
+                text: text.into(),
+                ..Default::default()
+            })
+        };
+        let streamed = |updates: &watch::Receiver<_>| {
+            Message::Modules(ModuleRuntimeEvent::Streamed {
+                module: ModuleId::new("trains"),
+                updates: updates.clone(),
+            })
+        };
+        let replaced = app.panels.running["trains"].module.clone().unwrap();
+        let (process, updates) = watch::channel(None);
+        app.panels.running.get_mut("trains").unwrap().module = Some(updates.clone());
+
+        // Written while the shell was busy: one message shows the last one.
+        process.send_replace(state("1 train"));
+        let queued = streamed(&updates);
+        process.send_replace(state("2 trains"));
+        let _ = app.update(queued);
+        assert_eq!(shown(&app), ["2 trains"]);
+        // Still queued from the process of an earlier configuration.
+        let _ = app.update(streamed(&replaced));
+        assert_eq!(shown(&app), ["2 trains"]);
+        process.send_replace(None);
+        let _ = app.update(streamed(&updates));
+        assert_eq!(shown(&app), [""], "it stopped");
+    }
+
+    #[test]
     fn a_panel_the_bar_does_not_open_runs_while_it_is_open() {
         let mut config = Config::default();
         config.bars[0].modules.end = Vec::new();
@@ -240,7 +320,8 @@ mod tests {
         app.surface_mut(bar);
         let (link, mut host) = link();
         host.publish(PanelContent::new("Recording"));
-        app.panels.running.insert("privacy".into(), link);
+        let running = Running { link, module: None };
+        app.panels.running.insert("privacy".into(), running);
         let open = PanelAction::OpenProvider("privacy".into());
         let _ = app.dispatch_panel_action(bar, PanelOrigin::Bar, open);
         let shown = app

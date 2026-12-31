@@ -361,9 +361,16 @@ mod tests {
     #[tokio::test]
     async fn closing_during_an_attempt_rolls_its_profile_back() {
         let _english = crate::i18n_testing::english();
+        // An activation that never completes, closed before NetworkManager
+        // has answered with the profile it created, or after.
+        for delay_reply in [true, false] {
+            roll_back(delay_reply).await;
+        }
+    }
+
+    async fn roll_back(delay_reply: bool) {
         let bus = TestBus::new();
-        // An activation that never completes.
-        let manager = wifi::NetworkManager::serve(&bus, 1, false).await;
+        let manager = wifi::NetworkManager::serve(&bus, 1, delay_reply).await;
         // A network that is neither saved nor in use.
         let cafe = wifi::path("/accesspoints/cafe");
         let access_point = wifi::AccessPoint {
@@ -405,7 +412,12 @@ mod tests {
             .await
             .expect("NetworkManager did not get the call")
         };
-        until(&manager.observed).await;
+        let begun = if delay_reply {
+            &manager.created
+        } else {
+            &manager.observed
+        };
+        until(begun).await;
         assert!(manager.created.load(SeqCst) && !manager.deleted.load(SeqCst));
         shell.close();
         until(&manager.deleted).await;

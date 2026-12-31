@@ -48,7 +48,10 @@ impl Session {
                 (form.into(), None)
             }
             v5::Content::Rich(content) => {
-                let snapshot = CanopaSession::snapshot(content, frame.assets.clone())?;
+                let mut snapshot = CanopaSession::snapshot(content, frame.assets.clone())?;
+                snapshot.reopened = frame
+                    .input_since
+                    .is_some_and(|since| since > self.state.lock().unwrap().revision);
                 let generation = snapshot.generation();
                 (
                     ExternalPanelDocument::Canopa(Box::new(snapshot)),
@@ -173,6 +176,7 @@ mod tests {
         host.show(&Frame {
             response: response.clone(),
             assets: Default::default(),
+            input_since: None,
         })
         .unwrap()
     }

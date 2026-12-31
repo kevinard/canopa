@@ -212,7 +212,6 @@ impl App {
                 origin,
                 provider_name,
                 anchor,
-                session,
                 content,
             } => {
                 let effects = self.external_panel_session.handshake_completed(
@@ -221,7 +220,7 @@ impl App {
                     origin,
                     provider_name.clone(),
                     anchor,
-                    (session, content),
+                    content,
                 );
                 if effects.is_empty() {
                     tracing::debug!(
@@ -732,7 +731,6 @@ impl App {
                     origin,
                     provider_name,
                     anchor,
-                    session: None,
                     content,
                 },
                 Err(message) => super::messages::ExternalPanelEvent::ProviderFailed {
@@ -768,8 +766,8 @@ impl App {
             return self.handle_external_panel_event(failed(session_id, message));
         };
         let handle = ExternalPanelSessionHandle::open(session_id.clone(), link);
+        self.external_panel_session.opened(handle.clone());
         let completed = {
-            let handle = handle.clone();
             let provider_name = provider_name.clone();
             move |session_id, content| super::messages::ExternalPanelEvent::HandshakeCompleted {
                 session_id,
@@ -777,7 +775,6 @@ impl App {
                 origin,
                 provider_name,
                 anchor,
-                session: Some(handle),
                 content,
             }
         };
@@ -2084,7 +2081,6 @@ mod tests {
                 origin: crate::surface::panel::PanelOrigin::Bar,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![crate::surface::panel::FormElement::Text {
                         text: "Wi-Fi ready".into(),
@@ -2130,7 +2126,6 @@ mod tests {
                 origin: crate::surface::panel::PanelOrigin::Bar,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![crate::surface::panel::FormElement::Text {
                         text: "stale".into(),
@@ -2156,7 +2151,6 @@ mod tests {
                 origin: crate::surface::panel::PanelOrigin::Bar,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
@@ -2204,7 +2198,6 @@ mod tests {
                 origin: crate::surface::panel::PanelOrigin::Bar,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
@@ -2242,7 +2235,6 @@ mod tests {
                 origin: crate::surface::panel::PanelOrigin::Bar,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
@@ -2403,7 +2395,6 @@ mod tests {
                 origin,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![],
                 },
@@ -2435,7 +2426,6 @@ mod tests {
                 origin: crate::surface::panel::PanelOrigin::Bar,
                 provider_name: "wifi".into(),
                 anchor: None,
-                session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
                     elements: vec![crate::surface::panel::FormElement::Button {
                         id: "scan".into(),

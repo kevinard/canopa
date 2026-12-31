@@ -5,6 +5,9 @@
 //! `crate::panels`, or the pump of an external process. The shell keeps the
 //! [`Link`] for as long as something can open the panel, so its content is
 //! there before it is needed. Dropping either end stops the other.
+//!
+//! These types carry passwords and pairing codes, typed and shown, so none of
+//! them implements `Debug` outside tests.
 use crate::external_panel::canopa_images::{self, PreparedAssets};
 use canopa_panel_protocol::{
     InteractionEvent, InteractionTarget, PanelInput, ProtocolError,
@@ -14,7 +17,8 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 
 /// What a panel shows now.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Published {
     /// Nothing yet: its owner is starting.
     #[default]
@@ -25,14 +29,19 @@ pub enum Published {
 }
 
 /// One response with its pictures decoded, ready to draw.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
+#[cfg_attr(test, derive(Debug))]
 pub struct Frame {
     pub response: Response,
     pub assets: PreparedAssets,
+    /// The revision that opened the field a rich panel shows. The shell may
+    /// skip frames, and what was typed belongs to a field only while it stays
+    /// open in every one of them.
+    pub input_since: Option<u64>,
 }
 
 /// The shell's end.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Link {
     events: mpsc::UnboundedSender<HostMessage>,
     content: watch::Receiver<Published>,
@@ -77,7 +86,8 @@ struct OpenInput {
 }
 
 /// What the person did with a panel.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
 pub enum Event {
     Open,
     Close,
@@ -139,23 +149,37 @@ impl Host {
         match self.session.replace(content.clone(), Update::Replace) {
             Ok(response) => {
                 self.settled = Some(content);
-                self.revision = response.revision;
-                self.input = self.open_input(&response);
-                self.relay(response);
+                self.show(response);
             }
             Err(error) => self.fail(error.to_string()),
         }
     }
 
-    /// Show a response whose revision its owner already manages. Pictures are
-    /// decoded first, off this task.
-    pub fn relay(&mut self, response: Response) {
+    /// Show a response whose revision its owner already manages. An error is
+    /// a revision that does not follow the last one.
+    pub fn relay(&mut self, response: Response) -> Result<(), ProtocolError> {
+        self.session.observe(response.clone())?;
+        self.show(response);
+        Ok(())
+    }
+
+    /// Pictures are decoded first, off this task.
+    fn show(&mut self, response: Response) {
         self.stop_decoding();
+        self.revision = response.revision;
+        self.input = self.open_input(&response);
+        let input_since = self.input.as_ref().map(|open| open.since);
         let pictures = match &response.content {
             Content::Rich(content) => canopa_images::References::of(content),
             Content::Form(_) => Default::default(),
         };
-        let frame = move |assets| Published::Content(Arc::new(Frame { response, assets }));
+        let frame = move |assets| {
+            Published::Content(Arc::new(Frame {
+                response,
+                assets,
+                input_since,
+            }))
+        };
         if pictures.is_empty() {
             self.content.send_replace(frame(PreparedAssets::default()));
             return;
@@ -172,9 +196,13 @@ impl Host {
         self.content.send_replace(Published::Failed(reason));
     }
 
-    /// Forget what is shown, as a restarted owner has nothing to show yet.
+    /// Forget what is shown, as a restarted owner has nothing to show yet and
+    /// numbers its revisions anew.
     pub fn restart(&mut self) {
         self.stop_decoding();
+        self.session = Session::default();
+        self.revision = 0;
+        self.input = None;
         self.settled = None;
         self.content.send_replace(Published::Waiting);
     }
@@ -436,6 +464,21 @@ mod tests {
         shell.item(first, "home", "password", Some("test-password"));
         shell.close();
         assert_eq!(host.next().await, Some(Event::Close));
+    }
+
+    #[tokio::test]
+    async fn a_relayed_revision_never_decreases_until_its_owner_restarts() {
+        let response = |revision| Response {
+            protocol_version: canopa_panel_protocol::v5::PROTOCOL_VERSION,
+            revision,
+            content: row(None).into(),
+        };
+        let (_link, mut host) = link();
+        host.relay(response(4)).unwrap();
+        assert!(host.relay(response(3)).is_err());
+        assert!(host.relay(response(4)).is_err(), "the actions are used up");
+        host.restart();
+        host.relay(response(1)).unwrap();
     }
 
     #[tokio::test]

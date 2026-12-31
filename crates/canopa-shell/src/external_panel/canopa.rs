@@ -26,6 +26,9 @@ pub struct CanopaSnapshot {
     /// earlier text, so it no longer shows.
     edited: std::collections::HashSet<(String, String)>,
     submission_error: Option<SubmissionFeedback>,
+    /// The field opened after the content shown before, even when that content
+    /// had one with the same item and key: it was closed in between.
+    pub reopened: bool,
     /// Counts the host's own changes (typing, reveal), which redraw and
     /// re-describe the content without a new generation.
     local_revision: u64,
@@ -670,6 +673,9 @@ impl CanopaSnapshot {
 
     /// Keep drafts whose item and input remain after a replacement.
     pub fn preserve_drafts_from(&mut self, previous: &Self) {
+        if self.reopened {
+            return;
+        }
         let kept: HashMap<_, _> = previous
             .drafts
             .0
@@ -707,7 +713,7 @@ impl CanopaSnapshot {
     pub fn input_to_focus(&self, previous: Option<&Self>) -> Option<(String, String)> {
         self.inputs()
             .find(|(item, input)| {
-                previous.is_none_or(|previous| {
+                previous.filter(|_| !self.reopened).is_none_or(|previous| {
                     !previous.inputs().any(|(before, earlier)| {
                         before.id == item.id
                             && earlier.key == input.key
@@ -765,6 +771,7 @@ impl CanopaSnapshot {
             revealed: Default::default(),
             edited: Default::default(),
             submission_error: None,
+            reopened: false,
             local_revision: 0,
         };
         let mut affordances = Vec::new();
@@ -958,7 +965,12 @@ impl CanopaSession {
             .inputs
             .keys()
             .map(|key| {
-                let since = state.open_since.get(key).copied().unwrap_or(generation);
+                let since = state
+                    .open_since
+                    .get(key)
+                    .copied()
+                    .filter(|_| !snapshot.reopened)
+                    .unwrap_or(generation);
                 (key.clone(), since)
             })
             .collect();

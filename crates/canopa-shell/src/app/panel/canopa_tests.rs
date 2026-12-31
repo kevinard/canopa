@@ -34,7 +34,6 @@ fn open(content: ExternalPanelDocument) -> (App, iced::window::Id) {
             origin: PanelOrigin::Bar,
             provider_name: "notifications".into(),
             anchor: None,
-            session: None,
             content,
         },
     ));

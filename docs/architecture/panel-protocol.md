@@ -102,8 +102,8 @@ beyond the limit. Encoders refuse oversized output instead of building it.
   revision only when the new form is identical apart from text-input values and
   input errors; any other change (status text, IDs, labels, secret flags, order,
   buttons, list entries) advances it. Rich replacements always advance it.
-- The host calls `Session::observe(response)` and rejects a decreasing revision or
-  an incompatible reuse.
+- `panels::Host::relay` calls `Session::observe(response)` on every line of a
+  process, and a decreasing revision or an incompatible reuse stops the process.
 - An owner calls `Session::accepts(message)` and drops events with a stale
   revision, a wrong control kind, a disabled or unknown list entry, a disallowed
   custom value, an unpublished rich action, a slider value off its grid, or an
@@ -121,7 +121,9 @@ valid, and `next` returns only accepted events.
 The host adds its own guards on top. Form control IDs are rewritten to include
 the panel session ID and the wire revision, and rich controls carry a
 host-generated snapshot generation, so a late event from a replaced or closed
-panel is never sent. Domain guards stay with the owner: Notify keeps its
+panel is never sent. The panel reads only the latest frame, so each frame says
+since which revision its text field has been open: text typed into a field that
+closed in between never moves to the next one. Domain guards stay with the owner: Notify keeps its
 daemon-instance, notification-revision and per-view page checks.
 
 ## Rich content

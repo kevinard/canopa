@@ -165,12 +165,12 @@ impl App {
 
     /// Whether the machine has what a built-in hardware provider controls: a
     /// Bluetooth adapter, or a backlight, power profiles or a battery for
-    /// Power & display. Hidden until the first reading says so. A provider
-    /// configured under the same name, and any other, is always present.
+    /// Power & display. Hidden until the first reading says so. A provider or
+    /// streaming module of the same name, and any other, is always present.
     pub(super) fn provider_hardware_present(&self, provider: &str) -> bool {
         let toggles = &self.quick_toggles;
-        let configured = &self.config.panel_providers;
-        if configured.iter().any(|entry| entry.name == provider) {
+        let catalog = crate::external_panel::PanelCatalog::new(&self.config);
+        if catalog.resolve(provider) != Some(crate::external_panel::PanelSource::Builtin) {
             return true;
         }
         match provider {
@@ -533,18 +533,26 @@ mod tests {
     }
 
     #[test]
-    fn a_configured_provider_keeps_its_button_without_the_hardware() {
-        let (mut config, _) =
-            crate::config::load(&canopa_config::Request::Defaults, false).unwrap();
-        config.panel_providers = vec![crate::config::PanelProviderConfig {
+    fn a_replaced_panel_keeps_its_button_without_the_hardware() {
+        let (config, _) = crate::config::load(&canopa_config::Request::Defaults, false).unwrap();
+        let command =
+            crate::config::ConfiguredCommand::argv_for_test("my-bluetooth-panel", Vec::new());
+        let present = |config| {
+            App::boot(config, vec![])
+                .0
+                .provider_hardware_present("bluetooth")
+        };
+        assert!(!present(config.clone()));
+        let mut provider = config.clone();
+        provider.panel_providers = vec![crate::config::PanelProviderConfig {
             name: "bluetooth".into(),
-            command: crate::config::ConfiguredCommand::argv(
-                "my-bluetooth-panel".into(),
-                vec![],
-                &Default::default(),
-            ),
+            command: command.clone(),
         }];
-        let (app, _) = App::boot(config, vec![]);
-        assert!(app.module_offered(&ModuleId::new("bluetooth")));
+        assert!(present(provider));
+        let mut module = config;
+        module.modules.retain(|module| module.name != "bluetooth");
+        let streaming = crate::config::streaming_module_for_test("bluetooth", command);
+        module.modules.push(streaming);
+        assert!(present(module));
     }
 }

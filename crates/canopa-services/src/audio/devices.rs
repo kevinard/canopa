@@ -158,7 +158,7 @@ enum Target {
 pub struct AudioControl {
     commands: tokio::sync::mpsc::Sender<OperationRequest>,
 }
-struct OperationRequest {
+pub(super) struct OperationRequest {
     target: Target,
     reply: tokio::sync::oneshot::Sender<Result<(), AudioError>>,
 }
@@ -220,35 +220,41 @@ fn observer(
     mixer: bool,
 ) -> (AudioControl, watch::Receiver<Option<AudioSnapshot>>) {
     let (tx, rx) = watch::channel(None);
-    let (commands, mut requests) = tokio::sync::mpsc::channel::<OperationRequest>(8);
-    std::thread::spawn(move || {
-        // Both the receiver going away and a request unpark this thread.
-        let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
-        let mut task = Context::from_waker(&waker);
-        let mut closed = std::pin::pin!(tx.closed());
-        while !tx.is_closed() {
-            observe(
-                server.as_deref(),
-                mixer,
-                &tx,
-                &mut requests,
-                &mut closed,
-                &mut task,
-            );
-            tx.send_if_modified(|value| value.take().is_some());
-            let retry = Instant::now() + Duration::from_secs(1);
-            while let Some(left) = retry.checked_duration_since(Instant::now()) {
-                if closed.as_mut().poll(&mut task).is_ready() {
-                    return;
-                }
-                while let Poll::Ready(Some(request)) = requests.poll_recv(&mut task) {
-                    let _ = request.reply.send(Err(AudioError::Unavailable));
-                }
-                std::thread::park_timeout(left);
-            }
-        }
-    });
+    let (commands, requests) = tokio::sync::mpsc::channel(8);
+    std::thread::spawn(move || follow(server.as_deref(), mixer, tx, requests));
     (AudioControl { commands }, rx)
+}
+
+/// Observe the server, and connect again when it goes away, until the receiver
+/// of `tx` does.
+pub(super) fn follow(
+    server: Option<&str>,
+    mixer: bool,
+    tx: watch::Sender<Option<AudioSnapshot>>,
+    mut requests: tokio::sync::mpsc::Receiver<OperationRequest>,
+) {
+    // Both the receiver going away and a request unpark this thread.
+    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut task = Context::from_waker(&waker);
+    let mut closed = std::pin::pin!(tx.closed());
+    loop {
+        observe(server, mixer, &tx, &mut requests, &mut closed, &mut task);
+        // `closed` may have completed in there: it cannot be polled again.
+        if tx.is_closed() {
+            return;
+        }
+        tx.send_if_modified(|value| value.take().is_some());
+        let retry = Instant::now() + Duration::from_secs(1);
+        while let Some(left) = retry.checked_duration_since(Instant::now()) {
+            if closed.as_mut().poll(&mut task).is_ready() {
+                return;
+            }
+            while let Poll::Ready(Some(request)) = requests.poll_recv(&mut task) {
+                let _ = request.reply.send(Err(AudioError::Unavailable));
+            }
+            std::thread::park_timeout(left);
+        }
+    }
 }
 
 fn observe(

@@ -89,7 +89,6 @@ pub enum ExternalPanelEvent {
         origin: crate::surface::panel::PanelOrigin,
         provider_name: String,
         anchor: Option<iced::Rectangle>,
-        session: Option<crate::external_panel::ExternalPanelSessionHandle>,
         content: crate::surface::panel::ExternalPanelDocument,
     },
     ProviderFailed {
@@ -450,6 +449,11 @@ pub enum ModuleRuntimeEvent {
     /// The session inhibition behind Keep awake, or `None` when it was refused.
     IdleSessionHold(Option<super::idle_inhibitor::SessionHold>),
     Module(ModuleId, ModuleEvent),
+    /// A streaming module's process has a new state.
+    Streamed {
+        module: ModuleId,
+        updates: tokio::sync::watch::Receiver<Option<crate::modules::script::ScriptState>>,
+    },
     Detail {
         target: ModuleId,
         message: crate::modules::ModuleDetailMessage,
@@ -485,6 +489,7 @@ impl ModuleRuntimeEvent {
             Self::IdleInhibitorApplied { .. } => "Modules::IdleInhibitorApplied",
             Self::IdleSessionHold(_) => "Modules::IdleSessionHold",
             ModuleRuntimeEvent::Module(_, event) => module_event_diagnostic_label(event),
+            ModuleRuntimeEvent::Streamed { .. } => "Modules::Streamed",
             ModuleRuntimeEvent::Detail { .. } => "Modules::Detail",
             ModuleRuntimeEvent::ModuleClick(_, _) => "Modules::ModuleClick",
             ModuleRuntimeEvent::ModuleRightClick(_, _) => "Modules::ModuleRightClick",

@@ -297,22 +297,25 @@ impl Bluetooth {
     }
 
     /// End what only the open panel needs.
-    async fn close(&mut self) {
-        self.stop_pair().await;
+    async fn close(&mut self, host: &mut Host) {
         self.scanning.clear();
         self.error = None;
+        self.stop_pair(host).await;
         if let Some(connection) = self.connection.take() {
             let _ = timeout(QUERY_TIMEOUT, connection.close()).await;
         }
     }
 
-    async fn stop_pair(&mut self) {
+    /// End the pairing. Its code leaves the panel at once, not when BlueZ has
+    /// answered: the panel may open again before that.
+    async fn stop_pair(&mut self, host: &mut Host) {
         if let Some(Pairing {
             stop, prompt, task, ..
         }) = self.pairing.take()
         {
             let _ = stop.send(());
             drop(prompt);
+            self.publish(host);
             let _ = timeout(QUERY_TIMEOUT * 2, task).await;
         }
     }
@@ -385,7 +388,7 @@ impl Bluetooth {
     }
 
     /// Whether the panel shows something else afterwards.
-    async fn event(&mut self, event: Event) -> bool {
+    async fn event(&mut self, event: Event, host: &mut Host) -> bool {
         let Some(pairing) = self.pairing.as_mut() else {
             let Some((id, key, None)) = event.item() else {
                 return false;
@@ -400,8 +403,8 @@ impl Bluetooth {
         };
         match event {
             FormEvent::ButtonActivated { element_id } if element_id == "cancel" => {
-                self.stop_pair().await;
                 self.error = Some(fl!("shell-bluetooth-pairing-canceled"));
+                self.stop_pair(host).await;
             }
             FormEvent::TextInputChanged { element_id, value } if element_id == "code" => {
                 if let Some(prompt) = pairing.prompt.as_mut() {
@@ -497,10 +500,10 @@ pub(super) async fn run(
                 }
             }
             event = host.next() => match event {
-                None => return bluetooth.close().await,
-                Some(Event::Close) => bluetooth.close().await,
+                None => return bluetooth.close(&mut host).await,
+                Some(Event::Close) => bluetooth.close(&mut host).await,
                 Some(event) => {
-                    if !bluetooth.event(event).await {
+                    if !bluetooth.event(event, &mut host).await {
                         continue;
                     }
                 }

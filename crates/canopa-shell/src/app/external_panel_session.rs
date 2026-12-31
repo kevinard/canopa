@@ -4,9 +4,26 @@ use crate::surface::panel::{ExternalPanelContent, ExternalPanelDocument};
 
 #[derive(Debug, Default)]
 pub(super) struct ExternalPanelSessionRuntime {
-    pending_session_id: Option<String>,
-    pending_panel: Option<ExternalPanelPanelIdentity>,
+    pending: Option<PendingExternalPanelSession>,
     active: Option<ActiveExternalPanelSession>,
+}
+
+/// A panel waiting for its first content.
+#[derive(Debug)]
+struct PendingExternalPanelSession {
+    session_id: String,
+    panel: ExternalPanelPanelIdentity,
+    handle: Option<OpenPanel>,
+}
+
+/// An open panel, whose owner is told that it closed when this is dropped.
+#[derive(Debug)]
+struct OpenPanel(crate::external_panel::ExternalPanelSessionHandle);
+
+impl Drop for OpenPanel {
+    fn drop(&mut self) {
+        self.0.close();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,16 +91,8 @@ struct ActiveExternalPanelSession {
     origin: crate::surface::panel::PanelOrigin,
     anchor: Option<iced::Rectangle>,
     content: crate::surface::panel::ExternalPanelContent,
-    handle: Option<crate::external_panel::ExternalPanelSessionHandle>,
+    handle: Option<OpenPanel>,
     content_after_dismissal: Option<ExternalPanelContent>,
-}
-
-impl Drop for ActiveExternalPanelSession {
-    fn drop(&mut self) {
-        if let Some(handle) = &self.handle {
-            handle.close();
-        }
-    }
 }
 
 impl ActiveExternalPanelSession {
@@ -91,7 +100,7 @@ impl ActiveExternalPanelSession {
         let fits = self
             .handle
             .as_ref()
-            .is_none_or(|handle| handle.input_fits(event));
+            .is_none_or(|panel| panel.0.input_fits(event));
         self.content.set_input_error(
             id,
             (!fits)
@@ -137,7 +146,7 @@ impl ActiveExternalPanelSession {
         Some(ExternalPanelSessionEffect::WatchProviderContent {
             session_id: self.session_id.clone(),
             provider_name: self.provider_name.clone(),
-            handle: self.handle.clone()?,
+            handle: self.handle.as_ref()?.0.clone(),
         })
     }
 
@@ -162,7 +171,7 @@ impl ActiveExternalPanelSession {
             && content
                 .document
                 .canopa()
-                .is_none_or(|next| !next.contains_input(item, key))
+                .is_none_or(|next| next.reopened || !next.contains_input(item, key))
         {
             let mut visible = content.clone();
             if visible.document.canopa().is_none() {
@@ -282,12 +291,25 @@ impl ExternalPanelSessionRuntime {
         identity: ExternalPanelPanelIdentity,
     ) {
         self.close();
-        self.pending_session_id = Some(session_id);
-        self.pending_panel = Some(identity);
+        self.pending = Some(PendingExternalPanelSession {
+            session_id,
+            panel: identity,
+            handle: None,
+        });
+    }
+
+    /// Hold the panel that [`begin_open_provider`](Self::begin_open_provider)
+    /// announced, until its first content comes or it closes.
+    pub(super) fn opened(&mut self, handle: crate::external_panel::ExternalPanelSessionHandle) {
+        if let Some(pending) = &mut self.pending {
+            pending.handle = Some(OpenPanel(handle));
+        }
     }
 
     pub(super) fn pending_matches_panel(&self, identity: &ExternalPanelPanelIdentity) -> bool {
-        self.pending_panel.as_ref() == Some(identity)
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.panel == *identity)
     }
 
     /// The provider whose panel is open or opening.
@@ -298,9 +320,9 @@ impl ExternalPanelSessionRuntime {
 
     /// The provider whose panel is waiting for its first content.
     pub(super) fn pending_provider(&self) -> Option<&str> {
-        self.pending_panel
+        self.pending
             .as_ref()
-            .map(|panel| panel.provider_name.as_str())
+            .map(|pending| pending.panel.provider_name.as_str())
     }
 
     pub(super) fn handshake_completed(
@@ -310,17 +332,11 @@ impl ExternalPanelSessionRuntime {
         origin: crate::surface::panel::PanelOrigin,
         provider_name: String,
         anchor: Option<iced::Rectangle>,
-        completed: (
-            Option<crate::external_panel::ExternalPanelSessionHandle>,
-            crate::surface::panel::ExternalPanelDocument,
-        ),
+        content: crate::surface::panel::ExternalPanelDocument,
     ) -> Vec<ExternalPanelSessionEffect> {
-        let (session, content) = completed;
-        if !self.pending_matches(&session_id) {
+        let Some(pending) = self.take_pending(&session_id) else {
             return Vec::new();
-        }
-        self.pending_session_id = None;
-        self.pending_panel = None;
+        };
         let content = crate::surface::panel::ExternalPanelContent::from_provider_document(
             provider_name.clone(),
             content,
@@ -332,7 +348,7 @@ impl ExternalPanelSessionRuntime {
             origin,
             anchor,
             content,
-            handle: session,
+            handle: pending.handle,
             content_after_dismissal: None,
         };
         let mut effects = vec![active.open_content_effect()];
@@ -350,11 +366,9 @@ impl ExternalPanelSessionRuntime {
         anchor: Option<iced::Rectangle>,
         message: String,
     ) -> Vec<ExternalPanelSessionEffect> {
-        if !self.pending_matches(&session_id) {
+        if self.take_pending(&session_id).is_none() {
             return Vec::new();
         }
-        self.pending_session_id = None;
-        self.pending_panel = None;
         self.active = None;
         vec![ExternalPanelSessionEffect::OpenPanel {
             origin_window,
@@ -532,7 +546,7 @@ impl ExternalPanelSessionRuntime {
                     return Vec::new();
                 };
                 let sent = match &active.handle {
-                    Some(handle) => handle.submit_rich_input(&submission),
+                    Some(panel) => panel.0.submit_rich_input(&submission),
                     None => return Vec::new(),
                 };
                 return match sent {
@@ -667,11 +681,11 @@ impl ExternalPanelSessionRuntime {
             .content
             .with_text_input_value(&element_id, value.clone());
         let mut effects = vec![active.update_content_effect()];
-        if let Some(handle) = active.handle.clone() {
+        if let Some(OpenPanel(handle)) = &active.handle {
             effects.push(ExternalPanelSessionEffect::SendProviderEvent {
                 session_id: active.session_id.clone(),
                 provider_name,
-                handle,
+                handle: handle.clone(),
                 event: Outgoing(event),
                 then_close: false,
             });
@@ -716,8 +730,7 @@ impl ExternalPanelSessionRuntime {
     }
 
     pub(super) fn close(&mut self) -> bool {
-        self.pending_panel = None;
-        let had_pending = self.pending_session_id.take().is_some();
+        let had_pending = self.pending.take().is_some();
         let had_active = self.active.take().is_some();
         had_pending || had_active
     }
@@ -731,18 +744,27 @@ impl ExternalPanelSessionRuntime {
 
     #[cfg(test)]
     pub(super) fn pending_session_id_for_test(&self) -> Option<&str> {
-        self.pending_session_id.as_deref()
+        self.pending
+            .as_ref()
+            .map(|pending| pending.session_id.as_str())
     }
 
     #[cfg(test)]
     pub(super) fn set_pending_for_test(&mut self, session_id: &str) {
-        self.pending_session_id = Some(session_id.to_string());
+        self.pending = Some(PendingExternalPanelSession {
+            session_id: session_id.to_string(),
+            panel: ExternalPanelPanelIdentity {
+                origin_window: iced::window::Id::unique(),
+                origin: crate::surface::panel::PanelOrigin::Bar,
+                provider_name: "test".into(),
+            },
+            handle: None,
+        });
     }
 
-    fn pending_matches(&self, session_id: &str) -> bool {
-        self.pending_session_id
-            .as_deref()
-            .is_some_and(|pending| pending == session_id)
+    fn take_pending(&mut self, session_id: &str) -> Option<PendingExternalPanelSession> {
+        self.pending
+            .take_if(|pending| pending.session_id == session_id)
     }
 
     fn send_provider_event(
@@ -757,13 +779,13 @@ impl ExternalPanelSessionRuntime {
         if active.provider_name != provider_name || !active.matches_panel(active_panel) {
             return Vec::new();
         }
-        let Some(handle) = active.handle.clone() else {
+        let Some(OpenPanel(handle)) = &active.handle else {
             return Vec::new();
         };
         vec![ExternalPanelSessionEffect::SendProviderEvent {
             session_id: active.session_id.clone(),
             provider_name,
-            handle,
+            handle: handle.clone(),
             event: Outgoing(event),
             then_close: false,
         }]
@@ -792,13 +814,14 @@ mod tests {
         let panel = active_panel(iced::window::Id::unique());
         let mut runtime = ExternalPanelSessionRuntime::default();
         runtime.begin_open_provider("session-1".into(), panel.clone());
+        runtime.opened(handle);
         runtime.handshake_completed(
             "session-1".into(),
             panel.origin_window,
             panel.origin.clone(),
             "wifi".into(),
             None,
-            (Some(handle), document),
+            document,
         );
         (runtime, panel, host)
     }
@@ -858,7 +881,7 @@ mod tests {
             crate::surface::panel::PanelOrigin::Bar,
             "wifi".into(),
             None,
-            (None, document),
+            document,
         )
     }
 
@@ -941,7 +964,8 @@ mod tests {
                 content.error = Some("Out of range".into());
             }
             host.publish(content);
-            let handle = runtime.active.as_ref().unwrap().handle.clone().unwrap();
+            let active = runtime.active.as_ref().unwrap();
+            let handle = active.handle.as_ref().unwrap().0.clone();
             let replacement = handle.take_content().unwrap().unwrap();
             let mut effects = runtime.button_activated("wifi".into(), input, Some(&panel));
             effects.extend(runtime.provider_content_received(
@@ -1031,6 +1055,74 @@ mod tests {
         assert_eq!(snapshot.focused_action_id(), Some(row.as_str()));
     }
 
+    #[tokio::test]
+    async fn a_panel_that_never_showed_content_still_tells_its_owner_it_closed() {
+        type End = fn(&mut ExternalPanelSessionRuntime);
+        let ends: [End; 2] = [
+            |runtime| assert!(runtime.close()),
+            |runtime| {
+                runtime.provider_failed(
+                    "session-1".into(),
+                    iced::window::Id::unique(),
+                    crate::surface::panel::PanelOrigin::Bar,
+                    "wifi".into(),
+                    None,
+                    "timed out".into(),
+                );
+            },
+        ];
+        for end in ends {
+            let (link, mut host) = link();
+            let mut runtime = ExternalPanelSessionRuntime::default();
+            let panel = active_panel(iced::window::Id::unique());
+            runtime.begin_open_provider("session-1".into(), panel);
+            // The link stays: a module's process goes on without its panel.
+            let handle = ExternalPanelSessionHandle::open("session-1".into(), link.clone());
+            runtime.opened(handle);
+            end(&mut runtime);
+            assert_eq!(host.message().await, Some(HostMessage::open()));
+            assert_eq!(host.message().await, Some(HostMessage::close()));
+        }
+    }
+
+    #[tokio::test]
+    async fn typed_text_does_not_reach_a_field_opened_since_even_when_frames_are_skipped() {
+        let (mut runtime, panel, mut host) = open_session(password_content());
+        let handle = runtime.active.as_ref().unwrap().handle.as_ref().unwrap();
+        let handle = handle.0.clone();
+        let input = |runtime: &ExternalPanelSessionRuntime| {
+            let snapshot = snapshot(runtime);
+            let item = &snapshot.content.sections[0].items[0];
+            let input = item.input.as_ref().unwrap();
+            snapshot.input_id(&item.id, input)
+        };
+        let next = |runtime: &mut ExternalPanelSessionRuntime| {
+            let content = handle.take_content().unwrap().unwrap();
+            runtime.provider_content_received(
+                "session-1".into(),
+                "wifi".into(),
+                content,
+                Some(&panel),
+            );
+        };
+        let id = input(&runtime);
+        runtime.rich_input_changed("wifi", &id, "hunter2".into(), Some(&panel));
+        // The field stays open: so does the text, whatever was skipped.
+        let mut busier = password_content();
+        busier.title = "Wi-Fi…".into();
+        host.publish(busier);
+        host.publish(password_content());
+        next(&mut runtime);
+        assert_eq!(snapshot(&runtime).draft("home", "password"), "hunter2");
+        // It closes and another opens before the shell reads either.
+        let earlier = snapshot(&runtime).submission(&input(&runtime)).unwrap();
+        host.publish(canopa_panel_protocol::PanelContent::new("Wi-Fi"));
+        host.publish(password_content());
+        next(&mut runtime);
+        assert_eq!(snapshot(&runtime).draft("home", "password"), "");
+        assert!(!handle.submit_rich_input(&earlier).unwrap());
+    }
+
     #[test]
     fn stale_handshake_is_ignored_without_pending_session() {
         let mut runtime = ExternalPanelSessionRuntime::default();
@@ -1041,7 +1133,7 @@ mod tests {
             crate::surface::panel::PanelOrigin::Bar,
             "wifi".into(),
             None,
-            (None, text_document("stale")),
+            text_document("stale"),
         );
 
         assert!(effects.is_empty());

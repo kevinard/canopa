@@ -90,6 +90,9 @@ impl App {
                 Task::none()
             }
             ModuleRuntimeEvent::Module(id, event) => self.handle_module_event(id, event),
+            ModuleRuntimeEvent::Streamed { module, updates } => {
+                self.handle_streamed_module(module, updates)
+            }
             ModuleRuntimeEvent::Detail { target, message } => {
                 self.handle_module_detail_message(target, message)
             }

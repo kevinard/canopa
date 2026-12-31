@@ -203,6 +203,49 @@ async fn bluetooth_pairs_only_after_confirm_then_reconnects_and_forgets() {
 }
 
 #[tokio::test]
+async fn a_pairing_code_leaves_the_panel_before_bluez_has_answered() {
+    let _english = crate::i18n_testing::english();
+    let (events, _prompts) = mpsc::channel(1);
+    let (stop, _stopped) = oneshot::channel();
+    let owner = zbus::names::OwnedUniqueName::try_from(":1.1").unwrap();
+    let mut bluetooth = Bluetooth {
+        snapshot: Snapshot::default(),
+        scanning: HashSet::new(),
+        pairing: Some(Pairing {
+            attempt: Attempt {
+                serial: 1,
+                owner,
+                device: Path::try_from(DEVICE).unwrap(),
+            },
+            label: "Test headphones".into(),
+            // BlueZ never answers.
+            task: tokio::spawn(std::future::pending()),
+            stop,
+            prompt: Some(Prompt {
+                question: Question::Confirm(42),
+                reply: None,
+                entry: String::new(),
+                invalid: false,
+            }),
+        }),
+        events,
+        serial: 1,
+        error: None,
+        connection: None,
+        bus: None,
+    };
+    let (link, mut host) = link();
+    let mut shell = Shell::new(link);
+    bluetooth.publish(&mut host);
+    shell.shown(confirms).await;
+    let closing = timeout(Duration::from_millis(20), bluetooth.close(&mut host));
+    assert!(closing.await.is_err(), "it still waits for BlueZ");
+    timeout(Duration::from_millis(20), shell.rich(|_| true))
+        .await
+        .expect("the list is back");
+}
+
+#[tokio::test]
 async fn closing_bluetooth_rejects_the_prompt_and_leaves_no_search_or_agent() {
     let _english = crate::i18n_testing::english();
     let bus = TestBus::new();
