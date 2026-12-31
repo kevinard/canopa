@@ -377,9 +377,12 @@ impl CanopaSnapshot {
         }
     }
 
-    /// Whether the text typed into an input can be submitted yet.
+    /// Whether the text typed into an input can be submitted yet. While a
+    /// closed field is held, no other can be: its text has to be dismissed.
     pub fn can_submit(&self, item: &str, key: &str) -> bool {
-        !self.input_unavailable(item, key)
+        self.submission_error
+            .as_ref()
+            .is_none_or(|feedback| !feedback.unavailable)
             && self
                 .inputs()
                 .find(|(candidate, input)| candidate.id == item && input.key == key)
@@ -928,20 +931,20 @@ pub struct CanopaSession {
 impl CanopaSession {
     /// Decode the pictures of `content` and show it at once.
     pub async fn prepare(&self, content: PanelContent) -> Result<CanopaSnapshot, ProtocolError> {
+        content
+            .validate()
+            .map_err(|_| ProtocolError::InvalidContent("invalid Canopa content".into()))?;
         let assets = References::of(&content).decode().await;
         let snapshot = Self::snapshot(content, assets)?;
         self.observe(&snapshot);
         Ok(snapshot)
     }
 
-    /// `content` with its pictures, as a new generation.
+    /// Valid `content` with its pictures, as a new generation.
     pub fn snapshot(
         content: PanelContent,
         assets: PreparedAssets,
     ) -> Result<CanopaSnapshot, ProtocolError> {
-        content
-            .validate()
-            .map_err(|_| ProtocolError::InvalidContent("invalid Canopa content".into()))?;
         // Unique across sessions as well as replacements: late clicks from a closed panel stay stale.
         static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
         let generation = NEXT_GENERATION
@@ -1271,6 +1274,20 @@ mod input_tests {
             .collect();
         assert_eq!(order.len(), 2);
         assert!(order.iter().all(|id| !actions.contains(id)));
+    }
+
+    #[tokio::test]
+    async fn a_held_field_keeps_every_other_from_being_submitted() {
+        let mut two = content(None);
+        let mut other = two.sections[0].items[0].clone();
+        other.id = "work".into();
+        two.sections[0].items.push(other);
+        let mut snapshot = CanopaSession::default().prepare(two).await.unwrap();
+        assert!(snapshot.can_submit("work", "password"));
+        snapshot.set_submission_error("home", "password", "It closed".into(), true);
+        assert!(!snapshot.can_submit("work", "password"));
+        snapshot.dismiss_unavailable_input();
+        assert!(snapshot.can_submit("work", "password"));
     }
 
     #[tokio::test]

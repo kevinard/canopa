@@ -8,7 +8,7 @@ use canopa_shell::panels::{Link, Published};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
 
-use crate::config::{Config, ConfiguredCommand, ModuleConfig, PanelProviderConfig};
+use crate::config::{Config, ConfiguredCommand, PanelProviderConfig};
 use crate::surface::panel::ExternalPanelDocument;
 
 pub(crate) mod process;
@@ -137,7 +137,7 @@ pub(crate) enum PanelSource<'a> {
     /// A command under `panel-providers`.
     Provider(&'a PanelProviderConfig),
     /// The process of a streaming module.
-    Module(&'a ModuleConfig, &'a ConfiguredCommand),
+    Module(&'a ConfiguredCommand),
     /// The shell itself.
     Builtin,
 }
@@ -164,7 +164,7 @@ impl<'a> PanelCatalog<'a> {
         if let Some(module) = config.modules.iter().find(|module| module.name == name)
             && let Some(command) = module.params.streaming_command()
         {
-            return Some(PanelSource::Module(module, command));
+            return Some(PanelSource::Module(command));
         }
         canopa_shell::panels::NAMES
             .contains(&name)
@@ -279,7 +279,7 @@ mod tests {
             ..Config::default()
         };
         let catalog = PanelCatalog::new(&config);
-        let Some(PanelSource::Module(_, module)) = catalog.resolve("wifi") else {
+        let Some(PanelSource::Module(module)) = catalog.resolve("wifi") else {
             panic!("the module's panel")
         };
         assert_eq!(module, &command("module"));

@@ -147,6 +147,7 @@ pub(super) enum ModuleDataSourceTransition {
 pub(super) struct ModuleDataSourceRuntime {
     pub(super) stasis_toggle_pending: bool,
     pub(super) idle_inhibitor: super::idle_inhibitor::IdleInhibitorRuntime,
+    /// What is followed for the placed modules and the running panels.
     sources: HashMap<ModuleDataSourceIdentity, ModuleDataSourceStatus>,
 }
 
@@ -163,10 +164,28 @@ impl ModuleDataSourceRuntime {
         runtime
     }
 
-    /// Keep live source snapshots and the manual inhibitor preference across reloads.
+    /// Follow the sources of the placed modules and of the running `panels`,
+    /// and forget what the others said.
+    pub(super) fn follow(
+        &mut self,
+        modules: &super::module_runtime::ModuleRuntime,
+        panels: &super::panels::Panels,
+    ) {
+        for identity in ModuleDataSourceIdentity::ALL {
+            if modules.has_data_source(identity) || panels.reads(identity) {
+                self.sources
+                    .entry(identity)
+                    .or_insert(ModuleDataSourceStatus::PendingFirstEmission);
+            } else {
+                self.sources.remove(&identity);
+            }
+        }
+    }
+
+    /// Keep live source snapshots and the manual inhibitor preference across
+    /// reloads. A source may be followed already for a panel, and report only
+    /// changes: a new module starts with what it said last.
     pub(super) fn reconfigure(&mut self, modules: &mut super::module_runtime::ModuleRuntime) {
-        self.sources
-            .retain(|identity, _| modules.has_data_source(*identity));
         for identity in ModuleDataSourceIdentity::ALL {
             if modules.has_data_source(identity) {
                 let status = self
@@ -187,16 +206,12 @@ impl ModuleDataSourceRuntime {
         }
     }
 
-    /// The sources of the placed modules, and of the running `panels`.
-    pub(super) fn subscriptions(
-        &self,
-        shared: &SharedContext,
-        panels: &super::panels::Panels,
-    ) -> iced::Subscription<Message> {
-        iced::Subscription::batch(SOURCE_CATALOG.iter().map(|entry| {
-            let wanted = self.has_source(entry.identity) || panels.reads(entry.identity);
-            (entry.subscription)(wanted, shared)
-        }))
+    pub(super) fn subscriptions(&self, shared: &SharedContext) -> iced::Subscription<Message> {
+        iced::Subscription::batch(
+            SOURCE_CATALOG
+                .iter()
+                .map(|entry| (entry.subscription)(self.has_source(entry.identity), shared)),
+        )
     }
 
     #[cfg(test)]

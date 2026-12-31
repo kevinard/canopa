@@ -69,7 +69,7 @@ impl App {
             iced::Subscription::none()
         };
 
-        let module_data_source_subs = self.data_sources.subscriptions(&self.shared, &self.panels);
+        let module_data_source_subs = self.data_sources.subscriptions(&self.shared);
 
         let sni_sub = dbus_subscription(
             has_tray,

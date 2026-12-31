@@ -360,7 +360,10 @@ impl App {
         task
     }
 
-    fn install_configuration(&mut self, config: Config) -> Result<Task<Message>, String> {
+    pub(super) fn install_configuration(
+        &mut self,
+        config: Config,
+    ) -> Result<Task<Message>, String> {
         if config == self.config {
             return Ok(Task::none());
         }
@@ -426,6 +429,7 @@ impl App {
         self.data_sources.reconfigure(&mut modules);
         self.modules = modules;
         self.plan_panels();
+        tasks.push(self.restore_streamed_modules());
         let workspaces = self.niri.state().workspaces.clone();
         self.reconcile_workspace_dynamic_modules(&workspaces);
         if self.niri.state().connected {

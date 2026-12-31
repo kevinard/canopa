@@ -127,10 +127,10 @@ impl Panels {
                     Task::future(async { drop(tokio::spawn(panel).await) }).discard()
                 }),
             PanelSource::Provider(provider) => run(&provider.command, host).0,
-            PanelSource::Module(config, command) => {
+            PanelSource::Module(command) => {
                 let (process, updates) = run(command, host);
                 module = Some(updates.clone());
-                Task::batch([process, follow(ModuleId::new(&config.name), updates)])
+                Task::batch([process, follow(ModuleId::new(name), updates)])
             }
         };
         self.running
@@ -155,22 +155,60 @@ impl App {
             return Task::none();
         }
         let state = updates.borrow_and_update().clone();
-        let event = ModuleEvent::Script(state.map_or(ScriptEvent::Failed, ScriptEvent::Updated));
-        let shown = self.handle_module_event(module.clone(), event);
+        let shown = self.show_streamed_module(module.clone(), state);
         Task::batch([shown, follow(module, updates)])
+    }
+
+    /// Show again what the streaming modules last said, after a reload that
+    /// changed how they look and not their commands.
+    pub(super) fn restore_streamed_modules(&mut self) -> Task<Message> {
+        let states: Vec<_> = self
+            .panels
+            .running
+            .iter()
+            .filter_map(|(name, running)| {
+                let module = running.module.as_ref()?;
+                // It has said nothing yet.
+                if !module.has_changed().unwrap_or(true) {
+                    return None;
+                }
+                Some((ModuleId::new(name), module.borrow().clone()))
+            })
+            .filter(|(id, _)| self.modules.kind_for(id).is_some())
+            .collect();
+        Task::batch(
+            states
+                .into_iter()
+                .map(|(id, state)| self.show_streamed_module(id, state)),
+        )
+    }
+
+    fn show_streamed_module(
+        &mut self,
+        module: ModuleId,
+        state: Option<ScriptState>,
+    ) -> Task<Message> {
+        let event = state.map_or(ScriptEvent::Failed, ScriptEvent::Updated);
+        self.handle_module_event(module, ModuleEvent::Script(event))
     }
 
     /// Decide which panels run from the start, for this configuration.
     pub(super) fn plan_panels(&mut self) {
         let catalog = PanelCatalog::new(&self.config);
+        let bars = self
+            .config
+            .bars
+            .iter()
+            .flat_map(|bar| &bar.actions.bindings)
+            .map(|binding| binding.action.clone());
         let opened: HashSet<_> = self
             .modules
             .module_actions()
-            .filter_map(|(module, action)| {
-                match self.quick_settings_action(module, action.clone()) {
-                    PanelAction::OpenProvider(name) => Some(name),
-                    _ => None,
-                }
+            .map(|(module, action)| self.quick_settings_action(module, action.clone()))
+            .chain(bars)
+            .filter_map(|action| match action {
+                PanelAction::OpenProvider(name) => Some(name),
+                _ => None,
             })
             .collect();
         let builtin = canopa_shell::panels::NAMES.into_iter().filter(|name| {
@@ -186,7 +224,8 @@ impl App {
         self.panels.kept = builtin.chain(streaming).map(str::to_owned).collect();
     }
 
-    /// Start and stop panels to match the bar and the panel on screen.
+    /// Start and stop panels, and the sources they read, to match the bar and
+    /// the panel on screen.
     pub(super) fn sync_panels(&mut self) -> Task<Message> {
         let open = self.external_panel_session.provider();
         let Panels { kept, running, .. } = &mut self.panels;
@@ -203,10 +242,12 @@ impl App {
             .map(str::to_owned)
             .collect();
         let catalog = PanelCatalog::new(&self.config);
-        Task::batch(missing.iter().filter_map(|name| {
+        let tasks = Task::batch(missing.iter().filter_map(|name| {
             let source = catalog.resolve(name)?;
             Some(self.panels.start(name, source))
-        }))
+        }));
+        self.data_sources.follow(&self.modules, &self.panels);
+        tasks
     }
 
     /// The link of a panel that opens now, or `None` when nothing is called
@@ -265,6 +306,97 @@ mod tests {
         for name in canopa_shell::panels::NAMES {
             assert!(app.panels.runs(name), "{name} would open without content");
         }
+    }
+
+    #[test]
+    fn a_panel_that_only_the_bar_itself_opens_runs_too() {
+        let mut config = Config::default();
+        config.bars[0].modules.end = Vec::new();
+        config.bars[0]
+            .actions
+            .bindings
+            .push(crate::config::ActionBinding {
+                trigger: crate::config::ActionTrigger::RightClick,
+                action: PanelAction::OpenProvider("audio".into()),
+            });
+        let (app, _) = App::boot(config, vec![]);
+        assert!(app.panels.runs("audio") && !app.panels.runs("wifi"));
+    }
+
+    #[test]
+    fn a_module_that_only_looks_different_keeps_its_process_and_its_state() {
+        let mut config = Config {
+            modules: vec![streaming_module_for_test("trains", command("trains"))],
+            ..Config::default()
+        };
+        config.bars[0].modules.end = vec!["trains".into()];
+        let (mut app, _) = App::boot(config.clone(), vec![]);
+        let (process, updates) = watch::channel(None);
+        app.panels.running.get_mut("trains").unwrap().module = Some(updates.clone());
+        process.send_replace(Some(ScriptState {
+            text: "2 trains".into(),
+            ..Default::default()
+        }));
+        config.modules[0]
+            .actions
+            .bindings
+            .push(crate::config::ActionBinding {
+                trigger: crate::config::ActionTrigger::Click,
+                action: PanelAction::OpenProvider("trains".into()),
+            });
+        let _ = app.install_configuration(config).unwrap();
+        let _ = app.sync_panels();
+        let kept = app.panels.running["trains"].module.as_ref().unwrap();
+        assert!(kept.same_channel(&updates));
+        let Some(crate::modules::ModuleState::Script(state)) =
+            app.modules.state(&ModuleId::new("trains"))
+        else {
+            panic!("the module keeps its state")
+        };
+        assert_eq!(state.text, "2 trains");
+    }
+
+    #[test]
+    fn an_indicator_added_beside_its_running_panel_shows_what_the_panel_knows() {
+        use crate::modules::data_source::ModuleDataSourceIdentity::Privacy;
+        let mut config = Config::default();
+        config.bars[0].modules.end = Vec::new();
+        config.bars[0]
+            .actions
+            .bindings
+            .push(crate::config::ActionBinding {
+                trigger: crate::config::ActionTrigger::RightClick,
+                action: PanelAction::OpenProvider("privacy".into()),
+            });
+        let (mut app, _) = App::boot(config.clone(), vec![]);
+        let recording = canopa_shell::privacy::Use {
+            kind: canopa_shell::privacy::Kind::Microphone,
+            application: "Recorder".into(),
+            icon: None,
+            target: None,
+            since: 0,
+            cast: None,
+        };
+        let _ = app.update(Message::Modules(ModuleRuntimeEvent::Privacy(vec![
+            recording.clone(),
+        ])));
+        config.bars[0].modules.end = vec!["privacy".into()];
+        let _ = app.install_configuration(config.clone()).unwrap();
+        let _ = app.sync_panels();
+        assert_eq!(
+            app.modules.state(&ModuleId::new("privacy")),
+            Some(&crate::modules::ModuleState::Privacy(vec![recording]))
+        );
+        // Nothing follows it any more: its reading would go stale.
+        config.bars[0].modules.end = Vec::new();
+        config.bars[0].actions.bindings.clear();
+        let _ = app.install_configuration(config).unwrap();
+        let _ = app.sync_panels();
+        assert!(
+            !app.data_sources
+                .active_identities_for_test()
+                .contains(&Privacy)
+        );
     }
 
     #[test]
