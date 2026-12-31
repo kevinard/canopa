@@ -82,7 +82,7 @@ package_canopa() {
     # Shell and Settings link niri-ipc (GPL-3.0-or-later), so those distributed
     # binaries are GPL-3.0-or-later; the patched portal frontend is LGPL.
     license+=('GPL-3.0-or-later' 'LGPL-2.1-or-later')
-    depends=("canopa-compositor=$pkgver-$pkgrel" bash python systemd dbus
+    depends=("canopa-compositor=$pkgver-$pkgrel" bash systemd dbus
         alsa-lib libpulse libxkbcommon wayland pam polkit gtk4 gstreamer
         gst-plugins-base-libs gst-plugins-good gst-libav at-spi2-core
         fontconfig ttf-dejavu pipewire-pulse wireplumber upower udisks2

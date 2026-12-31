@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
-"""Verify staged package paths and session lifecycle without host service changes."""
+"""Verify staged package paths without host service changes."""
 import configparser
-import contextlib
 import importlib.util
-import io
 import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
-import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 from xml.etree import ElementTree
@@ -28,25 +23,8 @@ def module(name):
 
 
 install = module('install-system')
-session = module('canopa-session')
 attributions = module('dependency-attributions')
 documentation = module('package-documentation')
-STUB = '''#!/usr/bin/python3
-import json, os, pathlib, sys
-name=pathlib.Path(sys.argv[0]).name
-with open(os.environ['CANOPA_TEST_CALLS'],'a') as output:
- output.write(json.dumps({'program':name,'args':sys.argv[1:],'config':os.environ.get('NIRI_CONFIG'),'desktop':os.environ.get('XDG_CURRENT_DESKTOP'),'session_pid':os.environ.get('CANOPA_SESSION_PID')})+'\\n')
-if name=='systemctl':
- if 'is-active' in sys.argv: sys.exit(0 if os.environ.get('CANOPA_TEST_ACTIVE') else 3)
- if 'list-units' in sys.argv and os.environ.get('CANOPA_TEST_FAILED_UNIT'):
-  print(os.environ['CANOPA_TEST_FAILED_UNIT'] + ' loaded failed failed Private fixture')
- if 'reset-failed' in sys.argv:
-  sys.exit(0 if sys.argv[3:] == [os.environ.get('CANOPA_TEST_FAILED_UNIT')] else 1)
- if '--wait' in sys.argv and os.environ.get('CANOPA_TEST_WAIT'): __import__('time').sleep(120)
- if '--wait' in sys.argv: sys.exit(int(os.environ.get('CANOPA_TEST_START_STATUS','0')))
-if name=='canopa-settings':
- path=pathlib.Path(os.environ['NIRI_CONFIG']); path.parent.mkdir(parents=True,exist_ok=True); path.write_text('// private initialized session\\n')
-'''
 
 
 class SystemInstallTests(unittest.TestCase):
@@ -107,9 +85,9 @@ class SystemInstallTests(unittest.TestCase):
         self.assertIn('Name=org.freedesktop.FileManager1\n', activation)
         self.assertIn('Exec=/usr/bin/canopa-files --daemon\n', activation)
         self.assertTrue((destination / 'usr/share/applications/org.canopa.Files.desktop').is_file())
-        service = session.NOTIFICATIONS.name
+        service = 'org.freedesktop.Notifications.service'
         self.assertFalse((destination / 'usr/share/dbus-1/services' / service).exists())
-        activation = (destination / str(session.NOTIFICATIONS).lstrip('/')).read_text()
+        activation = (destination / 'usr/share/canopa/dbus-1/services' / service).read_text()
         self.assertIn('Name=org.freedesktop.Notifications\n', activation)
         self.assertIn('Exec=/usr/bin/canopa-notify daemon --service\n', activation)
         self.assertIn('SystemdService=canopa-notify.service\n', activation)
@@ -283,78 +261,6 @@ class SystemInstallTests(unittest.TestCase):
         (self.bin / 'canopa-settings').unlink()
         with self.assertRaisesRegex(ValueError, 'canopa-settings'): install.stage(self.root / 'missing', self.bin)
 
-    def invoke_session(self, *, active=False, status=0, print_command=False, failed_unit=''):
-        tools = self.root / 'tools'
-        tools.mkdir()
-        for name in ('systemctl', 'busctl', 'dbus-update-activation-environment', 'canopa-settings'):
-            path = tools / name; path.write_text(STUB); path.chmod(0o755)
-        calls = self.root / 'calls.jsonl'
-        # Never write into the runtime directory of the session running the tests.
-        environment = {'XDG_RUNTIME_DIR': str(self.root / 'runtime'), 'PATH': str(tools) + os.pathsep + os.environ['PATH'], 'XDG_CONFIG_HOME': str(self.root / 'config'),
-                       'CANOPA_TEST_CALLS': str(calls), 'CANOPA_TEST_START_STATUS': str(status),
-                       'CANOPA_TEST_FAILED_UNIT': failed_unit}
-        if active: environment['CANOPA_TEST_ACTIVE'] = '1'
-        with mock.patch.dict(os.environ, environment), mock.patch.object(session, 'COMPOSITOR', self.bin / 'canopa-shell'), \
-                mock.patch.object(session, 'NOTIFICATIONS', ROOT / 'packaging/notifications' / session.NOTIFICATIONS.name), \
-                mock.patch.object(sys, 'argv', ['canopa-session', *(['--print-command'] if print_command else [])]), contextlib.redirect_stdout(io.StringIO()) as output:
-            try: result = session.main()
-            except RuntimeError as error: result = str(error)
-        events = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
-        return result, events, output.getvalue()
-
-    def test_session_environment_start_and_failure_cleanup_use_real_child_boundaries(self):
-        result, calls, _ = self.invoke_session(status=27)
-        self.assertEqual(result, 27)
-        settings = next(item for item in calls if item['program'] == 'canopa-settings')
-        self.assertEqual(settings['desktop'], 'canopa:niri')
-        self.assertEqual(settings['config'], str(self.root / 'config/canopa/niri.kdl'))
-        self.assertTrue(any('canopa-shutdown.target' in item['args'] for item in calls))
-        imported = next(item for item in calls if 'import-environment' in item['args'])
-        self.assertIn('CANOPA_SESSION_PID', imported['args'])
-        self.assertEqual(imported['session_pid'], str(os.getpid()))
-        reset_portals = next(i for i, item in enumerate(calls) if item['args'] == [
-            '--user', 'stop', 'xdg-desktop-portal.service', 'xdg-desktop-portal-canopa.service'])
-        self.assertLess(calls.index(imported), reset_portals)
-        self.assertLess(reset_portals, next(i for i, item in enumerate(calls) if '--wait' in item['args']))
-        self.assertIn('CANOPA_SESSION_PID', calls[-2]['args'])
-        self.assertIn('unset-environment', calls[-2]['args'])
-        self.assertEqual(calls[-1]['program'], 'dbus-update-activation-environment')
-        self.assertFalse(any('enable' in item['args'] for item in calls))
-        self.assertFalse(any('reset-failed' in item['args'] for item in calls))
-
-    def test_retry_resets_only_failed_session_units(self):
-        unit = 'canopa-compositor.service'
-        result, calls, _ = self.invoke_session(failed_unit=unit)
-        self.assertEqual(result, 0)
-        reset = next(i for i, item in enumerate(calls) if 'reset-failed' in item['args'])
-        self.assertEqual(calls[reset]['args'], ['--user', 'reset-failed', unit])
-        self.assertLess(reset, next(i for i, item in enumerate(calls) if '--wait' in item['args']))
-
-    def test_active_session_is_refused_before_initialization(self):
-        result, calls, _ = self.invoke_session(active=True)
-        self.assertIn('already running', result)
-        self.assertFalse(any(item['program'] == 'canopa-settings' for item in calls))
-        self.assertFalse((self.root / 'config').exists())
-
-    def test_session_selects_the_portal_qt_theme_unless_one_is_chosen(self):
-        with mock.patch.dict(os.environ, {'QT_QPA_PLATFORMTHEME': ''}):
-            result, calls, _ = self.invoke_session()
-        self.assertEqual(result, 0)
-        imported = next(item for item in calls if 'import-environment' in item['args'])
-        self.assertIn('QT_QPA_PLATFORMTHEME', imported['args'])
-        self.assertIn('QT_QPA_PLATFORMTHEME', calls[-2]['args'])
-
-    def test_session_keeps_a_chosen_qt_theme(self):
-        with mock.patch.dict(os.environ, {'QT_QPA_PLATFORMTHEME': 'qt6ct'}):
-            result, _, output = self.invoke_session(print_command=True)
-        self.assertNotIn('QT_QPA_PLATFORMTHEME', json.loads(output)['environment'])
-
-    def test_print_command_has_no_side_effects(self):
-        result, calls, output = self.invoke_session(print_command=True)
-        self.assertEqual(result, 0)
-        self.assertEqual(calls, [])
-        self.assertEqual(json.loads(output)['command'][-1], 'canopa-compositor.service')
-
     def test_upstream_members_inherit_only_matching_workspace_notices(self):
         upstream = self.root / 'upstream'
         member = upstream / 'member'
@@ -384,49 +290,6 @@ class SystemInstallTests(unittest.TestCase):
             guide.write_text('![Missing](.scratch/private.png)\n')
             with self.assertRaisesRegex(ValueError, 'unshipped image'):
                 documentation.stage(output)
-
-    def test_terminated_session_launcher_stops_its_session_and_clears_environment(self):
-        tools = self.root / 'tools'
-        tools.mkdir()
-        for name in ('systemctl', 'busctl', 'dbus-update-activation-environment', 'canopa-settings'):
-            path = tools / name; path.write_text(STUB); path.chmod(0o755)
-        calls = self.root / 'calls.jsonl'
-        env = {**os.environ, 'PATH': str(tools) + os.pathsep + os.environ['PATH'],
-               'XDG_CONFIG_HOME': str(self.root / 'config'), 'CANOPA_TEST_CALLS': str(calls),
-               'CANOPA_TEST_WAIT': '1', 'XDG_RUNTIME_DIR': str(self.root / 'runtime')}
-        link = self.root / 'runtime/dbus-1/services' / session.NOTIFICATIONS.name
-        activation = ROOT / 'packaging/notifications' / link.name
-        wrapper = (f"import importlib.util,sys;spec=importlib.util.spec_from_file_location('session', {str(ROOT / 'scripts/canopa-session.py')!r});"
-                   f"module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);"
-                   f"module.COMPOSITOR=__import__('pathlib').Path({str(self.bin / 'canopa-shell')!r});"
-                   f"module.NOTIFICATIONS=__import__('pathlib').Path({str(activation)!r});sys.argv=['canopa-session'];sys.exit(module.main())")
-        for interruption in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-            with self.subTest(signal=interruption):
-                calls.unlink(missing_ok=True)
-                process = subprocess.Popen([sys.executable, '-c', wrapper], env=env,
-                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-                try:
-                    deadline = time.monotonic() + 5
-                    while time.monotonic() < deadline:
-                        if calls.exists() and any('--wait' in json.loads(line)['args'] for line in calls.read_text().splitlines()):
-                            break
-                        time.sleep(.02)
-                    else: self.fail('private session did not reach its compositor wait')
-                    self.assertEqual(link.resolve(), activation)
-                    process.send_signal(interruption)
-                    self.assertEqual(process.wait(timeout=5), 128 + interruption)
-                    events = [json.loads(line) for line in calls.read_text().splitlines()]
-                    self.assertFalse(link.is_symlink())
-                    self.assertEqual([event['program'] for event in events
-                                      if event['program'] == 'busctl' or 'canopa-shutdown.target' in event['args']],
-                                     ['busctl', 'busctl', 'systemctl'])
-                    self.assertIn('unset-environment', events[-2]['args'])
-                    self.assertEqual(events[-1]['program'], 'dbus-update-activation-environment')
-                finally:
-                    try: os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError: pass
-                    process.wait()
-
 
 if __name__ == '__main__':
     unittest.main()

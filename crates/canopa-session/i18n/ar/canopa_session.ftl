@@ -49,6 +49,10 @@ wallpaper-change-failed = تعذّر تغيير خلفية الشاشة
 wallpaper-add-failed = تعذّرت إضافة هذه الصور
 wallpaper-add-some-failed = تعذّرت إضافة بعض الصور
 
+## canopa-session
+session-already-running = توجد جلسة رسومية قيد التشغيل بالفعل؛ سجّل الخروج قبل بدء Canopa
+session-not-installed = ثبّت أولًا حزمتي سطح مكتب Canopa والمركّب الخاص به
+
 ## canopa-idle
 idle-not-installed = { $program } غير مثبّت في PATH
 idle-already-running = مشرف الخمول في Canopa يعمل بالفعل على شاشة العرض هذه

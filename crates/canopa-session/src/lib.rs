@@ -10,6 +10,7 @@ pub mod idle;
 pub mod ipc;
 pub mod layout;
 pub mod lock_ui;
+pub mod login;
 pub mod logind;
 pub mod night_light;
 pub mod picker;

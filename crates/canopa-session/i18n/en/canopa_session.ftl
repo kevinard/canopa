@@ -63,6 +63,10 @@ wallpaper-change-failed = The wallpaper could not be changed
 wallpaper-add-failed = These pictures could not be added
 wallpaper-add-some-failed = Some pictures could not be added
 
+## canopa-session
+session-already-running = A compositor session is already running; log out before starting Canopa
+session-not-installed = Install the Canopa desktop and compositor packages first
+
 ## canopa-idle
 idle-not-installed = { $program } is not installed in PATH
 idle-already-running = Canopa idle supervisor is already running for this display

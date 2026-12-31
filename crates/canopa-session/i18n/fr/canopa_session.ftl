@@ -49,6 +49,10 @@ wallpaper-change-failed = Impossible de changer le fond d’écran
 wallpaper-add-failed = Impossible d’ajouter ces images
 wallpaper-add-some-failed = Certaines images n’ont pas pu être ajoutées
 
+## canopa-session
+session-already-running = Une session graphique est déjà ouverte ; déconnectez-vous avant de démarrer Canopa
+session-not-installed = Installez d’abord les paquets du bureau et du compositeur Canopa
+
 ## canopa-idle
 idle-not-installed = { $program } n’est pas installé dans le PATH
 idle-already-running = Le superviseur de mise en veille de Canopa est déjà lancé pour cet affichage

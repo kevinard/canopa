@@ -82,6 +82,7 @@ Every member of the root `Cargo.toml` workspace:
 | `canopa-files` | canopa-files | The user, the Shell, or `org.freedesktop.FileManager1` activation when installed |
 | `canopa-settings` | canopa-settings | The user, `org.canopa.Settings` activation, `canopa-session` (`init-session`), `canopa-setup.service`, `canopa-display-profiles.service` |
 | `xdg-desktop-portal-canopa` | canopa-portal | D-Bus activation from the portal frontend |
+| `canopa-session` | canopa-session | The login manager |
 | `canopa-wallpaper`, `canopa-lock`, `canopa-idle`, `canopa-night-light` | canopa-session | `canopa-wallpaper.service`, `canopa-lock.service`, `canopa-idle.service`, `canopa-night-light.service` |
 | `canopa-greeter` | canopa-greeter | greetd |
 | `canopa-polkit` | canopa-polkit | `canopa-polkit.service` |
@@ -89,9 +90,7 @@ Every member of the root `Cargo.toml` workspace:
 | `canopa-screenshot` | canopa-screenshot | The Print key, or the user |
 | `canopa` | canopa-cli | The user |
 
-Three programs are not Rust workspace binaries: `canopa-session`
-([`scripts/canopa-session.py`](../../scripts/canopa-session.py), the session
-launcher installed by the Arch package), `canopa-keyring-prompter`
+Two programs are not Rust workspace binaries: `canopa-keyring-prompter`
 ([`packaging/keyring/`](../../packaging/keyring/), a C GCR SystemPrompter that
 hands keyring prompts to `canopa-pinentry`), and `canopa-portal-config`
 ([`scripts/portal-config.py`](../../scripts/portal-config.py), shipped in the

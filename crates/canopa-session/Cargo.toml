@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
+name = "canopa-session"
+path = "src/bin/session.rs"
+
+[[bin]]
 name = "canopa-wallpaper"
 path = "src/bin/wallpaper.rs"
 
