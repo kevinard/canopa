@@ -17,7 +17,7 @@ cb300936 under docs/adr/.
 
 ## Process model
 
-One binary, `canopa-notify`, has four subcommands (clap, `src/main.rs`;
+One binary, `canopa-notify`, has three subcommands (clap, `src/main.rs`;
 [Notify ADR 0006](../notify/adr/0006-single-binary-with-subcommands.md)):
 
 | Subcommand | Role |
@@ -25,7 +25,6 @@ One binary, `canopa-notify`, has four subcommands (clap, `src/main.rs`;
 | `daemon --service` | The session daemon: owns `org.freedesktop.Notifications` and `org.freedesktop.impl.portal.desktop.canopa.notify`, draws banners. Requires Wayland and the `gui` feature. |
 | `daemon --headless [--dev-bus-name NAME]` | Same core without renderer, sound or portal; optional private bus name. Used by tests. |
 | `ctl [--socket P] COMMAND` | Control client (status, DND, preferences, clear, history). Never starts the daemon. |
-| `panel-provider [--protocol canopa-v4\|canopa-v5] [--socket P]` | Notification Center provider spawned by the Shell. The CLI default is `canopa-v4`; the Shell passes `canopa-v5`. |
 | `check-config` | Validates the `notifications` namespace and prints one JSON line. |
 
 The daemon is started by `packaging/systemd/canopa-notify.service`
@@ -44,8 +43,8 @@ process ([ADR 0018](../notify/adr/0018-same-process-ui-for-version-one.md)).
 
 Features: `default = ["gui", "audio"]`. `gui` adds Iced, `iced_exwlshell`,
 Wayland, image preparation, AccessKit and Niri IPC; `audio` adds Rodio. A
-`--no-default-features` build runs `daemon --headless`, `ctl` and
-`panel-provider` and rejects `--service`.
+`--no-default-features` build runs `daemon --headless` and `ctl`
+and rejects `--service`.
 
 ### Startup order
 
@@ -226,12 +225,11 @@ hides content. The tracker reconnects with backoff (2 s to 30 s).
 
 The private Unix socket ([ADR 0007](../notify/adr/0007-private-control-api-over-unix-socket.md))
 accepts newline-terminated requests: `control <json>` (typed `ControlCommand`),
-`status`, `active`, `active-json`, the Center streams `panel-session` and
-`panel-subscribe`, `panel-interaction <json>`, and the two feeds below.
+`status`, `active`, `active-json`, and the streams below.
 
 - Requests are at most 64 KiB; ordinary replies at most 8 MiB
   ([ADR 0039](../notify/adr/0039-bounded-control-replies.md)). At most 64
-  connections are served; panel and summary streams have eight subscriptions each.
+  connections are served; Center sessions and summary streams have eight each.
 - `canopa-notify ctl` gives each exchange one 30 s deadline and never retries; a
   failed exchange can leave the outcome unknown.
 
@@ -242,21 +240,24 @@ storage, policy or GUI dependencies) shared by other processes:
 | --- | --- | --- |
 | `summary-subscribe-v1` | Canopa Shell `notifications` module | Complete snapshots of daemon instance, attention count, DND state, reason and end time, and suppression; at most 512 bytes per frame |
 | `lock-screen-subscribe-v1` | Lock screen (`canopa-session-ui`) | At most four "App — text" entries plus a "more" count, already filtered by each app's lock-screen preference; no actions, IDs or bodies |
+| `center-session-v1` | Canopa Shell's Notifications panel | The Center's content after each change, one line each; the client sends interactions back on the same connection |
 | `control <json>` via `canopa_notify_client::preferences` | Canopa Settings | DND, schedule, break-through, suppression and per-app preferences; see [settings-control-api.md](../notify/settings-control-api.md) |
 
 Clients connect with a 900 ms deadline for the first snapshot and a 5 s
 partial-frame deadline. A disconnect invalidates the snapshot; clients reconnect
 and replace it rather than merge.
 
-## Notification Center provider
+## Notification Center
 
-The Center is daemon-owned content hosted by the Shell
+The Center is daemon-owned content that the Shell draws
 ([ADR 0001](../notify/adr/0001-daemon-owned-notification-center.md),
 [ADR 0014](../notify/adr/0014-shared-panel-protocol-crate.md),
 [ADR 0020](../notify/adr/0020-streaming-control-api-for-panel-state.md)).
-`canopa-notify panel-provider` connects to the control socket with
-`panel-session` and translates the daemon's Notification Center Projection into
-generic rich panel content (`src/control_adapters.rs`, `control_adapters/pages.rs`).
+The Shell opens a `center-session-v1` on the control socket. Notify answers with
+its Notification Center Projection as generic rich panel content
+(`src/control_adapters.rs`, `control_adapters/pages.rs`), again after each change,
+and applies the interactions it reads from the same connection. Page, grouping and
+open menus belong to the connection, so a view starts at the top each time.
 
 - The reading view is one list ordered newest first, with a Group by app toggle,
   labeled unread indicators, per-item actions (Open, Dismiss, Mark as read, Remove,
@@ -273,10 +274,10 @@ generic rich panel content (`src/control_adapters.rs`, `control_adapters/pages.r
 - Every action value carries a Notification Center Target bound to the displayed
   revision and daemon instance, so a queued action cannot act on replaced content
   or a restarted daemon ([ADR 0042](../notify/adr/0042-revision-bound-notification-center-actions.md)).
-- Body links are opaque provider actions; the validated URL travels separately as
+- Body links are opaque actions; the validated URL travels separately as
   accessibility metadata, and Notify opens it through the OpenURI portal
   ([ADR 0050](../notify/adr/0050-revision-scoped-notification-links.md)).
-- Under `canopa-v5`, actions that need an activation token opt in and receive the
+- Actions that need an activation token opt in and receive the
   token the Shell obtained from its own input (see Design decisions).
 
 Shell-side hosting and protocol details: [shell.md](shell.md),
@@ -335,8 +336,8 @@ module gets attention count and DND from a bounded summary subscription in
 counts retained Requires Attention rows with an index and reads DND under its
 mutation coordinator. One subscription is shared by every module instance.
 Consequence: Shell and Notify restart independently; banners keep working while
-the Shell is stopped, and an open Center ends on daemon loss and must be reopened
-(queued actions are never replayed against a new daemon).
+the Shell is stopped, and an open Center says that Notify is unavailable until it
+is back (actions are never replayed against a new daemon).
 
 **The Notification portal adapter lives inside Notify.** Notify already owns
 policy, lifecycle, history, banners, Center, sound and input-bound activation. A
@@ -350,13 +351,13 @@ shares Notify's service lifetime and restart contract, and needs its own descrip
 
 **Panel actions carry input-bound activation context on request.** Notify cannot
 obtain an activation token for a Center click because the Shell owns that surface
-and input serial. Generic v5 rich actions can opt in with
+and input serial. Rich actions can opt in with
 `request_activation_token`; the Shell then requests a token through its own
 layer-shell connection with the recent input serial and adds an optional
-`activation_token` to the v5 event. The token is bounded, tied to the captured
+`activation_token` to the event. The token is bounded, tied to the captured
 revision and control, and never reused across clicks; a missing or failed token
-sends the same action without one. Consequence: the v4 wire is unchanged, action
-values stay opaque to the Shell, and activation works only through `canopa-v5`.
+sends the same action without one. Consequence: action values stay opaque to the
+Shell.
 
 ## Known limitations
 

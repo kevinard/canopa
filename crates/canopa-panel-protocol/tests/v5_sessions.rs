@@ -1,11 +1,11 @@
-use canopa_panel_protocol::{ProtocolError, v1, v4, v5::*};
+use canopa_panel_protocol::{v5::*, *};
 fn form(value: &str) -> Content {
     Content::Form(FormContent {
         elements: vec![
             FormElement::Status {
                 title: "Credential".into(),
                 message: "Home".into(),
-                severity: v1::ExternalPanelSeverity::Info,
+                severity: FormSeverity::Info,
             },
             FormElement::TextInput {
                 id: "password".into(),
@@ -91,7 +91,7 @@ fn validation_checks_control_kind_disabled_entries_and_custom_permission() {
                 elements: vec![FormElement::SelectableList {
                     id: "networks".into(),
                     allow_custom: false,
-                    entries: vec![v1::ExternalSelectableEntry {
+                    entries: vec![FormEntry {
                         id: "home".into(),
                         label: "Home".into(),
                         description: None,
@@ -120,7 +120,6 @@ fn validation_checks_control_kind_disabled_entries_and_custom_permission() {
             element_id: "networks".into(),
             value: "password".into(),
         },
-        FormEvent::Close,
     ] {
         assert!(!session.accepts(&HostMessage::event(
             response.revision,
@@ -131,7 +130,7 @@ fn validation_checks_control_kind_disabled_entries_and_custom_permission() {
 #[test]
 fn rich_actions_retain_opaque_values_and_require_the_current_revision() {
     let mut content = RichContent::new("Notifications");
-    content.actions.push(v4::PanelAction {
+    content.actions.push(PanelAction {
         request_activation_token: false,
         destructive: false,
         pressed: None,
@@ -151,7 +150,7 @@ fn rich_actions_retain_opaque_values_and_require_the_current_revision() {
     let action = HostMessage::event(
         first.revision,
         Interaction::Rich(RichEvent::Invoke {
-            target: v4::InteractionTarget::Content,
+            target: InteractionTarget::Content,
             action_key: "opaque".into(),
             value: Some("domain-revision".into()),
         }),
@@ -173,7 +172,7 @@ fn rich_actions_retain_opaque_values_and_require_the_current_revision() {
 #[test]
 fn rich_membership_checks_section_options_and_item_actions_including_links() {
     let mut content = RichContent::new("Center");
-    let action = |key: &str| v4::PanelAction {
+    let action = |key: &str| PanelAction {
         request_activation_token: false,
         destructive: false,
         pressed: None,
@@ -186,29 +185,29 @@ fn rich_membership_checks_section_options_and_item_actions_including_links() {
         label: key.into(),
         value: Some("domain-token".into()),
     };
-    content.sections.push(v4::PanelSection {
+    content.sections.push(PanelSection {
         icon: None,
         id: "mail".into(),
         title: "Mail".into(),
-        controls: vec![v4::PanelControl {
+        controls: vec![PanelControl {
             symbol: None,
             key: "permission".into(),
             label: "Permission".into(),
             value: "allow".into(),
-            options: vec![v4::PanelControlOption {
+            options: vec![PanelControlOption {
                 value: "deny".into(),
                 label: "Deny".into(),
             }],
         }],
-        items: vec![v4::PanelItem {
+        items: vec![PanelItem {
             slider: None,
             attribution: None,
             id: "message".into(),
             title: "Message".into(),
             body: None,
             styled_body: None,
-            rich_body: Some(v4::RichBody {
-                segments: vec![v4::RichBodySegment::Link {
+            rich_body: Some(RichBody {
+                segments: vec![RichBodySegment::Link {
                     uri: "https://example.org".into(),
                     action: action("link"),
                     style: Default::default(),
@@ -223,8 +222,8 @@ fn rich_membership_checks_section_options_and_item_actions_including_links() {
     let response = session
         .replace(Content::Rich(content), Update::Replace)
         .unwrap();
-    let section = v4::InteractionTarget::Section { id: "mail".into() };
-    let item = v4::InteractionTarget::Item {
+    let section = InteractionTarget::Section { id: "mail".into() };
+    let item = InteractionTarget::Item {
         id: "message".into(),
     };
     let accepts = |target, key: &str, value: &str| {
@@ -243,13 +242,9 @@ fn rich_membership_checks_section_options_and_item_actions_including_links() {
     for key in ["open", "link"] {
         assert!(accepts(item.clone(), key, "domain-token"));
         assert!(!accepts(item.clone(), key, "other-token"));
+        assert!(!accepts(InteractionTarget::Content, key, "domain-token"));
         assert!(!accepts(
-            v4::InteractionTarget::Content,
-            key,
-            "domain-token"
-        ));
-        assert!(!accepts(
-            v4::InteractionTarget::Item { id: "other".into() },
+            InteractionTarget::Item { id: "other".into() },
             key,
             "domain-token"
         ));
@@ -277,7 +272,7 @@ fn advertised_actions_must_fit_the_event_limit_including_json_escapes() {
         }),
         {
             let mut content = RichContent::new("Actions");
-            content.actions.push(v4::PanelAction {
+            content.actions.push(PanelAction {
                 request_activation_token: false,
                 destructive: false,
                 pressed: None,
@@ -382,7 +377,7 @@ fn every_rich_interaction_field_is_checked_for_event_size() {
         *value.pointer_mut(path).unwrap() =
             serde_json::Value::String("\u{1}".repeat(MAX_EVENT_BYTES / 6));
         let content: RichContent = serde_json::from_value(value).unwrap();
-        content.validate().unwrap(); // Valid legacy rich semantics; only the v5 event is too large.
+        content.validate().unwrap(); // Valid semantics; only the event is too large.
         assert_eq!(
             Content::Rich(content).validate().unwrap_err(),
             ProtocolError::FrameTooLarge,
@@ -397,7 +392,7 @@ fn every_rich_interaction_field_is_checked_for_event_size() {
             elements: vec![FormElement::SelectableList {
                 id: list_id,
                 allow_custom: true,
-                entries: vec![v1::ExternalSelectableEntry {
+                entries: vec![FormEntry {
                     id: entry_id,
                     label: "Entry".into(),
                     description: None,
@@ -481,9 +476,8 @@ async fn async_and_sync_codecs_share_the_same_frames() {
 }
 
 #[test]
-fn rich_sliders_validate_ranges_values_and_revisions_without_changing_legacy_items() {
-    use canopa_panel_protocol::{v4, v5};
-    let content: v4::PanelContent = serde_json::from_value(serde_json::json!({
+fn rich_sliders_validate_ranges_values_and_revisions() {
+    let content: PanelContent = serde_json::from_value(serde_json::json!({
         "title":"Levels", "error":null, "actions":[], "sections":[{
             "id":"levels", "title":"Levels", "controls":[], "items":[{
                 "id":"device", "title":"Device", "body":null, "styled_body":null,
@@ -494,19 +488,19 @@ fn rich_sliders_validate_ranges_values_and_revisions_without_changing_legacy_ite
         }]
     }))
     .unwrap();
-    let mut session = v5::Session::default();
+    let mut session = Session::default();
     let response = session
-        .replace(v5::Content::Rich(content.clone()), v5::Update::Replace)
+        .replace(Content::Rich(content.clone()), Update::Replace)
         .unwrap();
     assert_eq!(
-        v5::Response::decode(&response.encode().unwrap()).unwrap(),
+        Response::decode(&response.encode().unwrap()).unwrap(),
         response
     );
     let event = |revision, key: &str, value: Option<&str>| {
-        v5::HostMessage::event(
+        HostMessage::event(
             revision,
-            v5::Interaction::Rich(v4::InteractionEvent::Invoke {
-                target: v4::InteractionTarget::Item {
+            Interaction::Rich(RichEvent::Invoke {
+                target: InteractionTarget::Item {
                     id: "device".into(),
                 },
                 action_key: key.into(),
@@ -535,7 +529,7 @@ fn rich_sliders_validate_ranges_values_and_revisions_without_changing_legacy_ite
     }
     assert!(!session.accepts(&event(response.revision, "unknown", Some("45"))));
     session
-        .replace(v5::Content::Rich(content.clone()), v5::Update::Replace)
+        .replace(Content::Rich(content.clone()), Update::Replace)
         .unwrap();
     assert!(!session.accepts(&event(response.revision, "level", Some("45"))));
     for (min, max, step, value) in [
@@ -551,28 +545,24 @@ fn rich_sliders_validate_ranges_values_and_revisions_without_changing_legacy_ite
         (slider.min, slider.max, slider.step, slider.value) = (min, max, step, value);
         assert!(invalid.validate().is_err());
     }
-    let mut collision = content.clone();
+    let mut collision = content;
     collision.sections[0].items[0]
         .actions
-        .push(v4::PanelAction::new("level", "Conflict"));
+        .push(PanelAction::new("level", "Conflict"));
     assert!(collision.validate().is_err());
-    let mut legacy = content;
-    legacy.sections[0].items[0].slider = None;
-    let wire = serde_json::to_value(&legacy).unwrap();
-    assert!(wire["sections"][0]["items"][0].get("slider").is_none());
 }
 
 #[test]
-fn activation_is_opted_in_revision_bound_bounded_and_absent_from_legacy_events() {
+fn activation_is_opted_in_revision_bound_bounded_and_omitted_by_default() {
     let content = |activation| {
-        Content::Rich(v4::PanelContent {
+        Content::Rich(PanelContent {
             title: "Actions".into(),
             sections: vec![],
-            actions: vec![v4::PanelAction {
+            actions: vec![PanelAction {
                 request_activation_token: activation,
                 destructive: false,
                 pressed: None,
-                ..v4::PanelAction::new("open", "Open")
+                ..PanelAction::new("open", "Open")
             }],
             error: None,
             ..Default::default()
@@ -581,8 +571,8 @@ fn activation_is_opted_in_revision_bound_bounded_and_absent_from_legacy_events()
     let event = |revision| {
         HostMessage::event(
             revision,
-            Interaction::Rich(v4::InteractionEvent::Invoke {
-                target: v4::InteractionTarget::Content,
+            Interaction::Rich(RichEvent::Invoke {
+                target: InteractionTarget::Content,
                 action_key: "open".into(),
                 value: None,
             }),
@@ -597,7 +587,7 @@ fn activation_is_opted_in_revision_bound_bounded_and_absent_from_legacy_events()
     let expected = b"{\"type\":\"event\",\"protocol_version\":5,\"revision\":1,\"interaction\":{\"kind\":\"rich\",\"event\":{\"type\":\"invoke\",\"target\":{\"target\":\"content\"},\"action_key\":\"open\",\"value\":null}}}\n";
     assert_eq!(plain.encode().unwrap(), expected);
     assert_eq!(
-        serde_json::to_string(&v4::PanelAction::new("open", "Open")).unwrap(),
+        serde_json::to_string(&PanelAction::new("open", "Open")).unwrap(),
         r#"{"key":"open","label":"Open","value":null}"#
     );
     let current = session.replace(content(true), Update::Replace).unwrap();
@@ -623,10 +613,10 @@ fn activation_is_opted_in_revision_bound_bounded_and_absent_from_legacy_events()
 
 #[test]
 fn opted_in_actions_reserve_the_complete_escaped_token_envelope() {
-    let mut content = v4::PanelContent {
+    let mut content = PanelContent {
         title: "Actions".into(),
         sections: vec![],
-        actions: vec![v4::PanelAction::new("open", "Open")],
+        actions: vec![PanelAction::new("open", "Open")],
         error: None,
         ..Default::default()
     };
@@ -640,70 +630,20 @@ fn opted_in_actions_reserve_the_complete_escaped_token_envelope() {
 }
 
 #[test]
-fn activation_opt_in_keeps_old_strict_host_events_and_permissive_actions_compatible() {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct OldEvent {
-        #[serde(rename = "type")]
-        kind: String,
-        protocol_version: u16,
-        revision: u64,
-        interaction: Interaction,
-    }
-    #[derive(serde::Deserialize)]
-    struct OldAction {
-        key: String,
-        label: String,
-        value: Option<String>,
-    }
-    let action = v4::PanelAction::new("open", "Open").with_activation_token();
-    let old: OldAction = serde_json::from_value(serde_json::to_value(&action).unwrap()).unwrap();
-    assert_eq!(
-        (old.key.as_str(), old.label.as_str(), old.value),
-        ("open", "Open", None)
-    );
-    let absent: v4::PanelAction =
-        serde_json::from_str(r#"{"key":"open","label":"Open","value":null}"#).unwrap();
-    assert!(!absent.request_activation_token);
-    let message = HostMessage::event(
-        9,
-        Interaction::Rich(v4::InteractionEvent::Invoke {
-            target: v4::InteractionTarget::Content,
-            action_key: "open".into(),
-            value: None,
-        }),
-    );
-    let old: OldEvent = serde_json::from_slice(&message.encode().unwrap()).unwrap();
-    assert_eq!(
-        (old.kind.as_str(), old.protocol_version, old.revision),
-        ("event", 5, 9)
-    );
-    assert!(matches!(old.interaction, Interaction::Rich(_)));
-    let new = message
-        .with_activation_token(Some("fresh".into()))
-        .encode()
-        .unwrap();
-    assert!(
-        serde_json::from_slice::<OldEvent>(&new).is_err(),
-        "context must never be sent unless the provider opts in"
-    );
-}
-
-#[test]
 fn list_rows_submit_their_input_within_its_bound_and_validate_its_cancel() {
-    let row = |input: v4::PanelInput| v4::PanelItem {
+    let row = |input: PanelInput| PanelItem {
         id: "home".into(),
         title: "Home".into(),
         symbol: Some("network-wireless-signal-good-symbolic".into()),
         badge: Some("network-wireless-encrypted-symbolic".into()),
         actions: vec![
-            v4::PanelAction::new("connect", "Connect").primary(),
-            v4::PanelAction::new("cancel", "Cancel"),
+            PanelAction::new("connect", "Connect").primary(),
+            PanelAction::new("cancel", "Cancel"),
         ],
         input: Some(input),
         ..Default::default()
     };
-    let password = v4::PanelInput {
+    let password = PanelInput {
         key: "connect".into(),
         label: "Password for Home".into(),
         secret: true,
@@ -713,8 +653,8 @@ fn list_rows_submit_their_input_within_its_bound_and_validate_its_cancel() {
         ..Default::default()
     };
     let content = |item| {
-        let mut content = v4::PanelContent::new("Wi-Fi");
-        content.sections.push(v4::PanelSection {
+        let mut content = PanelContent::new("Wi-Fi");
+        content.sections.push(PanelSection {
             id: "networks".into(),
             title: String::new(),
             icon: None,
@@ -731,7 +671,7 @@ fn list_rows_submit_their_input_within_its_bound_and_validate_its_cancel() {
         HostMessage::event(
             response.revision,
             Interaction::Rich(RichEvent::Invoke {
-                target: v4::InteractionTarget::Item { id: "home".into() },
+                target: InteractionTarget::Item { id: "home".into() },
                 action_key: "connect".into(),
                 value: Some(value.into()),
             }),
@@ -749,24 +689,24 @@ fn list_rows_submit_their_input_within_its_bound_and_validate_its_cancel() {
         "shorter than the field's minimum"
     );
 
-    let invalid = |input: v4::PanelInput| content(row(input)).validate().is_err();
-    assert!(invalid(v4::PanelInput {
+    let invalid = |input: PanelInput| content(row(input)).validate().is_err();
+    assert!(invalid(PanelInput {
         max_bytes: 0,
         ..password.clone()
     }));
-    assert!(invalid(v4::PanelInput {
-        max_bytes: v4::MAX_INPUT_BYTES + 1,
+    assert!(invalid(PanelInput {
+        max_bytes: MAX_INPUT_BYTES + 1,
         ..password.clone()
     }));
-    assert!(invalid(v4::PanelInput {
+    assert!(invalid(PanelInput {
         cancel: Some("unpublished".into()),
         ..password.clone()
     }));
-    assert!(invalid(v4::PanelInput {
+    assert!(invalid(PanelInput {
         cancel: Some("connect".into()),
         ..password.clone()
     }));
-    assert!(invalid(v4::PanelInput {
+    assert!(invalid(PanelInput {
         label: " ".into(),
         ..password.clone()
     }));
@@ -780,7 +720,7 @@ fn list_rows_submit_their_input_within_its_bound_and_validate_its_cancel() {
 
 #[test]
 fn list_row_fields_are_omitted_at_their_defaults() {
-    let item = v4::PanelItem {
+    let item = PanelItem {
         id: "plain".into(),
         title: "Plain".into(),
         ..Default::default()
@@ -789,11 +729,11 @@ fn list_row_fields_are_omitted_at_their_defaults() {
     for field in ["symbol", "badge", "current", "busy", "input", "too_short"] {
         assert!(
             encoded.get(field).is_none(),
-            "{field} must not change legacy bytes"
+            "{field} is omitted at its default"
         );
     }
     assert!(
-        serde_json::to_value(v4::PanelContent::new("Panel"))
+        serde_json::to_value(PanelContent::new("Panel"))
             .unwrap()
             .get("busy")
             .is_none()

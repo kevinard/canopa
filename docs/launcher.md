@@ -378,7 +378,7 @@ An extension searches during a query and performs no domain action until the use
 selects a returned action. Actions are executed by the Shell; protocol version 1
 has no activation callback or persistent extension process. An extension that needs
 a persistent index can keep it in a separate backend. Programs that need a whole
-panel use the [external panel provider protocol](shell/external-panel-providers.md).
+panel are [external modules](shell/external-panel-providers.md).
 
 Each process has a two-second deadline and a 256 KiB stdout limit. A response has
 at most 20 results and four actions per result. IDs are 1–128 bytes, labels at most

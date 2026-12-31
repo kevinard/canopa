@@ -24,7 +24,6 @@ mod dbus;
 mod desktop_apps;
 mod diagnostics;
 mod external_panel;
-mod file_events;
 mod focused_window_icons;
 mod icon_theme;
 mod ipc;
@@ -52,7 +51,6 @@ fn cli_mode_label(command: &cli::Command) -> &'static str {
         cli::Command::PrintHelp => "help",
         cli::Command::LauncherExtension(..) => "launcher-extension",
         cli::Command::AppScope(_) => "app-scope",
-        cli::Command::HardwarePanel(_) => "hardware-panel",
         cli::Command::Reload => "reload",
         cli::Command::Lock { .. } => "lock",
         cli::Command::IpcCommand(_) => "ipc",
@@ -92,25 +90,6 @@ fn main() {
         cli::Command::LauncherExtension(mode, template) => {
             if let Err(error) = launcher::bundled::run(&mode, template.as_deref()) {
                 eprintln!("canopa-shell: {error}");
-                std::process::exit(1);
-            }
-        }
-        cli::Command::HardwarePanel(name) => {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build();
-            let result = runtime.map_err(anyhow::Error::from).and_then(|runtime| {
-                runtime.block_on(canopa_shell::hardware_panel::run(
-                    &name,
-                    tokio::io::BufReader::new(tokio::io::stdin()),
-                    tokio::io::stdout(),
-                ))
-            });
-            if result.is_err() {
-                tracing::error!(
-                    component = "hardware_panel",
-                    "hardware provider session failed"
-                );
                 std::process::exit(1);
             }
         }

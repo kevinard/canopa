@@ -431,30 +431,12 @@ shell-wifi-title = Wi-Fi
 shell-wifi-unavailable = Wi-Fi unavailable
 shell-wifi-check-again = Check again
 shell-wifi-set-up-in-settings = Set up in Settings
-shell-wifi-enterprise-in-settings = Join WPA-Enterprise networks in Settings, on the Network page.
-shell-wifi-credential-required = Credential required
-shell-wifi-credential-rejected = Credential rejected
 shell-wifi-off = Wi-Fi is off
 shell-wifi-airplane-off = Turn off airplane mode
-shell-wifi-turn-on = Turn Wi-Fi on
-shell-wifi-turn-off = Turn Wi-Fi off
-# $network is the network name.
-shell-wifi-connecting = Connecting to { $network }
-shell-wifi-connected = Connected to { $network }
-shell-wifi-scanning-networks = Scanning for Wi-Fi networks
-shell-wifi-choose = Choose a Wi-Fi network
 shell-wifi-disconnect = Disconnect
-shell-wifi-forget = Forget { $network }
-shell-wifi-problem = Wi-Fi problem
-shell-wifi-credential-title = Network Credential
-shell-wifi-credential-prompt = Enter credential for { $network }
-shell-wifi-credential-label = Network credential
 shell-wifi-connect = Connect
-shell-wifi-scanning = Scanning
-shell-wifi-refresh = Refresh
 shell-wifi-error-target-changed = The selected network changed. Select it again.
 shell-wifi-error-no-control = Check that NetworkManager or iwd is running, then try again.
-shell-wifi-error-no-backend = No supported Wi-Fi control backend is available.
 shell-wifi-error-scan-failed = Wi-Fi scan failed.
 shell-wifi-error-connection-failed = Connection failed.
 shell-wifi-error-credential-rejected = Network credential was rejected.
@@ -467,13 +449,8 @@ shell-wifi-join = Join
 shell-wifi-join-other-action = Join other network…
 shell-wifi-forget-action = Forget
 shell-wifi-saved = Saved
-shell-wifi-security-open = Open
-shell-wifi-security-secured = Secured
-shell-wifi-security-enterprise = Enterprise
-shell-wifi-signal = Signal { $signal }
 shell-wifi-status-connected = Connected
 shell-wifi-status-connecting = Connecting…
-shell-wifi-status-failed = Couldn't connect
 shell-wifi-password-length = A Wi-Fi password has 8 to 63 characters.
 shell-wifi-password-too-short = Use at least 8 characters
 shell-wifi-check-password = Couldn't connect. Check the password and try again.
@@ -828,9 +805,7 @@ shell-history-busy = Launcher history is busy
 ## Panel providers
 
 # $provider is the provider's configured name.
-shell-provider-event-timed-out = Provider “{ $provider }” did not answer in time
 shell-provider-not-configured = Provider “{ $provider }” is not configured
-shell-provider-not-available = Provider “{ $provider }” is not available
 shell-provider-launch-failed = Could not launch provider “{ $provider }”: { $error }
 shell-provider-handshake-timed-out = Provider “{ $provider }” did not start in time
 # A configuration notice when the configuration parses but its modules cannot be built.

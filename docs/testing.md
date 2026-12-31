@@ -13,7 +13,7 @@ already do.
 | `bash scripts/check.sh` | default while editing Files | `cargo fmt --check`, then the Files fingerprint unit tests and the `uutils_copy` target |
 | `bash scripts/check.sh --files --test CASE [--test CASE…] [FILTER] [-- ARGS]` | focused Files work | the selected Files integration cases |
 | `bash scripts/check.sh --files --lib [FILTER] [-- ARGS]` | focused Files work | Files library unit tests |
-| `bash scripts/check.sh --core` | broad check without desktop libraries | dependency-boundary guards, headless Shell, Notify, config, CLI, panel protocol, Files and portal cores built and tested with `--no-default-features` |
+| `bash scripts/check.sh --core` | broad check without desktop libraries | dependency-boundary guards, headless Notify, config, CLI, panel protocol, Files and portal cores built and tested with `--no-default-features` |
 | `bash scripts/check.sh --workspace` | before a release, after shared-crate, fork or cross-application changes, or when focused tests hint at a wider regression | tooling self-tests, i18n and contrast checks, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, the dependency-attribution check, `cargo test --workspace --all-targets --no-fail-fast` on a private D-Bus, portal smoke tests and `scripts/test-configuration.py` |
 
 The `--workspace` gate also downloads the pinned Niri archive into

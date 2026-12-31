@@ -347,8 +347,7 @@ the installed binaries:
 ./scripts/update.sh --rebuild  # rebuild the workspace packages; registry sources stay cached
 ```
 
-It installs `canopa`, `canopa-shell`, `canopa-wifi-provider`,
-`canopa-audio-provider`, `canopa-media-provider`, `canopa-notify`, `canopa-files`,
+It installs `canopa`, `canopa-shell`, `canopa-notify`, `canopa-files`,
 `canopa-settings`, `canopa-wallpaper`, `canopa-lock`, `canopa-idle`,
 `canopa-night-light`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry` and
 `canopa-screenshot` into `~/.local/bin`. It does not install
@@ -377,6 +376,10 @@ process exits. Only one update runs at a time (lock file
 `~/.local/bin` paths and default configuration, socket and state locations; custom
 service arguments need a manual update.
 
+Earlier versions also installed `canopa-wifi-provider`, `canopa-audio-provider` and
+`canopa-media-provider` there. The panels are now part of `canopa-shell`, so you can
+delete those three files.
+
 ## Upgrading from Niribar
 
 Canopa Shell was previously called Niribar. Rename these in your own units, Niri
@@ -385,7 +388,7 @@ configuration and scripts:
 | Niribar | Canopa |
 | --- | --- |
 | `niribar` executable | `canopa-shell` |
-| `niribar-wifi-provider` | `canopa-wifi-provider` |
+| `niribar-wifi-provider` | Part of `canopa-shell` |
 | `niribar.service` | `canopa-shell.service` |
 | `$XDG_RUNTIME_DIR/niribar.sock` | `$XDG_RUNTIME_DIR/canopa-shell.sock` |
 | Layer namespaces `niribar`, `niribar-dismissal` | `canopa-shell`, `canopa-shell-dismissal` |
@@ -398,7 +401,9 @@ These remain as fallbacks:
   [configuration](configuration.md#migrate-legacy-files).
 - `NIRIBAR_PERF` and `NIRIBAR_WIFI_PROVIDER_BACKEND` are read when
   `CANOPA_SHELL_PERF` and `CANOPA_WIFI_PROVIDER_BACKEND` are unset.
-- The `niribar-v1` panel provider protocol name is unchanged.
+
+A panel program written for the `niribar-v1` or `canopa-v4` protocol must move to
+`canopa-v5`; see [external modules and panels](shell/external-panel-providers.md).
 
 For a local `~/.local/bin` installation, switch the service once, then use
 `./scripts/update.sh` for later updates:
@@ -408,7 +413,7 @@ bash scripts/cargo.sh build --locked --release --bins -p canopa-shell -p canopa-
 target/release/canopa config check --show-source
 systemctl --user disable --now niribar.service
 systemctl --user stop canopa-notify.service
-install -m755 -t ~/.local/bin target/release/canopa-shell target/release/canopa-wifi-provider \
+install -m755 -t ~/.local/bin target/release/canopa-shell \
     target/release/canopa-notify target/release/canopa
 install -m644 -t ~/.config/systemd/user packaging/systemd/canopa-shell.service \
     packaging/systemd/canopa-notify.service packaging/systemd/canopa-session.target

@@ -5,7 +5,7 @@ use super::messages::ModuleRuntimeEvent;
 use super::{App, Message};
 use crate::modules::button::{ButtonEvent, ButtonState};
 use crate::modules::clock::{ClockEvent, ClockState};
-use crate::modules::script::{ScriptEvent, ScriptState};
+use crate::modules::script::ScriptEvent;
 use crate::modules::{InteractionEvent, ModuleEvent, ModuleId, ModuleState};
 
 fn apply_module_state(
@@ -90,6 +90,9 @@ impl App {
                 Task::none()
             }
             ModuleRuntimeEvent::Module(id, event) => self.handle_module_event(id, event),
+            ModuleRuntimeEvent::Streamed { module, updates } => {
+                self.handle_streamed_module(module, updates)
+            }
             ModuleRuntimeEvent::Detail { target, message } => {
                 self.handle_module_detail_message(target, message)
             }
@@ -128,6 +131,7 @@ impl App {
             ModuleRuntimeEvent::Network(event) => self.handle_network_event(event),
             ModuleRuntimeEvent::Volume(event) => self.handle_volume_event(event),
             ModuleRuntimeEvent::Media(snapshot, artwork) => {
+                super::panels::tell(&self.panels.sources.media, snapshot.clone());
                 let transition = self.data_sources.handle_media_event(snapshot, artwork);
                 self.apply_module_data_source_transition(transition)
             }
@@ -140,6 +144,7 @@ impl App {
                 self.apply_module_data_source_transition(transition)
             }
             ModuleRuntimeEvent::Privacy(uses) => {
+                super::panels::tell(&self.panels.sources.privacy, uses.clone());
                 let transition = self.data_sources.handle_privacy_uses(uses);
                 self.apply_module_data_source_transition(transition)
             }
@@ -183,12 +188,8 @@ impl App {
                     ModuleState::Clock(ClockState { time, date }),
                 );
             }
-            ModuleEvent::Script(ScriptEvent::Output(text)) => {
-                apply_module_state(
-                    &mut self.modules,
-                    id,
-                    ModuleState::Script(ScriptState { output: text }),
-                );
+            ModuleEvent::Script(ScriptEvent::Updated(state)) => {
+                apply_module_state(&mut self.modules, id, ModuleState::Script(state));
             }
             ModuleEvent::Script(ScriptEvent::Failed) => {
                 apply_module_state(&mut self.modules, id, ModuleState::Unavailable);
@@ -230,12 +231,10 @@ impl App {
     ) -> Task<Message> {
         // Re-activating the module that opened a panel dismisses it before
         // requesting bounds or starting another provider process.
-        let trigger = match event {
-            InteractionEvent::Clicked => Some(crate::config::ActionTrigger::Click),
-            InteractionEvent::RightClicked(_) => Some(crate::config::ActionTrigger::RightClick),
-            _ => None,
-        };
-        if let Some(action) = trigger.and_then(|trigger| self.modules.action_for(id, &trigger)) {
+        if let Some(action) = event
+            .trigger()
+            .and_then(|trigger| self.modules.action_for(id, &trigger))
+        {
             let pending_provider = match action {
                 crate::config::PanelAction::OpenProvider(name) => {
                     self.external_panel_session.pending_matches_panel(
@@ -429,6 +428,7 @@ impl App {
         &mut self,
         event: crate::modules::network::NetworkEvent,
     ) -> Task<Message> {
+        self.panels.network_changed(&event);
         let transition = self.data_sources.handle_network_event(event);
         self.apply_module_data_source_transition(transition)
     }

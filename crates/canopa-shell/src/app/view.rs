@@ -470,10 +470,10 @@ fn render_external_panel_model<'a>(
     let compact = adaptive
         && matches!(
             content.elements(),
-            [crate::surface::panel::ExternalPanelElement::Status { .. }]
+            [crate::surface::panel::FormElement::Status { .. }]
                 | [
-                    crate::surface::panel::ExternalPanelElement::Status { .. },
-                    crate::surface::panel::ExternalPanelElement::Button { .. },
+                    crate::surface::panel::FormElement::Status { .. },
+                    crate::surface::panel::FormElement::Button { .. },
                 ]
         );
     let mut padding = canopa_ui::padding(ui.padding);
@@ -491,25 +491,23 @@ fn render_external_panel_model<'a>(
     let mut buttons: Vec<Element<'_, Message>> = Vec::new();
     for (position, element) in content.elements().iter().enumerate() {
         let rendered: Element<'_, Message> = match element {
-            crate::surface::panel::ExternalPanelElement::Text { text: value } => {
+            crate::surface::panel::FormElement::Text { text: value } => {
                 crate::theme::text(value.clone()).into()
             }
-            crate::surface::panel::ExternalPanelElement::Button { id, label } => {
-                crate::theme::action(
-                    crate::theme::strong_text(label.clone()).size(crate::theme::label_size()),
-                    Some(Message::ExternalPanel(
-                        super::messages::ExternalPanelEvent::ButtonActivated {
-                            provider_name: content.provider_name.clone(),
-                            element_id: id.clone(),
-                        },
-                    )),
-                    canopa_ui::Action::Normal,
-                    false,
-                )
-                .padding([7, 12])
-                .into()
-            }
-            crate::surface::panel::ExternalPanelElement::SelectableList {
+            crate::surface::panel::FormElement::Button { id, label } => crate::theme::action(
+                crate::theme::strong_text(label.clone()).size(crate::theme::label_size()),
+                Some(Message::ExternalPanel(
+                    super::messages::ExternalPanelEvent::ButtonActivated {
+                        provider_name: content.provider_name.clone(),
+                        element_id: id.clone(),
+                    },
+                )),
+                canopa_ui::Action::Normal,
+                false,
+            )
+            .padding([7, 12])
+            .into(),
+            crate::surface::panel::FormElement::SelectableList {
                 id,
                 entries,
                 allow_custom,
@@ -521,7 +519,7 @@ fn render_external_panel_model<'a>(
                 content.list_search(id),
                 content.input_error(id),
             ),
-            crate::surface::panel::ExternalPanelElement::TextInput {
+            crate::surface::panel::FormElement::TextInput {
                 id,
                 label,
                 value,
@@ -535,12 +533,12 @@ fn render_external_panel_model<'a>(
                 *secret,
                 content.input_error(id).or(error.as_deref()),
             ),
-            crate::surface::panel::ExternalPanelElement::Status {
+            crate::surface::panel::FormElement::Status {
                 title,
                 message,
                 severity,
             } => {
-                let is_error = *severity == crate::surface::panel::ExternalPanelSeverity::Error;
+                let is_error = *severity == crate::surface::panel::FormSeverity::Error;
                 let palette = crate::theme::palette();
                 if !is_error {
                     // Information reads as the panel's subtitle: its title only
@@ -593,19 +591,19 @@ fn render_external_panel_model<'a>(
         // Preserve edits and focus on the same field while replacing the
         // retained state of controls whose provider-owned identity changed.
         let rendered = match element {
-            crate::surface::panel::ExternalPanelElement::Button { id, label } => {
+            crate::surface::panel::FormElement::Button { id, label } => {
                 crate::surface::identity::identify(
                     (content.provider_name.clone(), id.clone(), label.clone()),
                     rendered,
                 )
             }
-            crate::surface::panel::ExternalPanelElement::TextInput { id, secret, .. } => {
+            crate::surface::panel::FormElement::TextInput { id, secret, .. } => {
                 crate::surface::identity::identify(
                     (content.provider_name.clone(), id.clone(), *secret),
                     rendered,
                 )
             }
-            crate::surface::panel::ExternalPanelElement::SelectableList { id, .. } => {
+            crate::surface::panel::FormElement::SelectableList { id, .. } => {
                 crate::surface::identity::identify(
                     (content.provider_name.clone(), id.clone()),
                     rendered,
@@ -616,10 +614,7 @@ fn render_external_panel_model<'a>(
         let rendered =
             external_element_semantics(&content.provider_name, position, element, rendered);
         // Consecutive buttons share one row of chips.
-        if matches!(
-            element,
-            crate::surface::panel::ExternalPanelElement::Button { .. }
-        ) {
+        if matches!(element, crate::surface::panel::FormElement::Button { .. }) {
             buttons.push(rendered);
         } else {
             if !buttons.is_empty() {
@@ -649,15 +644,15 @@ fn render_external_panel_model<'a>(
 fn external_element_semantics<'a>(
     provider: &str,
     position: usize,
-    element: &crate::surface::panel::ExternalPanelElement,
+    element: &crate::surface::panel::FormElement,
     rendered: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    use crate::surface::panel::{ExternalPanelElement, ExternalPanelSeverity};
+    use crate::surface::panel::{FormElement, FormSeverity};
     let node = match element {
-        ExternalPanelElement::Text { .. } | ExternalPanelElement::SelectableList { .. } => {
+        FormElement::Text { .. } | FormElement::SelectableList { .. } => {
             return rendered;
         }
-        ExternalPanelElement::Button { id, label } => Node::button(label.clone())
+        FormElement::Button { id, label } => Node::button(label.clone())
             .key(format!("provider-{provider}-{id}"))
             .on_click(Some(Message::ExternalPanel(
                 super::messages::ExternalPanelEvent::ButtonActivated {
@@ -665,7 +660,7 @@ fn external_element_semantics<'a>(
                     element_id: id.clone(),
                 },
             ))),
-        ExternalPanelElement::TextInput {
+        FormElement::TextInput {
             id,
             label,
             value,
@@ -689,13 +684,13 @@ fn external_element_semantics<'a>(
                     })
                 })
         }
-        ExternalPanelElement::Status {
+        FormElement::Status {
             title,
             message,
             severity,
         } => {
             let text = format!("{title}. {message}");
-            if *severity == ExternalPanelSeverity::Error {
+            if *severity == FormSeverity::Error {
                 Node::alert(text)
             } else {
                 Node::status(text)
@@ -747,7 +742,7 @@ fn render_external_text_input<'a>(
 fn render_external_selectable_list<'a>(
     provider_name: &str,
     list_id: &str,
-    entries: &'a [crate::surface::panel::ExternalSelectableEntry],
+    entries: &'a [crate::surface::panel::FormEntry],
     allow_custom: bool,
     search_query: &str,
     error: Option<&str>,
@@ -922,20 +917,20 @@ fn external_selectable_row<'a>(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ExternalSelectableListItem<'a> {
-    Entry(&'a crate::surface::panel::ExternalSelectableEntry),
+    Entry(&'a crate::surface::panel::FormEntry),
     CustomValue(String),
 }
 
 #[cfg(test)]
 fn external_selectable_list_items<'a>(
-    entries: &'a [crate::surface::panel::ExternalSelectableEntry],
+    entries: &'a [crate::surface::panel::FormEntry],
     query: &str,
 ) -> Vec<ExternalSelectableListItem<'a>> {
     external_selectable_list_items_with_custom(entries, query, false)
 }
 
 fn external_selectable_list_items_with_custom<'a>(
-    entries: &'a [crate::surface::panel::ExternalSelectableEntry],
+    entries: &'a [crate::surface::panel::FormEntry],
     query: &str,
     allow_custom: bool,
 ) -> Vec<ExternalSelectableListItem<'a>> {
@@ -1748,7 +1743,7 @@ mod tests {
     #[test]
     fn external_selectable_list_search_filters_and_ranks_entries() {
         let entries = vec![
-            crate::surface::panel::ExternalSelectableEntry {
+            crate::surface::panel::FormEntry {
                 id: "coffee".into(),
                 label: "Coffee Shop".into(),
                 description: Some("Guest Wi-Fi".into()),
@@ -1756,7 +1751,7 @@ mod tests {
                 active: false,
                 status: None,
             },
-            crate::surface::panel::ExternalSelectableEntry {
+            crate::surface::panel::FormEntry {
                 id: "printer".into(),
                 label: "Office Printer".into(),
                 description: Some("Known network".into()),
@@ -1779,7 +1774,7 @@ mod tests {
 
     #[test]
     fn external_selectable_list_custom_value_appears_only_when_allowed() {
-        let entries = vec![crate::surface::panel::ExternalSelectableEntry {
+        let entries = vec![crate::surface::panel::FormEntry {
             id: "home".into(),
             label: "Home Wi-Fi".into(),
             description: None,
@@ -1812,7 +1807,7 @@ mod tests {
 
     #[test]
     fn external_selectable_list_custom_value_uses_case_sensitive_exact_match() {
-        let entries = vec![crate::surface::panel::ExternalSelectableEntry {
+        let entries = vec![crate::surface::panel::FormEntry {
             id: "home".into(),
             label: "Home Wi-Fi".into(),
             description: None,

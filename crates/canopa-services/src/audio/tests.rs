@@ -22,6 +22,20 @@ async fn devices_matching(
 }
 
 #[tokio::test]
+async fn the_observer_ends_cleanly_with_its_receiver() {
+    let server = AudioServer::new().await;
+    let (tx, mut state) = tokio::sync::watch::channel(None);
+    let (_commands, requests) = tokio::sync::mpsc::channel(1);
+    let address = server.server.clone();
+    let observer = std::thread::spawn(move || devices::follow(Some(&address), false, tx, requests));
+    devices_matching(&mut state, |_| true).await;
+    drop(state);
+    let ended = tokio::task::spawn_blocking(move || observer.join());
+    let ended = tokio::time::timeout(Duration::from_secs(5), ended).await;
+    assert!(ended.unwrap().unwrap().is_ok(), "the observer panicked");
+}
+
+#[tokio::test]
 async fn bar_and_device_controls_share_channel_volume_policy() {
     let server = AudioServer::new().await;
     server

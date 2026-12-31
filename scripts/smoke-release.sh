@@ -80,9 +80,6 @@ test -x "$bundle/bin/canopa"
 "$bundle/bin/canopa" config check --file "$bundle/share/canopa/examples/canopa-desktop.kdl"
 "$bundle/bin/canopa" config check --file "$bundle/share/canopa/examples/custom-theme.kdl"
 test -x "$bundle/bin/canopa-shell"
-test -x "$bundle/bin/canopa-wifi-provider"
-"$bundle/bin/canopa-audio-provider" --help > /dev/null
-"$bundle/bin/canopa-media-provider" --help > /dev/null
 test -x "$bundle/bin/canopa-notify"
 "$bundle/bin/xdg-desktop-portal-canopa" --help > /dev/null
 test -s "$bundle/share/xdg-desktop-portal/portals/canopa.portal"
@@ -164,10 +161,8 @@ if env -u WAYLAND_DISPLAY PATH="$bundle/bin" canopa-shell --unknown-smoke-argume
   echo "canopa-shell accepted an unknown argument" >&2
   exit 1
 fi
-python3 - "$bundle/bin/canopa-wifi-provider" "$bundle/bin/canopa-audio-provider" "$bundle/bin/canopa-media-provider" "$bundle/bin/canopa" <<'PY'
+python3 - "$bundle/bin/canopa" <<'PY'
 import json
-import os
-import struct
 import subprocess
 import sys
 import tempfile
@@ -176,67 +171,11 @@ from pathlib import Path
 with tempfile.TemporaryDirectory(prefix='canopa-release-files-config-') as directory:
     config = Path(directory) / 'config.kdl'
     config.write_text('schema-version 1\nfiles { view mode="list"; }\n')
-    checked = subprocess.run([sys.argv[4], 'config', 'check', '--file', str(config)],
+    checked = subprocess.run([sys.argv[1], 'config', 'check', '--file', str(config)],
                              capture_output=True, text=True, timeout=15, check=True)
     reports = [json.loads(line) for line in checked.stdout.splitlines()]
     assert {report['component'] for report in reports} == {'shell', 'notifications', 'files', 'wallpaper', 'lockscreen', 'greeter', 'polkit', 'pinentry', 'night-light'}
     assert all('source' in report for report in reports), checked.stdout
 
-magic = b'NIRIBAR_EXTERNAL_PANEL_JSON_V1\n'
-def frame(message):
-    body = json.dumps(message).encode()
-    return magic + struct.pack('>Q', len(body)) + body
-
-def initial_v5(body):
-    # Providers may publish another state update before dequeuing Close.
-    messages = [json.loads(line) for line in body.splitlines()]
-    assert messages and all(message.get('protocol_version') == 5
-                            and isinstance(message.get('revision'), int)
-                            and message['revision'] > 0 for message in messages), messages
-    return messages[0]
-
-handshake = {'type': 'handshake', 'payload': {'protocol_version': 1,
-             'session_id': 'release-smoke', 'provider_name': 'wifi',
-             'origin': {'bar_name': 'main', 'output_name': 'test', 'origin_kind': 'bar'}}}
-close = {'type': 'event', 'payload': {'type': 'close'}}
-result = subprocess.run([sys.argv[1], '--protocol', 'niribar-v1'], input=frame(handshake) + frame(close),
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
-                        env={'PATH': os.path.dirname(sys.argv[1]),
-                             'CANOPA_WIFI_PROVIDER_BACKEND': 'none'}, check=True)
-assert result.stdout.startswith(magic)
-size = struct.unpack('>Q', result.stdout[len(magic):len(magic)+8])[0]
-message = json.loads(result.stdout[len(magic)+8:len(magic)+8+size])
-assert message['type'] == 'handshake' and message['protocol_version'] == 1
-assert message['content']['elements'][0]['title'] == 'Wi-Fi unavailable'
-# Without --protocol the provider speaks canopa-v5.
-result = subprocess.run([sys.argv[1]],
-                        input=b'{"type":"close","protocol_version":5}\n',
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
-                        env={'PATH': os.path.dirname(sys.argv[1]),
-                             'CANOPA_WIFI_PROVIDER_BACKEND': 'none'}, check=True)
-message = initial_v5(result.stdout)
-assert message['protocol_version'] == 5 and message['revision'] == 1
-assert message['content']['kind'] == 'rich'
-assert message['content']['body']['title'] == 'Wi-Fi'
-assert 'NetworkManager' in message['content']['body']['error']
-result = subprocess.run([sys.argv[2], '--protocol', 'canopa-v5'],
-                        input=b'{"type":"close","protocol_version":5}\n',
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
-                        env={'PATH': os.path.dirname(sys.argv[2]),
-                             'PULSE_SERVER': 'unix:/nonexistent-canopa-release-audio'}, check=True)
-message = initial_v5(result.stdout)
-assert message['protocol_version'] == 5 and message['revision'] == 1
-assert message['content']['kind'] == 'rich'
-assert message['content']['body']['title'] == 'Sound'
-assert 'unavailable' in message['content']['body']['error']
-result = subprocess.run([sys.argv[3], '--protocol', 'canopa-v5'],
-                        input=b'{"type":"close","protocol_version":5}\n',
-                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
-                        env={'PATH': os.path.dirname(sys.argv[3]),
-                             'DBUS_SESSION_BUS_ADDRESS': 'unix:path=/nonexistent-canopa-release-media'}, check=True)
-message = initial_v5(result.stdout)
-assert message['protocol_version'] == 5 and message['revision'] == 1
-assert message['content']['kind'] == 'rich'
-assert message['content']['body']['title'] == 'Media'
-print('Release bundle: all bundled binaries execute; Files assets and v1/v5 provider close pass.')
+print('Release bundle: all bundled binaries execute; the shared configuration check passes.')
 PY

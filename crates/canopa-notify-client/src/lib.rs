@@ -1,10 +1,14 @@
-//! Small, bounded notification status interface. No notification bodies, storage,
-//! policy or UI dependencies cross this interface.
+//! What the Shell and the session locker read from Notify's control socket: small
+//! bounded summaries, and the Notification Center with its interactions. No
+//! storage, policy or UI dependencies cross this interface.
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+mod center;
 pub mod preferences;
+
+pub use center::{CENTER_REQUEST, CenterInteraction, CenterSession, MAX_CENTER_BYTES};
 
 pub const SUMMARY_REQUEST: &str = "summary-subscribe-v1\n";
 pub const MAX_SUMMARY_BYTES: usize = 512;

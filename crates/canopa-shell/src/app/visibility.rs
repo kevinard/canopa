@@ -82,7 +82,7 @@ mod tests {
                         vec![],
                         &Default::default(),
                     ),
-                    interval: 60,
+                    mode: crate::config::ScriptMode::Polled { interval: 60 },
                     format: Default::default(),
                     content_rotation: Default::default(),
                     tooltip: Default::default(),
@@ -127,7 +127,8 @@ mod tests {
         app.modules.set_state(
             ModuleId::new("script"),
             ModuleState::Script(crate::modules::script::ScriptState {
-                output: "  ".into(),
+                text: "  ".into(),
+                ..Default::default()
             }),
         );
         (app, window)

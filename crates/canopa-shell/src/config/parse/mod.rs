@@ -507,22 +507,19 @@ fn parse_panel_providers_section(
             &["command", "protocol"],
             &["command", "protocol"],
         )?;
-        let transport = field(provider_children, &provider_ctx, "protocol")
+        // The protocol is always `canopa-v5`; naming it is allowed.
+        if let Some(protocol) = field(provider_children, &provider_ctx, "protocol")
             .optional()
             .string()
-            .transpose()?;
-        let protocol = match transport.as_deref() {
-            None | Some("niribar-v1") => crate::external_panel::ProviderProtocol::NiribarV1,
-            Some("canopa-v4") => crate::external_panel::ProviderProtocol::CanopaV4,
-            Some("canopa-v5") => crate::external_panel::ProviderProtocol::CanopaV5,
-            Some(_) => {
-                return Err(provider_ctx.node_err(
-                    node,
-                    "unsupported provider protocol",
-                    Some("expected niribar-v1, canopa-v4 or canopa-v5".into()),
-                ));
-            }
-        };
+            .transpose()?
+            && protocol != "canopa-v5"
+        {
+            return Err(provider_ctx.child("protocol").node_err(
+                node,
+                format!("unsupported provider protocol {protocol:?}"),
+                Some("expected canopa-v5".into()),
+            ));
+        }
         let command_node = field(provider_children, &provider_ctx, "command").required_node(
             "missing provider command",
             Some("expected `command \"...\"` or `command { argv \"program\" }`".into()),
@@ -533,11 +530,7 @@ fn parse_panel_providers_section(
             command_policy,
         )?;
 
-        providers.push(PanelProviderConfig {
-            name,
-            command,
-            protocol,
-        });
+        providers.push(PanelProviderConfig { name, command });
     }
 
     Ok(providers)

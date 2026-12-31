@@ -40,7 +40,7 @@ pub const SERVICES: [(&str, &str); 2] = [
 pub const PROFILES: [&str; 3] = ["power-saver", "balanced", "performance"];
 
 /// One reading: the active profile and which standard ones the hardware supports.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PowerProfiles {
     service: usize,
     pub active: String,

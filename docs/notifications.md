@@ -221,8 +221,7 @@ act on notifications.
 `ctl` uses `$XDG_RUNTIME_DIR/canopa-notify/control.sock`; `--socket PATH` (before the
 command) selects another. If a command fails after it was sent, its outcome is
 unknown: check the state before repeating `dnd toggle` or `clear`. See
-`man canopa-notify` for the other modes (`daemon`, `panel-provider`,
-`check-config`).
+`man canopa-notify` for the other modes (`daemon` and `check-config`).
 
 ```sh
 canopa-notify ctl status
@@ -260,7 +259,7 @@ later notifications; appearance changes repaint open banners.
 
 When Notify restarts, the bell shows `?` until it reconnects. History, unread state
 and Do Not Disturb survive; transient notifications and pending application actions
-do not. Close and reopen the Center after a restart. If `ctl status` reports that
+do not. An open Center comes back by itself. If `ctl status` reports that
 the banner renderer stopped, notifications are still received and the Center works,
 but banners need a restart: `systemctl --user restart canopa-notify.service`.
 

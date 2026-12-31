@@ -17,8 +17,7 @@ bash scripts/test-notify.sh --no-default-features
 bash scripts/cargo.sh build -p canopa-notify --no-default-features --features gui --locked
 ```
 
-A core build runs `daemon --headless`, `ctl` and `panel-provider` and rejects
-`--service` with a feature-specific error. A GUI build without audio renders
+A core build runs `daemon --headless` and `ctl` and rejects `--service` with a feature-specific error. A GUI build without audio renders
 banners and does not advertise `sound`. Test presenters exist in core builds, so
 lifecycle and policy tests need no display or audio device.
 

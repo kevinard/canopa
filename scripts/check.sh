@@ -37,9 +37,6 @@ export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-1}"
 case "$1" in
     --core)
         bash scripts/check-core-dependencies.sh
-        bash scripts/check-provider-dependencies.sh
-        bash scripts/cargo.sh check --locked -p canopa-shell --no-default-features --all-targets
-        dbus-run-session -- bash scripts/cargo.sh test --locked -p canopa-shell --no-default-features --all-targets
         bash scripts/cargo.sh check --locked -p canopa-notify -p canopa-panel-protocol -p canopa-config -p canopa-file -p canopa-files -p canopa-cli -p canopa-notify-client -p canopa-portal --all-targets --no-default-features
         bash scripts/cargo.sh test --locked -p canopa-config -p canopa-file -p canopa-cli -p canopa-theme -p canopa-notify-client -p canopa-portal
         bash scripts/cargo.sh test --locked -p canopa-files --no-default-features

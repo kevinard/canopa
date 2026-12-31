@@ -13,7 +13,7 @@ domain language, state and lifetime; shared crates share code, not ownership.
 | Settings (`canopa-settings`) | Presenting preferences; each existing owner keeps its policy and lifetime | — | [settings](docs/architecture/settings.md) | [adr](docs/adr/README.md) |
 | Screenshots (`canopa-screenshot`) | Selecting, drawing on, copying and saving a picture the person takes | — | [screenshots](docs/architecture/screenshots.md) | [adr](docs/adr/README.md) |
 | Shared foundations (`canopa-config`, `canopa-theme`, `canopa-ui`, `canopa-assets`, `canopa-apps`, `canopa-i18n`, `canopa-services`, `canopa-widgets`, `canopa-clipboard`, `canopa-capture`, `canopa-cli`) | Configuration discovery and reload, appearance, shared controls, icons and MIME, translations, system-service clients, passive widget data, the clipboard worker, output capture | — | [foundations](docs/architecture/foundations.md) | [adr](docs/adr/README.md) |
-| Panel protocol (`canopa-panel-protocol`) | The Shell ↔ provider protocol | — | [panel protocol](docs/architecture/panel-protocol.md), [provider reference](docs/shell/external-panel-providers.md) | [adr](docs/adr/README.md) |
+| Panel protocol (`canopa-panel-protocol`) | Panel content, and the protocol between the Shell and external modules | — | [panel protocol](docs/architecture/panel-protocol.md), [external modules and panels](docs/shell/external-panel-providers.md) | [adr](docs/adr/README.md) |
 
 External owners keep their authority: Niri owns windows, SSD titlebars, outputs
 and lock security; greetd owns login authentication and session lifetime; PAM owns

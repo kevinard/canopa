@@ -178,7 +178,9 @@ fn parse_style_children_ctx(
                         None,
                     ));
                 }
-                if !allowed_states.contains(&state.as_str()) {
+                if allowed_states != crate::config::states::ANY
+                    && !allowed_states.contains(&state.as_str())
+                {
                     return Err(style_ctx.child("state").node_err(
                         child,
                         format!("unknown state {state:?}"),

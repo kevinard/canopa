@@ -116,7 +116,7 @@ fn fixture(
         }),
         "script" => ModuleParams::Script(ScriptConfig {
             command: ConfiguredCommand::argv("true".into(), vec![], &CommandPolicy::default()),
-            interval: 60,
+            mode: crate::config::ScriptMode::Polled { interval: 60 },
             format,
             content_rotation: rotation,
             tooltip: Default::default(),
@@ -164,7 +164,8 @@ fn fixture(
         }),
         "button" => ModuleState::Button(button::ButtonState),
         "script" => ModuleState::Script(script::ScriptState {
-            output: "script output".into(),
+            text: "script output".into(),
+            ..Default::default()
         }),
         "battery" => ModuleState::Battery(battery::BatteryState {
             percentage: 75.0,

@@ -15,7 +15,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROGRAMS = ("canopa-shell", "canopa-wifi-provider", "canopa-audio-provider", "canopa-media-provider", "canopa-notify", "canopa-files", "canopa", "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter", "canopa-polkit", "canopa-pinentry", "canopa-settings", "canopa-screenshot")
+PROGRAMS = ("canopa-shell", "canopa-notify", "canopa-files", "canopa", "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter", "canopa-polkit", "canopa-pinentry", "canopa-settings", "canopa-screenshot")
 SERVICES = ("canopa-notify.service", "canopa-shell.service", "canopa-wallpaper.service", "canopa-lock.service", "canopa-polkit.service", "canopa-idle.service", "canopa-night-light.service")
 
 

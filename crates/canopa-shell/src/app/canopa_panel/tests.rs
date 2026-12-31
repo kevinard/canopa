@@ -228,24 +228,20 @@ async fn short_actions_share_a_row_and_long_actions_wrap_within_the_panel() {
         .expect("software renderer");
     let long_label = "Open the complete conversation in the application and show all replies";
     let content = serde_json::json!({
-        "type": "replace_content", "protocol_version": 4,
-        "content": {
-            "title": "Notifications", "actions": [], "error": null,
-            "sections": [{"id": "mail", "title": "Mail", "controls": [],
-                "items": [{"id": "message", "title": "New message", "body": "Hello",
-                    "attribution": {"label":"Mail", "icon":{"kind":"local_path", "path":"/missing-source.png"}},
-                    "metadata": [{"key": "flag", "label": "Unread", "value": ""}], "actions": [
-                        {"key": "reply", "label": "Reply"},
-                        {"key": "dismiss", "label": "Dismiss"},
-                        {"key": "open", "label": long_label}
-                    ]
-                }]
+        "title": "Notifications", "actions": [], "error": null,
+        "sections": [{"id": "mail", "title": "Mail", "controls": [],
+            "items": [{"id": "message", "title": "New message", "body": "Hello",
+                "attribution": {"label":"Mail", "icon":{"kind":"local_path", "path":"/missing-source.png"}},
+                "metadata": [{"key": "flag", "label": "Unread", "value": ""}], "actions": [
+                    {"key": "reply", "label": "Reply"},
+                    {"key": "dismiss", "label": "Dismiss"},
+                    {"key": "open", "label": long_label}
+                ]
             }]
-        }
+        }]
     });
-    let bytes = (serde_json::to_string(&content).unwrap() + "\n").into_bytes();
     let snapshot = CanopaSession::default()
-        .read_content(&mut tokio::io::BufReader::new(bytes.as_slice()))
+        .prepare(serde_json::from_value(content).unwrap())
         .await
         .unwrap();
     for width in [220.0, 360.0] {
@@ -315,26 +311,21 @@ async fn short_actions_share_a_row_and_long_actions_wrap_within_the_panel() {
 
 async fn long_title_snapshot() -> CanopaSnapshot {
     let content = serde_json::json!({
-        "type": "replace_content", "protocol_version": 4,
-        "content": {
-            "title": "Notifications", "error": null,
-            "actions": [{"key": "refresh", "label": "Refresh", "value": null}],
-            "sections": [{"id": "mail", "title": "Mail", "controls": [],
-                "items": [{"id": "message", "title": "Long contextual title ".repeat(50),
-                    "attribution": {"label":"Mail"},
-                    "body": "The notification body", "metadata": [],
-                    "actions": [
-                        {"key": "open", "label": "Open notification", "value": "revision-bound"},
-                        {"key": "reply", "label": "Reply", "value": "revision-bound"}
-                    ]
-                }]
+        "title": "Notifications", "error": null,
+        "actions": [{"key": "refresh", "label": "Refresh", "value": null}],
+        "sections": [{"id": "mail", "title": "Mail", "controls": [],
+            "items": [{"id": "message", "title": "Long contextual title ".repeat(50),
+                "attribution": {"label":"Mail"},
+                "body": "The notification body", "metadata": [],
+                "actions": [
+                    {"key": "open", "label": "Open notification", "value": "revision-bound"},
+                    {"key": "reply", "label": "Reply", "value": "revision-bound"}
+                ]
             }]
-        }
+        }]
     });
-    let mut bytes = serde_json::to_vec(&content).unwrap();
-    bytes.push(b'\n');
     CanopaSession::default()
-        .read_content(&mut tokio::io::BufReader::new(bytes.as_slice()))
+        .prepare(serde_json::from_value(content).unwrap())
         .await
         .unwrap()
 }
@@ -624,8 +615,7 @@ async fn keyboard_reading_scrolls_content_without_changing_or_invoking_selection
 
 async fn link_snapshot(session: &CanopaSession, value: &str) -> CanopaSnapshot {
     let content = serde_json::json!({
-        "type":"replace_content", "protocol_version":canopa_panel_protocol::PROTOCOL_VERSION,
-        "content":{"title":"Notifications", "actions":[], "error":null,
+        "title":"Notifications", "actions":[], "error":null,
             "sections":[{"id":"mail", "title":"Mail", "controls":[], "items":[{
                 "id":"message", "title":"Message", "metadata":[], "actions":[],
                 "rich_body":{"segments":[
@@ -634,12 +624,9 @@ async fn link_snapshot(session: &CanopaSession, value: &str) -> CanopaSnapshot {
                     {"kind":"text", "text":"After the link", "style":{"bold":false,"italic":false,"underline":false}}
                 ]}
             }]}]
-        }
     });
-    let mut bytes = serde_json::to_vec(&content).unwrap();
-    bytes.push(b'\n');
     session
-        .read_content(&mut tokio::io::BufReader::new(bytes.as_slice()))
+        .prepare(serde_json::from_value(content).unwrap())
         .await
         .unwrap()
 }
@@ -723,11 +710,15 @@ async fn canopa_body_links_support_selection_clicks_and_replacement_guards() {
     assert!(
         matches!(events.as_slice(), [Message::ExternalPanel(ExternalPanelEvent::ButtonActivated { element_id, .. })] if element_id == &id)
     );
-    let mut written = Vec::new();
-    assert!(session.write_interaction(&mut written, &id).await.unwrap());
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&written).unwrap(),
-        serde_json::json!({"type":"invoke", "target":{"target":"item","id":"message"}, "action_key":"opaque-link", "value":"old-revision"})
+        session.interaction(&id),
+        Some(canopa_panel_protocol::InteractionEvent::Invoke {
+            target: InteractionTarget::Item {
+                id: "message".into(),
+            },
+            action_key: "opaque-link".into(),
+            value: Some("old-revision".into()),
+        })
     );
     assert!(
         pointer_event(
@@ -753,7 +744,7 @@ async fn canopa_body_links_support_selection_clicks_and_replacement_guards() {
         )
         .is_empty()
     );
-    assert!(!session.write_interaction(&mut written, &id).await.unwrap());
+    assert!(session.interaction(&id).is_none());
 }
 
 #[tokio::test]

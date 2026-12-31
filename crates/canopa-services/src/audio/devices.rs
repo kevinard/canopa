@@ -1,12 +1,17 @@
 //! Bounded Pulse-protocol device queries and explicit, identity-bound operations.
-use super::{AudioError, PulseConnection, pulse};
+use super::{AudioError, PulseConnection, Unpark, pulse};
 use pulse::{callbacks::ListResult, channelmap::Map, volume::ChannelVolumes};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    mpsc,
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc,
+    },
+    task::{Context, Poll, Waker},
+    time::{Duration, Instant},
 };
-use std::time::Duration;
 use tokio::sync::watch;
 
 const DEADLINE: Duration = Duration::from_secs(2);
@@ -153,7 +158,7 @@ enum Target {
 pub struct AudioControl {
     commands: tokio::sync::mpsc::Sender<OperationRequest>,
 }
-struct OperationRequest {
+pub(super) struct OperationRequest {
     target: Target,
     reply: tokio::sync::oneshot::Sender<Result<(), AudioError>>,
 }
@@ -198,8 +203,9 @@ impl AudioControl {
     }
 }
 
-/// Only the most recent snapshot is retained. Dropping the receiver stops the
-/// observer and its command worker, including reconnects. No audio is recorded.
+/// Only the most recent snapshot is retained. The observer thread parks between
+/// server events and requests; dropping the receiver stops it, including
+/// reconnects. No audio is recorded.
 pub fn monitor(server: Option<String>) -> (AudioControl, watch::Receiver<Option<AudioSnapshot>>) {
     observer(server, false)
 }
@@ -214,23 +220,41 @@ fn observer(
     mixer: bool,
 ) -> (AudioControl, watch::Receiver<Option<AudioSnapshot>>) {
     let (tx, rx) = watch::channel(None);
-    let (commands, mut requests) = tokio::sync::mpsc::channel::<OperationRequest>(8);
-    std::thread::spawn(move || {
-        while !tx.is_closed() {
-            observe(server.as_deref(), mixer, &tx, &mut requests);
-            tx.send_if_modified(|value| value.take().is_some());
-            for _ in 0..20 {
-                if tx.is_closed() {
-                    return;
-                }
-                while let Ok(request) = requests.try_recv() {
-                    let _ = request.reply.send(Err(AudioError::Unavailable));
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
-    });
+    let (commands, requests) = tokio::sync::mpsc::channel(8);
+    std::thread::spawn(move || follow(server.as_deref(), mixer, tx, requests));
     (AudioControl { commands }, rx)
+}
+
+/// Observe the server, and connect again when it goes away, until the receiver
+/// of `tx` does.
+pub(super) fn follow(
+    server: Option<&str>,
+    mixer: bool,
+    tx: watch::Sender<Option<AudioSnapshot>>,
+    mut requests: tokio::sync::mpsc::Receiver<OperationRequest>,
+) {
+    // Both the receiver going away and a request unpark this thread.
+    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut task = Context::from_waker(&waker);
+    let mut closed = std::pin::pin!(tx.closed());
+    loop {
+        observe(server, mixer, &tx, &mut requests, &mut closed, &mut task);
+        // `closed` may have completed in there: it cannot be polled again.
+        if tx.is_closed() {
+            return;
+        }
+        tx.send_if_modified(|value| value.take().is_some());
+        let retry = Instant::now() + Duration::from_secs(1);
+        while let Some(left) = retry.checked_duration_since(Instant::now()) {
+            if closed.as_mut().poll(&mut task).is_ready() {
+                return;
+            }
+            while let Poll::Ready(Some(request)) = requests.poll_recv(&mut task) {
+                let _ = request.reply.send(Err(AudioError::Unavailable));
+            }
+            std::thread::park_timeout(left);
+        }
+    }
 }
 
 fn observe(
@@ -238,6 +262,8 @@ fn observe(
     mixer: bool,
     tx: &watch::Sender<Option<AudioSnapshot>>,
     requests: &mut tokio::sync::mpsc::Receiver<OperationRequest>,
+    closed: &mut Pin<&mut impl Future<Output = ()>>,
+    task: &mut Context<'_>,
 ) {
     let Ok(mut connection) = PulseConnection::connect(server, || tx.is_closed()) else {
         return;
@@ -246,12 +272,18 @@ fn observe(
     let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
     let dirty = Arc::new(AtomicBool::new(true));
     let changed = dirty.clone();
+    let (event_thread, state_thread) = (std::thread::current(), std::thread::current());
     connection.mainloop.lock();
+    connection
+        .context
+        .borrow_mut()
+        .set_state_callback(Some(Box::new(move || state_thread.unpark())));
     connection
         .context
         .borrow_mut()
         .set_subscribe_callback(Some(Box::new(move |_, _, _| {
             changed.store(true, Ordering::Release);
+            event_thread.unpark();
         })));
     let (ready_tx, ready_rx) = mpsc::channel();
     use pulse::context::subscribe::InterestMaskSet;
@@ -270,8 +302,16 @@ fn observe(
     if ready_rx.recv_timeout(DEADLINE) != Ok(true) {
         return;
     }
-    while !tx.is_closed() {
-        if let Ok(request) = requests.try_recv()
+    loop {
+        if closed.as_mut().poll(task).is_ready() {
+            return;
+        }
+        let request = match requests.poll_recv(task) {
+            Poll::Ready(request) => request,
+            Poll::Pending => None,
+        };
+        let requested = request.is_some();
+        if let Some(request) = request
             && !request.reply.is_closed()
         {
             let result = match &request.target {
@@ -296,7 +336,8 @@ fn observe(
             let _ = request.reply.send(result);
             dirty.store(true, Ordering::Release);
         }
-        if dirty.swap(false, Ordering::AcqRel) {
+        let changed = dirty.swap(false, Ordering::AcqRel);
+        if changed {
             let Ok(snapshot) = snapshot_with(&mut connection, session, mixer) else {
                 return;
             };
@@ -318,7 +359,12 @@ fn observe(
         if state != pulse::context::State::Ready {
             return;
         }
-        std::thread::sleep(Duration::from_millis(50));
+        // Server events, requests, state changes and cancellation unpark this
+        // thread, and park keeps a wake that arrives after the checks above.
+        // Waiting for a server reply may have used one up: check again first.
+        if !requested && !changed {
+            std::thread::park();
+        }
     }
 }
 

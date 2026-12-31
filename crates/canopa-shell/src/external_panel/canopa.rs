@@ -1,5 +1,5 @@
-//! Canopa JSON-lines transport and generation-scoped host interactions.
-//! The provider's domain keys remain opaque to Canopa Shell.
+//! Rich content as the Shell shows it, and its generation-scoped interactions.
+//! The owner's domain keys remain opaque to Canopa Shell.
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use canopa_panel_protocol::{
     InteractionEvent, InteractionTarget, PanelAction, PanelContent, PanelInput, PanelItem,
 };
-use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt};
 
+use super::canopa_images::{PreparedAssets, References};
 use canopa_panel_protocol::ProtocolError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,6 +26,9 @@ pub struct CanopaSnapshot {
     /// earlier text, so it no longer shows.
     edited: std::collections::HashSet<(String, String)>,
     submission_error: Option<SubmissionFeedback>,
+    /// The inputs opened after the content shown before, by item and key, even
+    /// when that content had them too: they were closed in between.
+    pub reopened: std::collections::HashSet<(String, String)>,
     /// Counts the host's own changes (typing, reveal), which redraw and
     /// re-describe the content without a new generation.
     local_revision: u64,
@@ -374,9 +377,12 @@ impl CanopaSnapshot {
         }
     }
 
-    /// Whether the text typed into an input can be submitted yet.
+    /// Whether the text typed into an input can be submitted yet. While a
+    /// closed field is held, no other can be: its text has to be dismissed.
     pub fn can_submit(&self, item: &str, key: &str) -> bool {
-        !self.input_unavailable(item, key)
+        self.submission_error
+            .as_ref()
+            .is_none_or(|feedback| !feedback.unavailable)
             && self
                 .inputs()
                 .find(|(candidate, input)| candidate.id == item && input.key == key)
@@ -451,8 +457,15 @@ impl CanopaSnapshot {
         self.local_revision += 1;
     }
 
-    pub fn clear_submission_error(&mut self) {
-        self.submission_error = None;
+    /// Forget a field kept by
+    /// [`retain_unavailable_input`](Self::retain_unavailable_input), with its
+    /// text: the next content may have a field of the same name.
+    pub fn dismiss_unavailable_input(&mut self) {
+        if let Some(feedback) = self.submission_error.take() {
+            let input = (feedback.item, feedback.key);
+            self.drafts.0.remove(&input);
+            self.revealed.remove(&input);
+        }
     }
 
     /// A replacement retired a field while it was being submitted. Keep its
@@ -508,12 +521,15 @@ impl CanopaSnapshot {
                     controls: Vec::new(),
                 });
         }
+        let mut reopened = std::mem::take(&mut self.reopened);
+        reopened.remove(&(item.to_owned(), key.to_owned()));
         *self = Self::assemble(
             std::mem::take(&mut self.content),
             self.generation,
             std::mem::take(&mut self.images),
             std::mem::take(&mut self.icons),
         );
+        self.reopened = reopened;
     }
 
     pub fn unavailable_input_cancel_id(&self) -> Option<String> {
@@ -668,23 +684,27 @@ impl CanopaSnapshot {
         ))
     }
 
+    /// Whether an input was open in the content before this one, and in all
+    /// the content skipped since.
+    pub fn continues_input(&self, item: &str, key: &str) -> bool {
+        self.contains_input(item, key)
+            && !self.reopened.contains(&(item.to_owned(), key.to_owned()))
+    }
+
     /// Keep drafts whose item and input remain after a replacement.
     pub fn preserve_drafts_from(&mut self, previous: &Self) {
         let kept: HashMap<_, _> = previous
             .drafts
             .0
             .iter()
-            .filter(|((item, key), _)| {
-                self.inputs()
-                    .any(|(candidate, input)| candidate.id == *item && input.key == *key)
-            })
+            .filter(|((item, key), _)| self.continues_input(item, key))
             .map(|(key, text)| (key.clone(), text.clone()))
             .collect();
         self.drafts = Drafts(kept);
         if let Some(feedback) = &previous.submission_error
             && self.submission_error.is_none()
             && !feedback.unavailable
-            && self.contains_input(&feedback.item, &feedback.key)
+            && self.continues_input(&feedback.item, &feedback.key)
             && !self.can_submit(&feedback.item, &feedback.key)
         {
             self.submission_error = Some(feedback.clone());
@@ -693,10 +713,7 @@ impl CanopaSnapshot {
         let revealed = previous
             .revealed
             .iter()
-            .filter(|(item, key)| {
-                self.inputs()
-                    .any(|(candidate, input)| candidate.id == *item && input.key == *key)
-            })
+            .filter(|(item, key)| self.continues_input(item, key))
             .cloned()
             .collect();
         self.revealed = revealed;
@@ -708,13 +725,14 @@ impl CanopaSnapshot {
         self.inputs()
             .find(|(item, input)| {
                 previous.is_none_or(|previous| {
-                    !previous.inputs().any(|(before, earlier)| {
-                        before.id == item.id
-                            && earlier.key == input.key
-                            && earlier.error == input.error
-                            && previous.input_unavailable(&item.id, &input.key)
-                                == self.input_unavailable(&item.id, &input.key)
-                    })
+                    !self.continues_input(&item.id, &input.key)
+                        || !previous.inputs().any(|(before, earlier)| {
+                            before.id == item.id
+                                && earlier.key == input.key
+                                && earlier.error == input.error
+                                && previous.input_unavailable(&item.id, &input.key)
+                                    == self.input_unavailable(&item.id, &input.key)
+                        })
                 })
             })
             .map(|(item, input)| (item.id.clone(), input.key.clone()))
@@ -765,6 +783,7 @@ impl CanopaSnapshot {
             revealed: Default::default(),
             edited: Default::default(),
             submission_error: None,
+            reopened: Default::default(),
             local_revision: 0,
         };
         let mut affordances = Vec::new();
@@ -910,28 +929,22 @@ pub struct CanopaSession {
 }
 
 impl CanopaSession {
-    pub async fn read_content<R: AsyncBufRead + Unpin>(
-        &self,
-        reader: &mut R,
-    ) -> Result<CanopaSnapshot, ProtocolError> {
-        let content = canopa_panel_protocol::v4::Frame::read_async(reader)
-            .await?
-            .ok_or(ProtocolError::FrameTooShort)?
-            .into_content();
-        self.prepare(content).await
-    }
-
+    /// Decode the pictures of `content` and show it at once.
     pub async fn prepare(&self, content: PanelContent) -> Result<CanopaSnapshot, ProtocolError> {
-        let snapshot = Self::prepare_snapshot(content).await?;
+        content
+            .validate()
+            .map_err(|_| ProtocolError::InvalidContent("invalid Canopa content".into()))?;
+        let assets = References::of(&content).decode().await;
+        let snapshot = Self::snapshot(content, assets)?;
         self.observe(&snapshot);
         Ok(snapshot)
     }
 
-    pub async fn prepare_snapshot(content: PanelContent) -> Result<CanopaSnapshot, ProtocolError> {
-        content
-            .validate()
-            .map_err(|_| ProtocolError::InvalidContent("invalid Canopa content".into()))?;
-        let assets = super::canopa_images::prepare(&content).await;
+    /// Valid `content` with its pictures, as a new generation.
+    pub fn snapshot(
+        content: PanelContent,
+        assets: PreparedAssets,
+    ) -> Result<CanopaSnapshot, ProtocolError> {
         // Unique across sessions as well as replacements: late clicks from a closed panel stay stale.
         static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
         let generation = NEXT_GENERATION
@@ -964,7 +977,12 @@ impl CanopaSession {
             .inputs
             .keys()
             .map(|key| {
-                let since = state.open_since.get(key).copied().unwrap_or(generation);
+                let since = state
+                    .open_since
+                    .get(key)
+                    .copied()
+                    .filter(|_| !snapshot.reopened.contains(key))
+                    .unwrap_or(generation);
                 (key.clone(), since)
             })
             .collect();
@@ -1000,27 +1018,8 @@ impl CanopaSession {
             .then_some(event)
     }
 
-    /// Ignore stale/unknown affordances instead of dispatching them against new content.
-    pub async fn write_interaction<W: AsyncWrite + Unpin>(
-        &self,
-        writer: &mut W,
-        action_id: &str,
-    ) -> Result<bool, ProtocolError> {
-        let Some(event) = self.interaction(action_id) else {
-            return Ok(false);
-        };
-        let mut bytes = serde_json::to_vec(&event).map_err(|_| ProtocolError::UnexpectedMessage)?;
-        bytes.push(b'\n');
-        writer
-            .write_all(&bytes)
-            .await
-            .map_err(|error| ProtocolError::Io(error.to_string()))?;
-        writer
-            .flush()
-            .await
-            .map_err(|error| ProtocolError::Io(error.to_string()))?;
-        Ok(true)
-    }
+    /// The event behind an action of the current content; `None` for a stale or
+    /// unknown one.
     pub fn interaction(&self, action_id: &str) -> Option<InteractionEvent> {
         let (generation, event): (u64, InteractionEvent) = serde_json::from_str(action_id).ok()?;
         let state = self.state.lock().unwrap();
@@ -1054,7 +1053,7 @@ impl CanopaSession {
 #[cfg(test)]
 mod input_tests {
     use super::*;
-    use canopa_panel_protocol::{PanelSection, v4::MAX_INPUT_BYTES};
+    use canopa_panel_protocol::{MAX_INPUT_BYTES, PanelSection};
 
     /// A list row with a password field, as the Wi-Fi panel shows it.
     fn content(error: Option<&str>) -> PanelContent {
@@ -1275,6 +1274,20 @@ mod input_tests {
             .collect();
         assert_eq!(order.len(), 2);
         assert!(order.iter().all(|id| !actions.contains(id)));
+    }
+
+    #[tokio::test]
+    async fn a_held_field_keeps_every_other_from_being_submitted() {
+        let mut two = content(None);
+        let mut other = two.sections[0].items[0].clone();
+        other.id = "work".into();
+        two.sections[0].items.push(other);
+        let mut snapshot = CanopaSession::default().prepare(two).await.unwrap();
+        assert!(snapshot.can_submit("work", "password"));
+        snapshot.set_submission_error("home", "password", "It closed".into(), true);
+        assert!(!snapshot.can_submit("work", "password"));
+        snapshot.dismiss_unavailable_input();
+        assert!(snapshot.can_submit("work", "password"));
     }
 
     #[tokio::test]

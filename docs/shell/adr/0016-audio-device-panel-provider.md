@@ -1,5 +1,7 @@
 # Audio device controls use a provider and a live Pulse connection
 
+_The panel runs in the shell since [ADR 0036](0036-built-in-panels-in-the-shell.md): "provider" below is now the Sound panel's task, and nothing separate is installed. Its device rules are unchanged._
+
 The built-in `audio` provider owns speaker/headphone and microphone controls.
 It follows ADR 0010 and sends existing `canopa-v5` rich content; no audio-specific
 widgets, protocol variants or executable actions are added to the host. This first

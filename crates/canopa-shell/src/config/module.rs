@@ -130,14 +130,37 @@ impl Default for ClockConfig {
     }
 }
 
-/// Command and polling interval for the script module.
+/// How a script module runs its command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScriptMode {
+    /// Again every so many seconds; its output is the module's text.
+    Polled { interval: u64 },
+    /// Once, for as long as the module is on a bar. It writes a `canopa-v5`
+    /// line per update and may draw a panel too.
+    Streaming,
+}
+
+/// The external command behind a script module.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScriptConfig {
     pub command: ConfiguredCommand,
-    pub interval: u64, // seconds between executions
+    pub mode: ScriptMode,
     pub format: FormatConfig,
     pub content_rotation: ContentRotation,
     pub tooltip: TooltipSetting,
+}
+
+impl ScriptConfig {
+    pub(crate) const PLACEHOLDERS: &[&str] = &["icon", "text", "output", "value"];
+
+    /// What a streaming module without a format shows.
+    pub(crate) fn streaming_format() -> FormatConfig {
+        FormatConfig {
+            collapsed: FormatTemplate::parse(&["{icon}", "{text}"], Self::PLACEHOLDERS, "format")
+                .ok(),
+            ..Default::default()
+        }
+    }
 }
 
 /// Configuration for the button module — all fields required.
@@ -519,10 +542,43 @@ pub enum ModuleParams {
     Minimap(MinimapConfig),
 }
 
+impl ModuleParams {
+    /// The command of a streaming script module.
+    pub(crate) fn streaming_command(&self) -> Option<&ConfiguredCommand> {
+        match self {
+            Self::Script(ScriptConfig {
+                command,
+                mode: ScriptMode::Streaming,
+                ..
+            }) => Some(command),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn streaming_module_for_test(name: &str, command: ConfiguredCommand) -> ModuleConfig {
+    ModuleConfig {
+        name: name.into(),
+        module_type: "script".into(),
+        params: ModuleParams::Script(ScriptConfig {
+            command,
+            mode: ScriptMode::Streaming,
+            format: ScriptConfig::streaming_format(),
+            content_rotation: ContentRotation::None,
+            tooltip: TooltipSetting::Default,
+        }),
+        actions: ModuleActionsConfig::default(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActionTrigger {
     Click,
     RightClick,
+    /// One step of the wheel, for modules only.
+    ScrollUp,
+    ScrollDown,
     Key(String),
 }
 
@@ -624,7 +680,6 @@ pub struct MenuItemConfig {
 pub struct PanelProviderConfig {
     pub name: String,
     pub command: ConfiguredCommand,
-    pub protocol: crate::external_panel::ProviderProtocol,
 }
 
 /// A single module entry from the config, specifying name, type, and module params.

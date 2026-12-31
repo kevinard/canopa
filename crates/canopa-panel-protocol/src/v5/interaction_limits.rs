@@ -1,6 +1,8 @@
 //! A response is usable only if each advertised interaction can cross the wire.
-use super::{Content, FormElement, FormEvent, HostMessage, Interaction, ProtocolError};
-use crate::v4::{InteractionEvent, InteractionTarget, RichBodySegment};
+use super::{
+    Content, FormElement, FormEvent, HostMessage, Interaction, Line, ProtocolError, RichEvent,
+};
+use crate::{InteractionTarget, RichBodySegment};
 
 fn check(interaction: Interaction) -> Result<(), ProtocolError> {
     // Reserve the longest revision so a later replacement cannot invalidate
@@ -22,7 +24,7 @@ fn rich(
 ) -> Result<(), ProtocolError> {
     let message = HostMessage::event(
         u64::MAX,
-        Interaction::Rich(InteractionEvent::Invoke {
+        Interaction::Rich(RichEvent::Invoke {
             target,
             action_key: key.into(),
             value: value.map(str::to_owned),

@@ -5,17 +5,10 @@ layer-shell surfaces. It draws the bar, Quick settings and other panels, the
 Applications launcher, the taskbar, the tray, the on-screen display for device
 keys, and hosts the Notification Center.
 
-This crate builds four programs:
-
-| Program | Role |
-| --- | --- |
-| `canopa-shell` | The shell, its command line (`reload`, `--toggle-menu`, device keys, `--dmenu`) and the built-in Bluetooth and Power panels |
-| `canopa-wifi-provider` | Wi-Fi panel (NetworkManager or iwd) |
-| `canopa-audio-provider` | Sound panel (PulseAudio or PipeWire's Pulse service) |
-| `canopa-media-provider` | Media panel (MPRIS players) |
-
-Install the providers beside `canopa-shell` or on `PATH`, together with
-`canopa-notify` for the Notification Center.
+This crate builds one program, `canopa-shell`: the shell, its command line
+(`reload`, `--toggle-menu`, device keys, `--dmenu`) and its panels (Wi-Fi, Sound,
+Media, Bluetooth, Power, Privacy and Notifications). Install `canopa-notify` beside
+it or on `PATH` for notifications.
 
 ## Documentation
 
@@ -27,8 +20,8 @@ Install the providers beside `canopa-shell` or on `PATH`, together with
   The embedded defaults are in [config/default.kdl](config/default.kdl).
 - [Theme customization](../../docs/theme-customization.md).
 - [Installation](../../docs/installation.md): packages, the session and updates.
-- [External panel providers](../../docs/shell/external-panel-providers.md): the
-  provider protocol.
+- [External modules and panels](../../docs/shell/external-panel-providers.md): your
+  own modules and panels.
 
 ## Development
 

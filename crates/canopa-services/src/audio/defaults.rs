@@ -4,7 +4,7 @@
 //! event-driven: its thread parks between server events and opens no stream.
 //! [`change_default`] adjusts or mutes whichever device is the default when
 //! the request runs, serialized so rapid key repeats never lose a step.
-use super::{AudioError, DeviceKind, PulseConnection, pulse, volume};
+use super::{AudioError, DeviceKind, PulseConnection, Unpark, pulse, volume};
 use crate::ServiceState;
 use pulse::callbacks::ListResult;
 use std::{
@@ -14,7 +14,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
-    task::{Context, Wake, Waker},
+    task::{Context, Waker},
     time::Duration,
 };
 use tokio::sync::watch;
@@ -55,17 +55,6 @@ pub enum DefaultChange {
     /// and the mute state.
     Set(u8),
     ToggleMute,
-}
-
-struct Unpark(std::thread::Thread);
-
-impl Wake for Unpark {
-    fn wake(self: Arc<Self>) {
-        self.0.unpark();
-    }
-    fn wake_by_ref(self: &Arc<Self>) {
-        self.0.unpark();
-    }
 }
 
 /// Follow the default output and input of `server` (`None`: the session's

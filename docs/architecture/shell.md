@@ -8,24 +8,17 @@ with Iced and `iced_exwlshell`. This document describes how it is built; the use
 guide is [shell.md](../shell.md), the launcher guide is [launcher.md](../launcher.md)
 and the configuration reference is [configuration.md](../configuration.md).
 
-Domain vocabulary (Bar, Bar Surface, Module, Foreground, Panel Menu, External Panel
-Provider, ...) is defined in [docs/shell/CONTEXT.md](../shell/CONTEXT.md). Shell
+Domain vocabulary (Bar, Bar Surface, Module, Foreground, Panel Menu, External
+Module, ...) is defined in [docs/shell/CONTEXT.md](../shell/CONTEXT.md). Shell
 decision records live in [docs/shell/adr/](../shell/adr/). Earlier shared decision
 records were consolidated into this document; the originals are in the git history
 at commit cb300936 under docs/adr/.
 
 ## Process model
 
-| Binary | Source | Role |
-| --- | --- | --- |
-| `canopa-shell` | `src/main.rs` | The shell daemon, its CLI clients and several internal helper modes |
-| `canopa-wifi-provider` | `src/bin/canopa-wifi-provider.rs` | Wi-Fi panel provider (NetworkManager or iwd) |
-| `canopa-audio-provider` | `src/bin/canopa-audio-provider.rs` | Sound panel provider (libpulse; PipeWire-pulse works) |
-| `canopa-media-provider` | `src/bin/canopa-media-provider.rs` | Media panel provider (MPRIS through the Shell's selection) |
-
-The `canopa-shell` binary needs the `desktop` feature (on by default). Without it
-the library still builds the providers, device-key actions and protocol code; the
-`--core` check builds that way.
+The crate builds one binary, `canopa-shell` (`src/main.rs`): the shell daemon, its
+CLI clients and several internal helper modes. It needs the `desktop` feature (on
+by default); the library, with the panels' logic and device-key actions, does not.
 
 One `canopa-shell` process runs per session, started by
 `packaging/systemd/canopa-shell.service` (part of `canopa-session.target`, restart
@@ -38,9 +31,8 @@ on failure). The same executable is also:
 - `canopa-shell lock`, which execs `canopa-lock` (or `loginctl lock-session`), or
   with `--swaylock` Swaylock with the Shell's lock image;
 - `--check-config [--show-source]`, a validator that prints one JSON line;
-- internal helpers that other processes spawn: `--hardware-panel bluetooth|power|privacy`
-  (built-in providers), `--launcher-extension web|date-time ...` (bundled launcher
-  extensions), `--clipboard-frame` and `--clipboard-image-frame` (`wl-paste`
+- internal helpers that other processes spawn: `--launcher-extension web|date-time
+  ...` (bundled launcher extensions), `--clipboard-frame` and `--clipboard-image-frame` (`wl-paste`
   callbacks) and `--app-scope ID -- PROGRAM...` (launch helper, see
   [Application launches](#application-launches)).
 
@@ -53,10 +45,9 @@ listener is unavailable). Requests are framed JSON (`src/ipc/protocol.rs`:
 the line command `toggle-panel` is also accepted. At most 64 clients are served at
 once, each with two-second read and write deadlines.
 
-Built-in providers are separate processes started on demand. The Shell resolves a
-companion binary (`canopa-wifi-provider`, `canopa-audio-provider`,
-`canopa-media-provider`, `canopa-notify`, or itself) next to its own executable
-first, then on `PATH` (`external_panel.rs` `companion_binary`).
+Panels run in the daemon; only a user's own modules and panels are other processes.
+The Shell looks for `canopa-notify` next to its own executable first, then on `PATH`
+(`external_panel.rs` `companion_binary`).
 
 ### Source map
 
@@ -66,7 +57,9 @@ first, then on `PATH` (`external_panel.rs` `companion_binary`).
 | `src/config/`, `config/default.kdl` | `shell` namespace parser and the embedded default configuration |
 | `src/modules/` | Module kinds, data sources and bar renderers |
 | `src/surface/` | Bar geometry, placement, panel and popup views |
-| `src/external_panel.rs`, `src/external_panel/` | Provider host: process lifetime and the v1/v4/v5 adapters |
+| `src/panels.rs`, `src/panels/` | The built-in panels, and the link between a panel and the owner of its content |
+| `src/app/panels.rs` | Which panels and external processes run, and what the bar's sources tell them |
+| `src/external_panel.rs`, `src/external_panel/` | An open panel's session, the names panels open by, and external processes |
 | `src/niri.rs` | Compositor state and its subscription |
 | `src/wayland_windows.rs` | Workspaces, windows, output sizes and the overview from Wayland protocols |
 | `src/launcher.rs`, `src/launcher/` | Launcher sources: applications, files, windows, controls, calculator, characters, clipboard, history, extensions |
@@ -75,10 +68,9 @@ first, then on `PATH` (`external_panel.rs` `companion_binary`).
 | `src/notice.rs` | The Shell's own notifications (configuration errors, failed session actions) |
 | `src/wallpaper/` | Wallpaper store, D-Bus owner and lock handoff |
 | `src/dbus/` | StatusNotifierWatcher and host, DBusMenu, UPower and NetworkManager status |
-| `src/media.rs`, `src/media_provider.rs` | MPRIS selection, artwork and the `org.canopa.Shell.Media` interface |
+| `src/media.rs` | MPRIS selection, artwork and the `org.canopa.Shell.Media` interface |
 | `src/surface/media.rs`, `src/surface/slider.rs` | The media card's pieces and the slider that follows a track, for Quick settings and rich panels |
-| `src/privacy.rs` | Who records, and the `org.canopa.Shell.Privacy` interface |
-| `src/wifi_provider.rs`, `src/audio_provider.rs`, `src/hardware_panel/` | Provider implementations |
+| `src/privacy.rs` | Who records |
 | `src/command/` | Bounded commands, application launches and the scope helper |
 
 Shared crates it uses: `canopa-config` (configuration discovery and the
@@ -112,7 +104,8 @@ Reload (`src/app/configuration.rs`, [Shell ADR 0021](../shell/adr/0021-live-conf
   coalesce. Read, parse or validation failure keeps the last good configuration.
 - Installation builds the new Module Runtime, then commits in one update.
   Unchanged modules keep their readings and subscriptions; changed bars replace
-  only the affected windows; open panels and pending provider sessions close.
+  only the affected windows; open panels close. An external process
+  restarts only when its command changed.
   The shared `appearance` block is reinstalled as a new theme snapshot.
 - An invalid configuration at startup starts the Shell on the embedded defaults
   and keeps watching the file. While the selection is rejected, every bar shows a
@@ -176,9 +169,12 @@ named after a kind infers that kind.
   user commands under `command-policy`: shell form is allowed by default and every
   command has a timeout (default 3000 ms)
   ([Shell ADR 0003](../shell/adr/0003-allow-explicit-shell-commands-by-default.md)).
+  A `script` with `stream #true` instead keeps one process, which writes its module's
+  text, icon, tooltip, state and value; see
+  [Panels and their content](#panels-and-their-content).
 
 Built-in default actions (`src/app/module_graph.rs`): `volume` opens the `audio`
-provider, `media` opens `media`, `network` opens its `provider` (default `wifi`),
+panel, `media` opens `media`, `network` opens its `provider` (default `wifi`),
 and `notifications` opens the Center on click and runs `canopa-notify ctl dnd
 toggle` on right-click. Configured actions always win.
 
@@ -209,51 +205,60 @@ ADR 0007 is superseded).
   [ADR 0005](../shell/adr/0005-rich-dmenu-input-uses-json-lines.md)).
 - Tray menus (DBusMenu) and taskbar application menus use the same menu popup.
 
-## Panel providers
+## Panels and their content
 
-Rich panels are out-of-process **External Panel Providers** that send declarative
-content; the Shell owns rendering, focus, sizing and input
-([Shell ADR 0010](../shell/adr/0010-external-panel-providers-use-declarative-content.md)).
-A provider is started when its panel opens and closed when it closes.
+A rich panel draws declarative content; the Shell's panel code owns rendering,
+focus, sizing and input ([panel-protocol.md](panel-protocol.md)). Whoever makes the
+content holds one end of a **link** (`src/panels/link.rs`) and runs on its own
+task; the app holds the other end. The link carries the latest content, with its
+pictures decoded, and the person's events. Dropping either end stops the other.
 
-| Name | Command the Shell runs | Backend |
+| Name | Owner | Follows |
 | --- | --- | --- |
-| `wifi` | `canopa-wifi-provider --protocol canopa-v5` | NetworkManager, else iwd (`canopa-services`) |
-| `audio` | `canopa-audio-provider --protocol canopa-v5` | libpulse |
-| `media` | `canopa-media-provider --protocol canopa-v5` | `org.canopa.Shell.Media` |
-| `bluetooth` | `canopa-shell --hardware-panel bluetooth` | BlueZ |
-| `power` | `canopa-shell --hardware-panel power` | logind backlight, UPower, power-profiles-daemon |
-| `privacy` | `canopa-shell --hardware-panel privacy` | `org.canopa.Shell.Privacy` |
-| `notifications` | `canopa-notify panel-provider --protocol canopa-v5` | Notify control socket |
+| `wifi` | `src/panels/wifi.rs` | NetworkManager, else iwd (`canopa-services`) |
+| `audio` | `src/panels/audio.rs` | libpulse |
+| `media` | `src/panels/media.rs` | The `media` module's source |
+| `bluetooth` | `src/panels/bluetooth.rs` | BlueZ, through the source Quick settings reads |
+| `power` | `src/panels/power.rs` | The backlight and power profile readings of Quick settings |
+| `privacy` | `src/panels/privacy.rs` | The `privacy` module's source |
+| `notifications` | `src/panels/notifications.rs` | Notify's control socket (`canopa-notify-client`) |
+| a streaming module's | `src/external_panel/process.rs` | The module's own process |
+| a `panel-providers` entry | `src/external_panel/process.rs` | A process per open panel |
 
-Built-in names use `canopa-v5`. A `panel-providers { provider "NAME" { ... } }`
-declaration overrides a built-in with the same name; a configured provider's
-protocol defaults to `niribar-v1`, and `canopa-v4` and `canopa-v5` are selected
-explicitly. The host never guesses a protocol
-([Shell ADR 0011](../shell/adr/0011-explicit-canopa-panel-protocol-adapter.md)).
-On close the host sends a close message and waits a bounded grace before killing
-the process group: 250 ms in general, 3 s for `bluetooth`, 35 s for `wifi` (so a
-pending NetworkManager profile call can be rolled back).
+`PanelCatalog` resolves a name in the order declared provider, streaming module,
+built-in.
 
-The provider-author reference is
-[external-panel-providers.md](../shell/external-panel-providers.md); the wire
-contracts are described in [panel-protocol.md](panel-protocol.md). The Wi-Fi
-backend bundle rule (never NetworkManager status with iwd control) is
-[Shell ADR 0009](../shell/adr/0009-bundle-wifi-control-with-network-status-integration.md);
-the audio and media providers are
+- **First frame.** `src/app/panels.rs` runs a built-in panel from the start when
+  the bar or Quick settings can open it, and a streaming module's process while the
+  module is on a bar. Their content is ready before the click, and the panel opens
+  with it. Other panels start when they open and end when they close; one that has
+  nothing to show after 2 seconds opens with a failure.
+- **What only an open panel does.** A panel learns that it opened and closed. A
+  Wi-Fi scan, Bluetooth discovery and pairing, and errors belong to the open panel
+  and end with it.
+- **Wi-Fi.** `src/panels/wifi/session.rs` holds expanded rows, the background scan
+  and the join in progress. Closing the panel drops a join; a pending NetworkManager
+  profile call is then rolled back by its own cleanup task in `canopa-services`,
+  bounded to 30 s for the call and 2 s for the rollback. Backend changes wait while
+  a row's field is open, so a submission never meets newer content. The host keeps
+  typed text in the snapshot, out of `Debug` and logs, until Enter or the submit
+  action sends it once. NetworkManager status is never paired with iwd control
+  ([Shell ADR 0009](../shell/adr/0009-bundle-wifi-control-with-network-status-integration.md)).
+- **Lists.** Items with a `symbol` are compact list rows
+  (`src/app/canopa_panel/list_row.rs`). While a row is open the panel holds its
+  height (`canopa_panel/steady.rs`) and the list scrolls to the row.
+- **Processes.** A module's process restarts 5 s after it stops, or at once when its
+  panel opens. When a link drops, the process's standard input closes, and its
+  process group is killed 3 s later if it has not exited.
+
+Why the panels moved into the Shell, and what stays a process, is
+[Shell ADR 0036](../shell/adr/0036-built-in-panels-in-the-shell.md). The behaviour
+of the audio and media panels is in
 [Shell ADR 0016](../shell/adr/0016-audio-device-panel-provider.md) and
 [ADR 0018](../shell/adr/0018-mpris-media-controls.md), with artwork and position in
-[ADR 0035](../shell/adr/0035-media-artwork-and-position.md).
-
-The Wi-Fi provider publishes Canopa's rich panel directly from its state
-(`src/wifi_provider/rich.rs`: expanded rows, background scan, notes) and keeps
-its form only for `niribar-v1` hosts. The host draws items with a `symbol` as
-compact list rows (`src/app/canopa_panel/list_row.rs`) and keeps what is typed
-into an item input in the snapshot, out of `Debug` and logs, until Enter or the
-submit action sends it once; outgoing provider events are wrapped so their
-`Debug` names only the event. While a row is open the panel holds its height
-(`canopa_panel/steady.rs`) and the list scrolls to the row, and the provider
-holds background republishes until the field closes.
+[ADR 0035](../shell/adr/0035-media-artwork-and-position.md). The reference for
+writing a program is
+[external-panel-providers.md](../shell/external-panel-providers.md).
 
 Quick settings also has in-process controls (`src/app/quick_toggles.rs`): the
 Wi-Fi radio switch (NetworkManager or iwd, through
@@ -261,7 +266,7 @@ Wi-Fi radio switch (NetworkManager or iwd, through
 airplane mode (rfkill), Night light (`org.canopa.NightLight`), the Sound card and the brightness slider. A refused
 switch is shown in its row until the next status reading. The network source
 (`src/dbus/networkmanager.rs`) merges the network status with rfkill, so the
-`network` and `airplane-mode` modules read one state. A provider opened from
+`network` and `airplane-mode` modules read one state. A panel opened from
 Quick settings keeps its edge of the screen and returns focus to its row.
 
 ## Compositor integration
@@ -391,7 +396,7 @@ introduces no new window or placement: the Panel Menu and Foreground own those.
   and query; configuration changes and dismissal retire them. In-process sources
   debounce 100 ms, process-backed sources 250 ms.
 - **Sources** (`src/launcher/`): applications (`canopa-apps`), open windows (Niri),
-  file and folder names, desktop controls (open a provider panel), session actions
+  file and folder names, desktop controls (open a panel), session actions
   (logind `Can*`), Settings pages (`canopa-settings pages`, opened through
   `org.canopa.Settings` `OpenPage`), calculator, emoji and symbols, clipboard
   history and snippets, and extensions. Scoped keywords (`apps`, `files`,
@@ -471,9 +476,11 @@ reported through the notice service.
   Shell never reads notification history. While Notify is absent the
   Shell waits for the socket to be created, with a retry that backs off from one
   second to one minute, then replaces its state from a fresh snapshot.
-- **Center.** The built-in `notifications` provider is `canopa-notify
-  panel-provider --protocol canopa-v5`. The Shell sizes it 480 logical pixels wide
-  and full height. Center actions that ask for an activation token get one from
+- **Center.** The `notifications` panel holds one `CenterSession` of
+  `canopa-notify-client` on Notify's control socket: Notify sends the content of the
+  view after each change, and the Shell sends back what the person does. The Shell
+  sizes it 480 logical pixels wide and full height. While Notify is absent it says
+  so and connects again by itself. Center actions that ask for an activation token get one from
   the Shell's own input serial and surface (see [notify.md](notify.md)).
 - **Notices.** `src/notice.rs` is one long-lived session-bus client of
   `org.freedesktop.Notifications` with one slot per purpose (configuration error,
@@ -489,7 +496,7 @@ reported through the notice service.
 | Battery | `battery` module, `canopa-widgets` | UPower |
 | Volume | `volume` module | Pulse protocol, event-driven ([Shell ADR 0022](../shell/adr/0022-event-driven-volume-observation.md)) |
 | Media | `src/media.rs` exports `org.canopa.Shell.Media` at `/org/canopa/Shell/Media` | MPRIS 2 players |
-| Recording indicators | `src/privacy.rs` exports `org.canopa.Shell.Privacy` at `/org/canopa/Shell/Privacy`; `src/niri_events.rs` | PipeWire and `/dev/video*` through `canopa_services::recording`; Niri's screen recordings ([Shell ADR 0034](../shell/adr/0034-show-who-records.md)) |
+| Recording indicators | `src/privacy.rs`; `src/niri_events.rs` | PipeWire and `/dev/video*` through `canopa_services::recording`; Niri's screen recordings ([Shell ADR 0034](../shell/adr/0034-show-who-records.md)) |
 | Idle inhibitor | `idle-inhibitor` module | `org.freedesktop.ScreenSaver.Inhibit` and `zwp_idle_inhibit_manager_v1` per bar surface, or `canopa-idle toggle` with `backend "stasis"` ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
 | Night light | `night-light` module | `canopa-night-light` ([session.md](session.md#night-light)) |
 | Lock | Quick settings `session-lock` and `canopa-shell lock` run `canopa-lock`; `canopa-shell lock --swaylock` execs Swaylock | See [session.md](session.md) |
@@ -572,8 +579,8 @@ restart.
 **The notifications module reads a summary, never history.** A small client crate
 carries a bounded summary stream so the bar does not depend on Notify's storage or
 policy, and Notify keeps delivering banners while the Shell is stopped. Each
-process restarts independently. Consequence: an open Center ends when Notify
-restarts and must be reopened; queued actions are not replayed.
+process restarts independently. Consequence: an open Center starts again from its
+first page when Notify restarts; actions are not replayed.
 
 ## Known limitations
 

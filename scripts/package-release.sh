@@ -64,9 +64,7 @@ fi
 if [[ -n $backend_receipt ]]; then
     python3 scripts/package-print-backend.py "$dest" --build-receipt "$backend_receipt"
 fi
-install -m755 "$build_dir/canopa-shell" "$build_dir/canopa-wifi-provider" \
-    "$build_dir/canopa-audio-provider" "$build_dir/canopa-media-provider" \
-    "$build_dir/canopa-notify" "$build_dir/canopa-files" "$build_dir/canopa-settings" "$build_dir/canopa" \
+install -m755 "$build_dir/canopa-shell" "$build_dir/canopa-notify" "$build_dir/canopa-files" "$build_dir/canopa-settings" "$build_dir/canopa" \
     "$build_dir/xdg-desktop-portal-canopa" "$build_dir/canopa-wallpaper" "$build_dir/canopa-lock" "$build_dir/canopa-idle" "$build_dir/canopa-night-light" "$build_dir/canopa-greeter" "$build_dir/canopa-polkit" "$build_dir/canopa-pinentry" "$build_dir/canopa-screenshot" "$dest/bin/"
 install -m755 scripts/portal-config.py "$dest/bin/canopa-portal-config"
 install -m644 packaging/portal/*.portal "$dest/share/xdg-desktop-portal/portals/"

@@ -18,6 +18,8 @@ pub(crate) use error::{
     ConfigDiagnostic, ConfigDiagnosticKind, ConfigError, ConfigResult, ConfigSource,
     ConfigSourceName,
 };
+#[cfg(test)]
+pub(crate) use module::streaming_module_for_test;
 #[allow(unused_imports)]
 pub use module::{
     ActionBinding, ActionTrigger, ActionsConfig, BatteryConfig, ButtonConfig, ClockConfig,
@@ -25,8 +27,8 @@ pub use module::{
     IconThreshold, IdleBackend, IdleInhibitorConfig, KeyboardLayoutConfig, MediaConfig, MenuConfig,
     MenuItemConfig, MenuSourceConfig, MenuSourceKind, MinimapConfig, ModuleActionsConfig,
     ModuleConfig, ModuleParams, NetworkConfig, NotificationsConfig, PanelAction,
-    PanelProviderConfig, ScriptConfig, StateRule, StatesConfig, TaskbarConfig, TrayConfig,
-    VolumeConfig, WorkspaceLabelConfig, WorkspacesConfig,
+    PanelProviderConfig, ScriptConfig, ScriptMode, StateRule, StatesConfig, TaskbarConfig,
+    TrayConfig, VolumeConfig, WorkspaceLabelConfig, WorkspacesConfig,
 };
 pub(crate) use module::{CommandPolicyError, ConfiguredCommandSpec};
 #[allow(unused_imports)]
@@ -241,6 +243,8 @@ pub mod states {
     pub const NETWORK: &[&str] = &["full", "limited", "none", "unknown", "connected", "portal"];
     pub const WORKSPACES: &[&str] = &["focused", "active", "inactive", "urgent"];
     pub const EMPTY: &[&str] = &[];
+    /// The module names its own states.
+    pub const ANY: &[&str] = &["*"];
 }
 
 #[cfg(test)]

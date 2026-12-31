@@ -1,12 +1,13 @@
 use crate::support;
 
-use canopa_panel_protocol::{InteractionEvent, InteractionTarget, PanelContent, ProviderResponse};
+use canopa_notify_client::{CenterInteraction, CenterSession};
+use canopa_panel_protocol::{InteractionEvent, InteractionTarget, PanelContent};
 use futures_util::StreamExt;
 use std::collections::HashMap;
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::Child;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use zbus::zvariant::OwnedValue;
 
 struct DaemonProcess(Child);
@@ -35,63 +36,44 @@ impl Drop for DaemonProcess {
     }
 }
 
-struct Provider {
-    _process: tokio::process::Child,
-    input: tokio::process::ChildStdin,
-    output: Lines<BufReader<tokio::process::ChildStdout>>,
+/// A view of the Center, as the Shell holds one.
+struct Center {
+    session: CenterSession,
+    first: Option<PanelContent>,
 }
 
-impl Provider {
-    fn start(socket: &Path) -> Self {
-        let mut process = tokio::process::Command::from(support::canopa_notify_command())
-            .args([
-                "panel-provider",
-                "--protocol",
-                "canopa-v4",
-                "--socket",
-                support::path_arg(socket),
-            ])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let input = process.stdin.take().unwrap();
-        let output = BufReader::new(process.stdout.take().unwrap()).lines();
+impl Center {
+    async fn open(socket: &Path) -> Self {
+        let (session, first) = CenterSession::connect(socket).await.unwrap();
         Self {
-            _process: process,
-            input,
-            output,
+            session,
+            first: Some(first),
         }
     }
 
     async fn next(&mut self) -> PanelContent {
-        let line = tokio::time::timeout(Duration::from_secs(5), self.output.next_line())
-            .await
-            .expect("provider update deadline")
-            .unwrap()
-            .expect("provider EOF");
-        let ProviderResponse::ReplaceContent {
-            protocol_version,
-            content,
-        } = serde_json::from_str(&line).unwrap();
-        assert_eq!(protocol_version, 4);
-        assert!(
-            content.error.is_none(),
-            "unexpected provider error: {:?}",
-            content.error
-        );
+        let content = match self.first.take() {
+            Some(first) => first,
+            None => tokio::time::timeout(Duration::from_secs(5), self.session.next())
+                .await
+                .expect("Center update deadline")
+                .unwrap(),
+        };
+        assert_eq!(content.error, None);
         content
     }
 
     async fn invoke(&mut self, id: &str, key: &str, value: Option<String>) {
-        let event = InteractionEvent::Invoke {
+        let interaction = InteractionEvent::Invoke {
             target: InteractionTarget::Item { id: id.to_owned() },
             action_key: key.to_owned(),
             value,
         };
-        let line = format!("{}\n", serde_json::to_string(&event).unwrap());
-        self.input.write_all(line.as_bytes()).await.unwrap();
+        let interaction = CenterInteraction {
+            interaction,
+            activation_token: None,
+        };
+        self.session.send(&interaction).await.unwrap();
     }
 }
 
@@ -115,38 +97,24 @@ fn lifecycle_action(
         .unwrap()
 }
 
-async fn invoke_captured_action(
+/// Send an action's command by itself, as a view that missed later content
+/// would, and whether Notify took it.
+async fn accepts_captured_action(
     socket: &Path,
-    item: &canopa_panel_protocol::PanelItem,
     action: &canopa_panel_protocol::PanelAction,
-) -> String {
-    let event = InteractionEvent::Invoke {
-        target: InteractionTarget::Item {
-            id: item.id.clone(),
-        },
-        action_key: action.key.clone(),
-        value: action.value.clone(),
-    };
+) -> bool {
     let mut connection = tokio::net::UnixStream::connect(socket).await.unwrap();
-    connection
-        .write_all(
-            format!(
-                "panel-interaction {}\n",
-                serde_json::to_string(&event).unwrap()
-            )
-            .as_bytes(),
-        )
-        .await
-        .unwrap();
+    let request = format!("control {}\n", action.value.as_deref().unwrap());
+    connection.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
     tokio::time::timeout(
         Duration::from_secs(3),
         BufReader::new(connection).read_line(&mut response),
     )
     .await
-    .expect("interaction completion deadline")
+    .expect("command completion deadline")
     .unwrap();
-    response
+    !response.starts_with("error ")
 }
 
 #[tokio::test]
@@ -166,10 +134,10 @@ async fn captured_center_action_cannot_invoke_a_reused_key_on_replacement_conten
     .await
     .unwrap();
     let mut signals = proxy.receive_signal("ActionInvoked").await.unwrap();
-    let mut provider = Provider::start(&socket);
+    let mut center = Center::open(&socket).await;
     // An empty Center shows only its empty-state placeholder.
     assert!(
-        provider
+        center
             .next()
             .await
             .sections
@@ -199,7 +167,7 @@ async fn captured_center_action_cannot_invoke_a_reused_key_on_replacement_conten
                 )
                 .await
                 .unwrap();
-            let content = provider.next().await;
+            let content = center.next().await;
             let item = content.sections[0]
                 .items
                 .iter()
@@ -207,17 +175,10 @@ async fn captured_center_action_cannot_invoke_a_reused_key_on_replacement_conten
                 .unwrap();
             if let Some(old) = captured.as_ref() {
                 assert_eq!(item.id, old.id, "replacement must preserve item identity");
-                let result = invoke_captured_action(&socket, old, &old.actions[0]).await;
-                assert!(
-                    result.starts_with("error "),
-                    "stale action was accepted: {result}"
-                );
-                assert_eq!(
-                    invoke_captured_action(&socket, item, &item.actions[0]).await,
-                    "ok\n"
-                );
+                assert!(!accepts_captured_action(&socket, &old.actions[0]).await);
+                assert!(accepts_captured_action(&socket, &item.actions[0]).await);
                 assert_eq!(action_signal(&mut signals).await, (wire_id, "same".into()));
-                provider.next().await;
+                center.next().await;
             } else {
                 captured = Some(item.clone());
             }
@@ -226,12 +187,12 @@ async fn captured_center_action_cannot_invoke_a_reused_key_on_replacement_conten
             .call::<_, _, ()>("CloseNotification", &(wire_id,))
             .await
             .unwrap();
-        provider.next().await;
+        center.next().await;
     }
 }
 
 #[tokio::test]
-async fn provider_marks_transient_items_and_routes_every_action_to_the_live_sender() {
+async fn center_marks_transient_items_and_routes_every_action_to_the_live_sender() {
     let temp = tempfile::tempdir().unwrap();
     let socket = temp.path().join("control.sock");
     let database = temp.path().join("history.db");
@@ -277,8 +238,8 @@ async fn provider_marks_transient_items_and_routes_every_action_to_the_live_send
         )
         .await
         .unwrap();
-    let mut provider = Provider::start(&socket);
-    let content = provider.next().await;
+    let mut center = Center::open(&socket).await;
+    let content = center.next().await;
     assert_eq!(content.sections.len(), 1);
     let item = &content.sections[0].items[0];
     assert_eq!(
@@ -324,34 +285,34 @@ async fn provider_marks_transient_items_and_routes_every_action_to_the_live_send
             .into_iter()
             .zip(["one", "two", "three", "canopa-notify:clear-active"])
     {
-        provider
+        center
             .invoke(&item.id, &action.key, action.value.clone())
             .await;
         assert_eq!(
             action_signal(&mut signals).await,
             (wire_id, sender_key.to_owned())
         );
-        let update = provider.next().await;
+        let update = center.next().await;
         assert_eq!(
             update.sections[0].items[0].id, item.id,
             "resident action removed item"
         );
     }
-    provider
+    center
         .invoke(&item.id, &activation.key, activation.value.clone())
         .await;
     assert_eq!(
         action_signal(&mut signals).await,
         (wire_id, "default".to_string())
     );
-    assert_eq!(provider.next().await.sections[0].items[0].id, item.id);
+    assert_eq!(center.next().await.sections[0].items[0].id, item.id);
     proxy
         .call::<_, _, ()>("CloseNotification", &(wire_id,))
         .await
         .unwrap();
     // An empty Center shows only its empty-state placeholder.
     assert!(
-        provider
+        center
             .next()
             .await
             .sections
@@ -398,8 +359,8 @@ async fn center_targets_from_a_previous_daemon_cannot_act_on_reused_transient_id
             )
             .await
             .unwrap();
-        let mut provider = Provider::start(&socket);
-        let content = provider.next().await;
+        let mut center = Center::open(&socket).await;
+        let content = center.next().await;
         let item = &content.sections[0].items[0];
         if let Some(old) = captured.as_ref() {
             assert_eq!(item.id, old.id, "fixture must reuse the transient ID");
@@ -408,23 +369,19 @@ async fn center_targets_from_a_previous_daemon_cannot_act_on_reused_transient_id
                 "new lifetime must have fresh targets"
             );
             for action in &old.actions {
-                assert!(
-                    invoke_captured_action(&socket, old, action)
-                        .await
-                        .starts_with("error ")
-                );
+                assert!(!accepts_captured_action(&socket, action).await);
             }
             for (action, key) in item.actions.iter().zip(["same", "default"]) {
-                provider
+                center
                     .invoke(&item.id, &action.key, action.value.clone())
                     .await;
                 assert_eq!(action_signal(&mut signals).await, (wire_id, key.into()));
-                provider.next().await;
+                center.next().await;
             }
         } else {
             captured = Some(item.clone());
         }
-        drop(provider);
+        drop(center);
         drop(daemon);
     }
 }
@@ -450,10 +407,10 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
     .unwrap();
     let mut closures = proxy.receive_signal("NotificationClosed").await.unwrap();
     let mut signals = proxy.receive_signal("ActionInvoked").await.unwrap();
-    let mut provider = Provider::start(&socket);
+    let mut center = Center::open(&socket).await;
     // An empty Center shows only its empty-state placeholder.
     assert!(
-        provider
+        center
             .next()
             .await
             .sections
@@ -486,7 +443,7 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
                     )
                     .await
                     .unwrap();
-                let content = provider.next().await;
+                let content = center.next().await;
                 let item = content.sections[0]
                     .items
                     .iter()
@@ -494,15 +451,8 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
                     .unwrap();
                 if let Some(old) = captured.as_ref() {
                     assert_eq!(item.id, old.id);
-                    assert!(
-                        invoke_captured_action(&socket, old, lifecycle_action(old))
-                            .await
-                            .starts_with("error ")
-                    );
-                    assert_eq!(
-                        invoke_captured_action(&socket, item, lifecycle_action(item)).await,
-                        "ok\n"
-                    );
+                    assert!(!accepts_captured_action(&socket, lifecycle_action(old)).await);
+                    assert!(accepts_captured_action(&socket, lifecycle_action(item)).await);
                     let closure = tokio::time::timeout(Duration::from_secs(3), closures.next())
                         .await
                         .unwrap()
@@ -517,7 +467,7 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
                             (wire_id, "default".into())
                         );
                     }
-                    let update = provider.next().await;
+                    let update = center.next().await;
                     assert!(
                         update
                             .sections
@@ -528,11 +478,7 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
                     );
                     // The completed socket exchange is a barrier: duplicate terminal events
                     // must be rejected, not interpreted against history or another live item.
-                    assert!(
-                        invoke_captured_action(&socket, item, &item.actions[0])
-                            .await
-                            .starts_with("error ")
-                    );
+                    assert!(!accepts_captured_action(&socket, &item.actions[0]).await);
                 } else {
                     captured = Some(item.clone());
                 }
@@ -552,7 +498,7 @@ async fn center_activation_controls_cannot_switch_meaning_after_replacement() {
 }
 
 #[tokio::test]
-async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history() {
+async fn center_advertises_dismissal_for_live_items_but_not_inactive_history() {
     let temp = tempfile::tempdir().unwrap();
     let socket = temp.path().join("control.sock");
     let database = temp.path().join("history.db");
@@ -568,10 +514,10 @@ async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history()
     .await
     .unwrap();
     let mut closures = proxy.receive_signal("NotificationClosed").await.unwrap();
-    let mut provider = Provider::start(&socket);
+    let mut center = Center::open(&socket).await;
     // An empty Center shows only its empty-state placeholder.
     assert!(
-        provider
+        center
             .next()
             .await
             .sections
@@ -595,7 +541,7 @@ async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history()
             )
             .await
             .unwrap();
-        let content = provider.next().await;
+        let content = center.next().await;
         let item = &content.sections[0].items[0];
         // Only a stored notification can be snoozed.
         assert_eq!(item.actions.len(), 1 + usize::from(!transient));
@@ -613,7 +559,7 @@ async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history()
                 "attention is an indicator, not a status line"
             );
         }
-        provider
+        center
             .invoke(&item.id, &dismissal.key, dismissal.value.clone())
             .await;
         let signal = tokio::time::timeout(Duration::from_secs(3), closures.next())
@@ -624,7 +570,7 @@ async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history()
             signal.body().deserialize::<(u32, u32)>().unwrap(),
             (wire_id, 2)
         );
-        let after = provider.next().await;
+        let after = center.next().await;
         if transient {
             assert!(after.sections.iter().all(|section| section.id == "empty"));
         } else {
@@ -641,10 +587,10 @@ async fn provider_advertises_dismissal_for_live_items_but_not_inactive_history()
             );
             // Removing it deletes the card from the Center.
             let removal = historical.actions[0].clone();
-            provider
+            center
                 .invoke(&historical.id, &removal.key, removal.value.clone())
                 .await;
-            let removed = provider.next().await;
+            let removed = center.next().await;
             assert!(
                 removed
                     .sections

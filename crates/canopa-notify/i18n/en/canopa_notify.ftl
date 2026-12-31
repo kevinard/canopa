@@ -89,11 +89,7 @@ notify-center-timeline = Show timeline
 # Errors shown in the Center.
 notify-center-action-too-large = One stored notification action exceeds the display budget.
 notify-center-item-too-large = One stored notification exceeds the display budget.
-# $socket is a file path, $error the system's error message.
-notify-center-daemon-unavailable = Canopa Notify daemon unavailable at { $socket }: { $error }
-notify-center-stream-invalid = Notification Center stream ended with an invalid or incomplete frame; reopen the panel.
 notify-center-too-many-subscriptions = Too many Notification Center subscriptions; close a panel and retry.
-notify-center-too-large = Notification Center exceeds the 1 MiB display limit; use notification history controls.
 
 ## Delivery choices: per-application options in the Center.
 

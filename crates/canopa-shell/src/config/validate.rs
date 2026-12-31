@@ -166,9 +166,20 @@ pub(crate) fn validate_with_source(config: &Config, source: ConfigSource) -> Con
                 ),
             ));
         }
+        // Both would be the panel that opens by this name.
+        if config.modules.iter().any(|module| {
+            module.name == provider.name && module.params.streaming_command().is_some()
+        }) {
+            return Err(validation_error(
+                source.clone(),
+                format!(
+                    "panel provider {:?}: a streaming module has the same name.",
+                    provider.name
+                ),
+            ));
+        }
     }
-    let panel_provider_catalog =
-        crate::external_panel::PanelProviderCatalog::new(&config.panel_providers);
+    let panel_provider_catalog = crate::external_panel::PanelCatalog::new(config);
 
     for bar in &config.bars {
         validate_module_layout(
@@ -230,7 +241,7 @@ pub(crate) fn validate_with_source(config: &Config, source: ConfigSource) -> Con
 
 fn provider_name_is_resolvable(
     name: &str,
-    panel_provider_catalog: &crate::external_panel::PanelProviderCatalog<'_>,
+    panel_provider_catalog: &crate::external_panel::PanelCatalog<'_>,
 ) -> bool {
     panel_provider_catalog.contains(name)
 }
@@ -239,7 +250,7 @@ fn validate_module_provider_reference(
     source: ConfigSource,
     path: &str,
     module: &super::ModuleConfig,
-    panel_provider_catalog: &crate::external_panel::PanelProviderCatalog<'_>,
+    panel_provider_catalog: &crate::external_panel::PanelCatalog<'_>,
 ) -> ConfigResult<()> {
     let super::ModuleParams::Network(network) = &module.params else {
         return Ok(());
@@ -307,7 +318,7 @@ fn validate_actions_reference_declared_menus(
     path: &str,
     actions: &super::ActionsConfig,
     declared_menus: &std::collections::HashSet<&str>,
-    panel_provider_catalog: &crate::external_panel::PanelProviderCatalog<'_>,
+    panel_provider_catalog: &crate::external_panel::PanelCatalog<'_>,
 ) -> ConfigResult<()> {
     for binding in &actions.bindings {
         validate_action_references_declared_targets(
@@ -326,7 +337,7 @@ fn validate_menu_items_reference_declared_menus(
     path: &str,
     items: &[super::MenuItemConfig],
     declared_menus: &std::collections::HashSet<&str>,
-    panel_provider_catalog: &crate::external_panel::PanelProviderCatalog<'_>,
+    panel_provider_catalog: &crate::external_panel::PanelCatalog<'_>,
 ) -> ConfigResult<()> {
     for item in items {
         let item_path = format!("{path}.item({:?})", item.label);
@@ -355,7 +366,7 @@ fn validate_action_references_declared_targets(
     path: &str,
     action: &super::PanelAction,
     declared_menus: &std::collections::HashSet<&str>,
-    panel_provider_catalog: &crate::external_panel::PanelProviderCatalog<'_>,
+    panel_provider_catalog: &crate::external_panel::PanelCatalog<'_>,
 ) -> ConfigResult<()> {
     match action {
         super::PanelAction::OpenMenu(name) | super::PanelAction::ToggleMenu(name)

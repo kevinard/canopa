@@ -203,12 +203,10 @@ Gtk.main()
     )
     assert client_layout() == reserved, "controls resized the native client"
     if controls:
-        def provider_running(name):
-            children = subprocess.run(["ps", "--ppid", str(shell_process.pid), "-o", "comm="],
-                                      env=session.env, capture_output=True, text=True, timeout=5)
-            return f"canopa-{name}-provider"[:15] in children.stdout
+        def panels_opened():
+            return (session.output / "shell.log").read_text().count('content="external-provider"')
 
-        # The real default drawer uses the existing provider names and volume adapter.
+        # The real default drawer uses the built-in panels and volume adapter.
         session.wait_for(lambda: "Volume::StateChanged" in (session.output / "shell.log").read_text(), "audio summary")
         panel_click(448, 231)
         session.wait_for(lambda: "55%" in session.run(["pactl", "get-sink-volume", "speakers"]), "quick volume increase")
@@ -224,14 +222,14 @@ Gtk.main()
         session.wait_for(lambda: "Active" in (session.output / "shell.log").read_text(), "quick keep-awake toggle")
         session.capture("quick-settings.png")
         panel_click(250, 98)
-        session.wait_for(lambda: provider_running("wifi") and (session.output / "shell.log").read_text().count('content="external-provider"') == 1, "built-in Wi-Fi provider")
+        session.wait_for(lambda: panels_opened() == 1, "built-in Wi-Fi panel")
         panel_visible("wifi.png")
         panel_click(148, 34)  # Host Back returns to the same Bar Panel.
         session.wait_for(lambda: (session.output / "shell.log").read_text().count('content="bar-panel"') == 2, "back from Wi-Fi")
         panel_visible("back-from-wifi.png")
         # Keyboard entry selection opens Sound without needing a volume Module on the spine.
         session.run(["wtype", "-k", "Tab", "-k", "Tab", "-k", "Return"])
-        session.wait_for(lambda: provider_running("audio") and (session.output / "shell.log").read_text().count('content="external-provider"') == 2, "built-in Sound provider")
+        session.wait_for(lambda: panels_opened() == 2, "built-in Sound panel")
         panel_visible("sound.png")
         raised = (43, 59, 63) if scheme == "dark" else (231, 237, 231)
         def sound_rendered():
@@ -240,19 +238,16 @@ Gtk.main()
             return top is not None and top + 145 < height and pixel(frame, 405, top + 145) == raised
 
         session.wait_for(sound_rendered, "rendered Sound device controls", timeout=30)
-        assert client_layout() == reserved, "provider resized native client"
+        assert client_layout() == reserved, "panel resized native client"
         panel_click(148, 34)
         session.wait_for(lambda: (session.output / "shell.log").read_text().count('content="bar-panel"') == 3, "back from Sound")
         panel_visible("back-from-sound.png")
         # The fixture has no hardware system bus, so Quick settings leaves out
         # Bluetooth and Power & display. Their panels still open by name.
         for name in ["bluetooth", "power"]:
+            opened = panels_opened()
             session.run([str(binary), "--toggle-provider", name])
-            def hardware_provider_running():
-                children = subprocess.run(["ps", "--ppid", str(shell_process.pid), "-o", "args="],
-                                          env=session.env, capture_output=True, text=True, timeout=5)
-                return f"--hardware-panel {name}" in children.stdout
-            session.wait_for(hardware_provider_running, f"built-in {name} provider")
+            session.wait_for(lambda: panels_opened() == opened + 1, f"built-in {name} panel")
             panel_visible(f"{name}.png")
         session.run([str(binary), "--toggle-provider", "power"])
         session.wait_for_layers(1)

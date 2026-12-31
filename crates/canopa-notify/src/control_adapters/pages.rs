@@ -1,6 +1,7 @@
 //! Per-view Center navigation. Read bounded batches; account for one frame incrementally.
 use super::*;
 use canopa_notify::NotificationCenterCursor;
+use canopa_notify_client::MAX_CENTER_BYTES;
 use serde::{Deserialize, Serialize};
 
 pub(super) const PAGE_KEY: &str = "canopa-notify:page";
@@ -68,13 +69,17 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn navigate(&mut self, bytes: &[u8]) -> bool {
-        let event = serde_json::from_slice(bytes);
-        if let Ok(InteractionEvent::Invoke {
-            target: InteractionTarget::Section { id },
+    /// Whether `event` changed what this view shows, rather than a notification.
+    pub(super) fn navigate(&mut self, event: &InteractionEvent) -> bool {
+        let InteractionEvent::Invoke {
+            target,
             action_key,
             value: Some(value),
-        }) = &event
+        } = event
+        else {
+            return false;
+        };
+        if let InteractionTarget::Section { id } = target
             && action_key == GROUP_KEY
         {
             let Some(app) = id.strip_prefix("app/") else {
@@ -88,39 +93,22 @@ impl Session {
                 _ => false,
             };
         }
-        if let Ok(InteractionEvent::Invoke {
-            target,
-            action_key,
-            value: Some(value),
-        }) = &event
-        {
-            match target {
-                InteractionTarget::Item { id } if action_key == SNOOZE_MENU_KEY => {
-                    let open = self.snooze_menu.as_ref() == Some(id);
-                    self.snooze_menu = (!open).then(|| id.clone());
-                    return true;
-                }
-                InteractionTarget::Section { id }
-                    if action_key == SNOOZED_KEY && id == SNOOZED_SECTION_ID =>
-                {
-                    self.show_snoozed = value == "shown";
-                    return true;
-                }
-                _ => {}
+        match target {
+            InteractionTarget::Item { id } if action_key == SNOOZE_MENU_KEY => {
+                let open = self.snooze_menu.as_ref() == Some(id);
+                self.snooze_menu = (!open).then(|| id.clone());
+                return true;
             }
+            InteractionTarget::Section { id }
+                if action_key == SNOOZED_KEY && id == SNOOZED_SECTION_ID =>
+            {
+                self.show_snoozed = value == "shown";
+                return true;
+            }
+            InteractionTarget::Content if action_key == PAGE_KEY => {}
+            _ => return false,
         }
-        let Ok(InteractionEvent::Invoke {
-            target: InteractionTarget::Content,
-            action_key,
-            value: Some(value),
-        }) = event
-        else {
-            return false;
-        };
-        if action_key != PAGE_KEY {
-            return false;
-        }
-        let Ok(navigation) = serde_json::from_str::<Navigation>(&value) else {
+        let Ok(navigation) = serde_json::from_str::<Navigation>(value) else {
             return false;
         };
         if navigation.generation != self.generation {
@@ -286,7 +274,7 @@ impl Session {
                 .push(navigation(self.generation, Direction::Next));
         }
         content.validate()?;
-        encode(&content, canopa_panel_protocol::MAX_FRAME_BYTES)?
+        encode(&content, MAX_CENTER_BYTES)?
             .ok_or_else(|| anyhow::anyhow!("panel navigation exceeded reserved frame space"))
     }
 
@@ -768,9 +756,7 @@ struct PageBuilder {
 impl PageBuilder {
     fn new() -> anyhow::Result<Self> {
         let content = panel_content_from_projection(NotificationCenterProjection::default());
-        let bytes = encode(&content, canopa_panel_protocol::MAX_FRAME_BYTES)?
-            .unwrap()
-            .len();
+        let bytes = encode(&content, MAX_CENTER_BYTES)?.unwrap().len();
         Ok(Self {
             interactions: content.actions.len(),
             content,
@@ -783,8 +769,7 @@ impl PageBuilder {
     }
 
     fn fits(&self, bytes: usize, interactions: usize) -> bool {
-        self.bytes.saturating_add(bytes)
-            <= canopa_panel_protocol::MAX_FRAME_BYTES - NAVIGATION_RESERVE
+        self.bytes.saturating_add(bytes) <= MAX_CENTER_BYTES - NAVIGATION_RESERVE
             && self.interactions.saturating_add(interactions)
                 <= canopa_panel_protocol::MAX_INTERACTIVE_ELEMENTS - NAVIGATION_ACTIONS
     }
@@ -927,25 +912,10 @@ fn measured_bytes(value: &impl Serialize) -> anyhow::Result<usize> {
 }
 
 fn encode(content: &PanelContent, maximum: usize) -> anyhow::Result<Option<String>> {
-    // Borrow the frame content during size checking instead of cloning a page.
-    #[derive(Serialize)]
-    struct Frame<'a> {
-        #[serde(rename = "type")]
-        kind: &'static str,
-        protocol_version: u16,
-        content: &'a PanelContent,
-    }
-    let encoded = transport::json_line(
-        &Frame {
-            kind: "replace_content",
-            protocol_version: canopa_panel_protocol::PROTOCOL_VERSION,
-            content,
-        },
-        maximum,
-    )?;
+    let encoded = transport::json_line(content, maximum)?;
     #[cfg(test)]
-    if let Some(frame) = &encoded {
-        work::bytes(frame.len());
+    if let Some(line) = &encoded {
+        work::bytes(line.len());
     }
     Ok(encoded)
 }
@@ -1031,7 +1001,7 @@ mod tests {
             item.actions.truncate(fitting_actions);
             combined.items.push(item);
             oracle.sections.push(combined);
-            let remaining = canopa_panel_protocol::MAX_FRAME_BYTES
+            let remaining = MAX_CENTER_BYTES
                 - NAVIGATION_RESERVE
                 - encode(&oracle, usize::MAX).unwrap().unwrap().len();
             first.items[0].title.push_str(&"x".repeat(remaining));
@@ -1055,7 +1025,7 @@ mod tests {
                 page.content.validate().unwrap();
                 assert_eq!(
                     encode(&page.content, usize::MAX).unwrap().unwrap().len(),
-                    canopa_panel_protocol::MAX_FRAME_BYTES - NAVIGATION_RESERVE
+                    MAX_CENTER_BYTES - NAVIGATION_RESERVE
                 );
                 let mut continuation = PageBuilder::new().unwrap();
                 assert!(matches!(
@@ -1072,17 +1042,15 @@ mod tests {
     }
 
     fn frame_content(frame: &str) -> PanelContent {
-        let value: serde_json::Value = serde_json::from_str(frame).unwrap();
-        serde_json::from_value(value["content"].clone()).unwrap()
+        serde_json::from_str(frame).unwrap()
     }
 
-    fn invoke(target: InteractionTarget, key: &str, value: &str) -> Vec<u8> {
-        serde_json::to_vec(&InteractionEvent::Invoke {
+    fn invoke(target: InteractionTarget, key: &str, value: &str) -> InteractionEvent {
+        InteractionEvent::Invoke {
             target,
             action_key: key.into(),
             value: Some(value.into()),
-        })
-        .unwrap()
+        }
     }
 
     fn page_action<'a>(content: &'a PanelContent, label: &str) -> &'a PanelAction {
@@ -1398,9 +1366,7 @@ mod tests {
                 .sum::<usize>(),
             256
         );
-        let encoded = encode(&page.content, canopa_panel_protocol::MAX_FRAME_BYTES)
-            .unwrap()
-            .unwrap();
+        let encoded = encode(&page.content, MAX_CENTER_BYTES).unwrap().unwrap();
         let work = work::COUNTS.get();
         eprintln!("Center page work: {work:?}; frame bytes={}", encoded.len());
         assert!(work.reads <= 17, "expected sixteen-row batches: {work:?}");

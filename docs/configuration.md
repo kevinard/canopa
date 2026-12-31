@@ -270,7 +270,8 @@ actions {
 }
 ```
 
-Triggers are `click`, `right-click` or a key chord such as `Super+Space`.
+Triggers are `click`, `right-click` or a key chord such as `Super+Space`, and
+`scroll-up` and `scroll-down` on modules.
 
 | Operation | Effect |
 | --- | --- |
@@ -284,7 +285,7 @@ Triggers are `click`, `right-click` or a key chord such as `Super+Space`.
 | `open-bar-panel`, `toggle-bar-panel` | Open the bar's `panel`. |
 | `close-panel` | Close the open panel. |
 | `open-menu "NAME"`, `toggle-menu "NAME"` | Open a named menu. |
-| `open-provider "NAME"` | Open a panel provider (`wifi`, `audio`, `media`, `bluetooth`, `power`, `notifications`, or a configured one). |
+| `open-provider "NAME"` | Open a panel by name: `wifi`, `audio`, `media`, `bluetooth`, `power`, `privacy`, `notifications`, a `script` module with `stream #true`, or one from `panel-providers`. |
 
 Use `launch` for applications and `command` for short automation.
 
@@ -394,7 +395,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `night-light` | none (a Quick settings tile; hidden when no display can change its colors) | `{value}` (`Until 07:12`), `{label}`, `{state}` | |
 | `notifications` | | `{value}` (count, or `?`), `{state}`, `{label}` | `available`, `dnd`, `unavailable` |
 | `privacy` | none (hidden while nothing records) | | |
-| `script` | `command`; `interval` seconds, at least 1 | `{output}` | |
+| `script` | `command`; `interval` seconds, at least 1 (5), or `stream #true` for a program that keeps running and [sends its own updates](shell/external-panel-providers.md#a-streaming-module) | `{output}`, `{text}`, `{icon}`, `{value}` | with `stream`, the names the program sends |
 | `taskbar` | `pinned "app.desktop"…`; `divider #false` hides the rule after the pinned applications | | |
 | `tray` | `menu-search #true` (filter field in long menus) | | |
 | `volume` | `step` 1–100 (5); `states`; `icons` | `{percent}`, `{state}` | `muted`, `unmuted` |
@@ -442,15 +443,16 @@ templates {
 ```kdl
 panel-providers {
     provider "weather" {
-        command { argv "my-weather-provider"; }
-        protocol "canopa-v5"
+        command { argv "my-weather-panel"; }
     }
 }
 ```
 
-`protocol` is `"niribar-v1"` (the default), `"canopa-v4"` or `"canopa-v5"`. A
-provider with a built-in name replaces the built-in one. See
-[external panel providers](shell/external-panel-providers.md).
+A program that supplies a panel without a bar module. It runs while its panel is
+open; open it with `open-provider "weather"`. A provider with a built-in name
+replaces the built-in panel, and it cannot share its name with a `script` module
+that has `stream #true`. See
+[external modules and panels](shell/external-panel-providers.md).
 
 ### Clock formats
 

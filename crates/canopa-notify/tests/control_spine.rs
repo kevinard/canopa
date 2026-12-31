@@ -155,14 +155,11 @@ async fn default_database_uses_persistent_state_independent_of_the_socket() {
         .spawn()
         .unwrap();
     support::wait_for_status_with_child(&socket, &mut child);
-    use std::io::{Read, Write};
-    let mut stream = std::os::unix::net::UnixStream::connect(&socket).unwrap();
-    stream.write_all(b"panel-snapshot\n").unwrap();
-    let mut reply = String::new();
-    stream.read_to_string(&mut reply).unwrap();
+    let center = canopa_notify_client::CenterSession::connect(&socket).await;
     child.kill().ok();
     child.wait().ok();
-    assert!(reply.contains("Retained message"), "{reply}");
+    let (_, content) = center.unwrap();
+    assert_eq!(content.sections[0].items[0].title, "Retained message");
 }
 
 #[test]

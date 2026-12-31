@@ -155,6 +155,18 @@ impl ModuleRuntime {
         }
     }
 
+    /// What every module does when used.
+    pub(super) fn module_actions(
+        &self,
+    ) -> impl Iterator<Item = (&ModuleId, &crate::config::PanelAction)> {
+        self.actions.iter().flat_map(|(id, actions)| {
+            actions
+                .bindings
+                .iter()
+                .map(move |binding| (id, &binding.action))
+        })
+    }
+
     /// Whether a module opens `provider` when clicked.
     pub(super) fn opens_provider(&self, provider: &str) -> bool {
         self.actions.values().any(|actions| {
@@ -211,7 +223,6 @@ impl ModuleRuntime {
         self.store.len()
     }
 
-    #[cfg(test)]
     pub(super) fn state(&self, id: &ModuleId) -> Option<&ModuleState> {
         self.states.get(id)
     }
@@ -372,15 +383,10 @@ impl ModuleRuntime {
         event: crate::modules::InteractionEvent,
         origin_window: iced::window::Id,
     ) -> Vec<ModuleRuntimeEffect> {
-        let trigger = match &event {
-            crate::modules::InteractionEvent::Clicked => Some(crate::config::ActionTrigger::Click),
-            crate::modules::InteractionEvent::RightClicked(_) => {
-                Some(crate::config::ActionTrigger::RightClick)
-            }
-            _ => None,
-        };
-
-        if let Some(action) = trigger.and_then(|trigger| self.action_for(&id, &trigger).cloned()) {
+        if let Some(action) = event
+            .trigger()
+            .and_then(|trigger| self.action_for(&id, &trigger).cloned())
+        {
             let module_name = self.configured_module_name_for_instance(&id);
             tracing::debug!(
                 target: "canopa_shell::modules",
@@ -817,6 +823,10 @@ impl ModuleRuntime {
         {
             profile.secondary_activation = true;
         }
+        use crate::config::ActionTrigger;
+        profile.scroll |= [ActionTrigger::ScrollUp, ActionTrigger::ScrollDown]
+            .iter()
+            .any(|trigger| self.action_for(id, trigger).is_some());
         profile
     }
 
@@ -2247,11 +2257,14 @@ mod tests {
 
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Module(
             id.clone(),
-            ModuleEvent::Script(ScriptEvent::Output("hello".into())),
+            ModuleEvent::Script(ScriptEvent::Updated(crate::modules::script::ScriptState {
+                text: "hello".into(),
+                ..Default::default()
+            })),
         )));
 
         match app.modules.state(&id) {
-            Some(ModuleState::Script(s)) => assert_eq!(s.output, "hello"),
+            Some(ModuleState::Script(s)) => assert_eq!(s.text, "hello"),
             other => panic!("expected Script state, got {:?}", other),
         }
     }
@@ -2380,7 +2393,7 @@ mod tests {
                 module_type: "script".into(),
                 params: ModuleParams::Script(ScriptConfig {
                     command: crate::config::ConfiguredCommand::shell_for_test("echo hi"),
-                    interval: 5,
+                    mode: crate::config::ScriptMode::Polled { interval: 5 },
                     format: crate::config::FormatConfig::default(),
                     content_rotation: crate::config::ContentRotation::None,
                     tooltip: crate::config::TooltipSetting::Default,
@@ -2400,10 +2413,13 @@ mod tests {
         let id = ModuleId::new("script");
         let _ = app.update(Message::Modules(ModuleRuntimeEvent::Module(
             id.clone(),
-            ModuleEvent::Script(ScriptEvent::Output("hello".into())),
+            ModuleEvent::Script(ScriptEvent::Updated(crate::modules::script::ScriptState {
+                text: "hello".into(),
+                ..Default::default()
+            })),
         )));
         match app.modules.state(&id) {
-            Some(ModuleState::Script(s)) => assert_eq!(s.output, "hello"),
+            Some(ModuleState::Script(s)) => assert_eq!(s.text, "hello"),
             other => panic!("expected Script state, got {:?}", other),
         }
     }
@@ -2646,7 +2662,7 @@ mod tests {
                 module_type: "script".into(),
                 params: ModuleParams::Script(ScriptConfig {
                     command: crate::config::ConfiguredCommand::shell_for_test("echo hi"),
-                    interval: 5,
+                    mode: crate::config::ScriptMode::Polled { interval: 5 },
                     format: crate::config::FormatConfig::default(),
                     content_rotation: crate::config::ContentRotation::None,
                     tooltip: crate::config::TooltipSetting::Default,
@@ -2662,7 +2678,8 @@ mod tests {
         app.modules.set_state(
             id.clone(),
             ModuleState::Script(crate::modules::script::ScriptState {
-                output: "prev".into(),
+                text: "prev".into(),
+                ..Default::default()
             }),
         );
 

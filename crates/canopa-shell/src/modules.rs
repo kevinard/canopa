@@ -328,6 +328,20 @@ pub enum InteractionEvent {
     ScrollDown,
 }
 
+impl InteractionEvent {
+    /// The configured action it runs, if there is one.
+    pub(crate) fn trigger(&self) -> Option<crate::config::ActionTrigger> {
+        use crate::config::ActionTrigger;
+        match self {
+            Self::Clicked => Some(ActionTrigger::Click),
+            Self::RightClicked(_) => Some(ActionTrigger::RightClick),
+            Self::ScrollUp => Some(ActionTrigger::ScrollUp),
+            Self::ScrollDown => Some(ActionTrigger::ScrollDown),
+            Self::Activated(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct ModuleInteractionProfile {
     pub primary_activation: bool,
@@ -749,7 +763,7 @@ fn script_ctor(mc: &crate::config::ModuleConfig) -> anyhow::Result<Box<dyn Modul
         ModuleParams::Script(cfg) => Ok(Box::new(script::ScriptModule::new_with_content_rotation(
             ModuleId::new(&mc.name),
             cfg.command.clone(),
-            cfg.interval,
+            cfg.mode,
             cfg.format.clone(),
             cfg.content_rotation,
         ))),

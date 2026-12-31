@@ -12,7 +12,7 @@ use super::fields;
 pub(super) fn parse(
     node: &KdlNode,
     _idx: usize,
-    _module_type: &str,
+    scope: &str,
     module_ctx: &ParseCtx,
     command_policy: &CommandPolicy,
 ) -> ConfigResult<ModuleActionsConfig> {
@@ -33,6 +33,7 @@ pub(super) fn parse(
         let action_ctx = module_ctx.child("actions").child(action_name);
         let trigger = parse_trigger(
             action_name,
+            scope,
             &module_ctx.child("actions").index(action_idx),
             action,
         )?;
@@ -50,17 +51,25 @@ pub(super) fn parse(
     Ok(config)
 }
 
-fn parse_trigger(name: &str, ctx: &ParseCtx, node: &KdlNode) -> ConfigResult<ActionTrigger> {
+/// `scope` is the module's type, or `bar`, whose own area has no scroll actions.
+fn parse_trigger(
+    name: &str,
+    scope: &str,
+    ctx: &ParseCtx,
+    node: &KdlNode,
+) -> ConfigResult<ActionTrigger> {
     match name {
         "click" => Ok(ActionTrigger::Click),
         "right-click" => Ok(ActionTrigger::RightClick),
+        "scroll-up" if scope != "bar" => Ok(ActionTrigger::ScrollUp),
+        "scroll-down" if scope != "bar" => Ok(ActionTrigger::ScrollDown),
         other if crate::surface::input::parse_keybind(other).is_some() => {
             Ok(ActionTrigger::Key(other.to_string()))
         }
         other => Err(ctx.node_err(
             node,
             format!("unknown action trigger {other:?}"),
-            Some("expected `click`, `right-click`, or a keybind such as `Ctrl+E`".into()),
+            Some("expected `click`, `right-click`, `scroll-up`, `scroll-down`, or a keybind such as `Ctrl+E`".into()),
         )),
     }
 }

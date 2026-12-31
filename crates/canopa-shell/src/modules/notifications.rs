@@ -3,13 +3,12 @@ use super::render::ModuleRender;
 use super::view::{IconLabel, IconLabelLayout};
 use crate::app::{Message, messages::ModuleRuntimeEvent};
 use crate::config::{NotificationsConfig, Style};
-use crate::file_events::FileEvents;
 use crate::modules::data_source::{
     ModuleDataSourceIdentity, ModuleDataSourceMapper, ModuleDataSourceState, ModuleInstanceOutcome,
 };
 use crate::modules::{Module, ModuleId, ModuleKind, ModuleState};
 use canopa_notify_client::{DoNotDisturbReason, Summary, SummarySubscription, Suppression};
-use std::time::Duration;
+use canopa_shell::file_events::Retry;
 
 /// "Until 08:00", "Scheduled until 07:00" or "Until turned off", in local time.
 fn dnd_detail(summary: &Summary) -> Option<String> {
@@ -371,18 +370,10 @@ async fn connect() -> Option<(SummarySubscription, Summary)> {
     SummarySubscription::connect(&socket).await.ok()
 }
 
-/// Notify creates its socket when it starts. The timer covers a socket that
-/// exists before Notify accepts on it, and backs off while nothing changes.
 async fn wait_for_notify() -> (SummarySubscription, Summary) {
-    const FIRST_RETRY: Duration = Duration::from_secs(1);
-    const LAST_RETRY: Duration = Duration::from_secs(60);
-    let mut socket = FileEvents::new(canopa_notify_client::default_socket().ok());
-    let mut retry = FIRST_RETRY;
+    let mut notify = Retry::new(canopa_notify_client::default_socket().ok());
     loop {
-        retry = match tokio::time::timeout(retry, socket.changed()).await {
-            Ok(()) => FIRST_RETRY,
-            Err(_) => (retry * 2).min(LAST_RETRY),
-        };
+        notify.wait().await;
         if let Some(connected) = connect().await {
             return connected;
         }

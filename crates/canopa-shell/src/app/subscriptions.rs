@@ -59,7 +59,10 @@ impl App {
             iced::Subscription::none()
         };
 
-        let needs_dbus = needs_system_dbus || needs_session_dbus || needs_wireplumber;
+        let needs_dbus = needs_system_dbus
+            || needs_session_dbus
+            || needs_wireplumber
+            || self.panels.need_system_bus();
         let dbus_sub = if needs_dbus {
             crate::dbus::dbus_init_subscription()
         } else {

@@ -8,7 +8,6 @@ pub enum Command {
     LauncherExtension(String, Option<String>),
     /// `--app-scope`: start an application in its own named systemd scope.
     AppScope(crate::command::app_scope::Request),
-    HardwarePanel(String),
     Reload,
     /// `lock [--swaylock]`.
     Lock {
@@ -270,20 +269,6 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Command {
                     None
                 };
                 special_mode = Some(Command::LauncherExtension(mode, template));
-            }
-            "--hardware-panel" => {
-                if special_mode.is_some() {
-                    return Command::UsageError("choose one command mode".into());
-                }
-                let Some(name) = args
-                    .next()
-                    .filter(|name| matches!(name.as_str(), "bluetooth" | "power" | "privacy"))
-                else {
-                    return Command::UsageError(
-                        "--hardware-panel requires bluetooth, power or privacy".into(),
-                    );
-                };
-                special_mode = Some(Command::HardwarePanel(name));
             }
             "--check-config" => check_config = true,
             "--show-source" => configuration.show_source = true,

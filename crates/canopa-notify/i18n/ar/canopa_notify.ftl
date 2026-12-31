@@ -57,10 +57,7 @@ notify-center-group-by-app = تجميع حسب التطبيق
 notify-center-timeline = إظهار الترتيب الزمني
 notify-center-action-too-large = يتجاوز أحد إجراءات الإشعارات المخزّنة حد العرض.
 notify-center-item-too-large = يتجاوز أحد الإشعارات المخزّنة حد العرض.
-notify-center-daemon-unavailable = خدمة Canopa Notify غير متاحة على { $socket }: { $error }
-notify-center-stream-invalid = انتهى بث مركز الإشعارات بإطار غير صالح أو غير مكتمل؛ أعد فتح اللوحة.
 notify-center-too-many-subscriptions = اشتراكات كثيرة جدًا في مركز الإشعارات؛ أغلق لوحة ثم أعد المحاولة.
-notify-center-too-large = يتجاوز مركز الإشعارات حد العرض البالغ 1 MiB؛ استخدم عناصر التحكم في سجل الإشعارات.
 
 ## Delivery choices: per-application options in the Center.
 

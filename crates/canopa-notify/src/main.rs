@@ -57,7 +57,6 @@ struct Cli {
 enum Command {
     Daemon(DaemonArgs),
     Ctl(CtlArgs),
-    PanelProvider(PanelProviderArgs),
     CheckConfig(CheckConfigArgs),
 }
 
@@ -166,15 +165,6 @@ enum DndCommand {
 }
 
 #[derive(Parser)]
-struct PanelProviderArgs {
-    /// `canopa-v5` carries activation tokens; `canopa-v4` stays for existing hosts.
-    #[arg(long, value_enum, default_value = "canopa-v5")]
-    protocol: control_adapters::PanelProtocol,
-    #[arg(long)]
-    socket: Option<PathBuf>,
-}
-
-#[derive(Parser)]
 struct CheckConfigArgs {
     #[arg(long, conflicts_with_all = ["canopa_config", "defaults"])]
     config: Option<PathBuf>,
@@ -274,7 +264,6 @@ async fn run() -> anyhow::Result<()> {
             startup_trace::phase("control-finished");
             result
         }
-        Command::PanelProvider(args) => run_panel_provider(args),
     }
 }
 
@@ -608,10 +597,6 @@ async fn run_ctl(mut args: CtlArgs) -> anyhow::Result<()> {
     }
     let request = ctl_command_request(&args.command)?;
     control_adapters::run_ctl(&resolve_socket(args.socket)?, request).await
-}
-
-fn run_panel_provider(args: PanelProviderArgs) -> anyhow::Result<()> {
-    control_adapters::run_panel_provider(&resolve_socket(args.socket)?, args.protocol)
 }
 
 fn control_request_for_ctl(command: &CtlCommand) -> control_adapters::CtlRequest {

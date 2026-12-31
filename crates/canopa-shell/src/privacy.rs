@@ -1,13 +1,10 @@
 //! Who records right now: the bar's indicators and their panel.
 //!
 //! The Shell follows PipeWire, cameras opened directly and Niri's screen
-//! recordings, and offers the result as `org.canopa.Shell.Privacy` so the panel
-//! provider shows when each recording began. Every source reports its changes;
-//! nothing is polled.
+//! recordings. Every source reports its changes; nothing is polled.
 use canopa_apps::DesktopApplication;
 use canopa_services::recording::{self, Reader, Recording};
 use niri_ipc::{Cast, CastKind, CastTarget};
-use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     time::{SystemTime, UNIX_EPOCH},
@@ -16,12 +13,8 @@ use tokio::sync::watch;
 
 pub use canopa_services::recording::Kind;
 
-pub const SERVICE: &str = "org.canopa.Shell.Privacy";
-pub const PATH: &str = "/org/canopa/Shell/Privacy";
-pub const INTERFACE: &str = "org.canopa.Shell.Privacy";
-
 /// One application using one kind of source.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Use {
     pub kind: Kind,
     /// Empty when nothing names the program.
@@ -36,8 +29,7 @@ pub struct Use {
     pub cast: Option<u64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// A connector, such as `DP-1`.
     Output(String),
@@ -63,32 +55,8 @@ impl Use {
     }
 }
 
-struct Service(watch::Receiver<Vec<Use>>);
-
-#[zbus::interface(name = "org.canopa.Shell.Privacy")]
-impl Service {
-    /// The uses as JSON.
-    #[zbus(property)]
-    fn uses(&self) -> zbus::fdo::Result<String> {
-        serde_json::to_string(&*self.0.borrow())
-            .map_err(|error| zbus::fdo::Error::Failed(error.to_string()))
-    }
-}
-
 /// Follow every source, until `sender` closes.
 pub async fn run(sender: watch::Sender<Vec<Use>>) {
-    let connection = async {
-        zbus::connection::Builder::session()?
-            .serve_at(PATH, Service(sender.subscribe()))?
-            .name(SERVICE)?
-            .build()
-            .await
-    }
-    .await
-    .inspect_err(|error| {
-        tracing::warn!(target: "canopa_shell::privacy", %error, "recording panel unavailable");
-    })
-    .ok();
     let mut graph = recording::watch();
     let (cameras_sender, mut cameras) = watch::channel(Vec::new());
     let watching = async {
@@ -107,15 +75,12 @@ pub async fn run(sender: watch::Sender<Vec<Use>>) {
         let found = names
             .resolve(gather(&sources, &casts, recording::program))
             .await;
-        let changed = sender.send_if_modified(|current| {
+        sender.send_if_modified(|current| {
             let found = with_start(found, current, now());
             let changed = *current != found;
             *current = found;
             changed
         });
-        if changed && let Some(connection) = &connection {
-            announce(connection).await;
-        }
         loop {
             let relevant = tokio::select! {
                 () = &mut watching => false,
@@ -129,21 +94,6 @@ pub async fn run(sender: watch::Sender<Vec<Use>>) {
             }
         }
     }
-}
-
-async fn announce(connection: &zbus::Connection) {
-    let Ok(service) = connection
-        .object_server()
-        .interface::<_, Service>(PATH)
-        .await
-    else {
-        return;
-    };
-    let _ = service
-        .get()
-        .await
-        .uses_changed(service.signal_emitter())
-        .await;
 }
 
 fn now() -> u64 {

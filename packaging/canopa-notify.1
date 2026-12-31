@@ -17,10 +17,6 @@ canopa-notify \- Wayland desktop notifications and local notification history
 .RB [ --socket " PATH"]
 .I COMMAND
 .br
-.B canopa-notify panel-provider
-.RB [ --socket " PATH"]
-.RB [ --protocol " canopa-v5|canopa-v4"]
-.br
 .B canopa-notify check-config
 .RB [ --config " PATH" | --canopa-config " PATH" | --defaults ]
 .RB [ --show-source ]
@@ -29,7 +25,7 @@ Canopa Notify implements the freedesktop Desktop Notifications service. In servi
 mode it owns org.freedesktop.Notifications and
 org.freedesktop.impl.portal.desktop.canopa.notify (the Notification portal backend,
 version 2) on the session bus, shows banners that never take keyboard focus, and
-serves the Notification Center hosted by Canopa Shell. Service mode requires a
+serves the Notification Center that Canopa Shell draws. Service mode requires a
 Wayland session with the wlr layer-shell protocol.
 .PP
 Headless mode shows nothing and is meant for tests and development. It does not
@@ -56,11 +52,6 @@ a shared Canopa file; without either, the configuration is discovered.
 .TP
 .B ctl
 Send one command to the running daemon. It never starts the daemon.
-.TP
-.B panel-provider
-Serve the Notification Center to a panel host over stdin and stdout. The default
-protocol is canopa-v5, which Canopa Shell's built-in Center uses; canopa-v4
-remains for existing hosts and cannot carry activation tokens.
 .TP
 .B check-config
 Validate the notifications namespace without starting a service and print one JSON
@@ -140,7 +131,7 @@ per-application preferences. The fallback is ~/.local/state/canopa-notify/histor
 Back it up while the daemon is stopped.
 .TP
 .I $XDG_RUNTIME_DIR/canopa-notify/control.sock
-Default control socket for daemon, ctl and panel-provider when --socket is omitted.
+Default control socket for daemon and ctl when --socket is omitted.
 XDG_RUNTIME_DIR must be an absolute path.
 .TP
 .I /usr/lib/systemd/user/canopa-notify.service

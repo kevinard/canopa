@@ -5,7 +5,7 @@ interface and the Notification portal (version 2). It shows banners that never t
 keyboard focus, applies Do Not Disturb, per-application rules and sounds, keeps a
 local SQLite history, and serves the Notification Center hosted by Canopa Shell.
 
-The `canopa-notify` program has four modes: `daemon`, `ctl`, `panel-provider` and
+The `canopa-notify` program has three modes: `daemon`, `ctl` and
 `check-config`. See `man canopa-notify` ([source](../../packaging/canopa-notify.1)).
 
 ## Documentation

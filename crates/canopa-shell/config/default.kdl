@@ -55,14 +55,15 @@ menus {
 }
 
 // ─── External Panel Providers ────────────────────────────────────────────────
-// Named out-of-process providers can own rich panel content while Canopa Shell owns
-// the panel window, styling, focus, and input routing. Open them from actions
-// with `open-provider "name"`. Built-in providers do not need declarations.
+// An external program can own a panel's content while Canopa Shell owns the
+// panel window, styling, focus, and input routing. Open it from actions with
+// `open-provider "name"`. The built-in panels do not need declarations, and a
+// `script` module with `stream #true` can draw its own panel.
 // See docs/shell/external-panel-providers.md.
 // panel-providers {
-//     provider "wifi" {
+//     provider "trains" {
 //         command {
-//             argv "canopa-wifi-provider"
+//             argv "train-times"
 //         }
 //     }
 // }

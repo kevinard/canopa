@@ -89,6 +89,11 @@ pub fn script_default() -> Option<FormatTemplate> {
     None
 }
 
+/// The tooltip a streaming script sent, which replaces the configured one.
+pub fn sent_script() -> Option<FormatTemplate> {
+    Some(template("{tooltip}", &["tooltip"]))
+}
+
 pub fn tray_default() -> Option<FormatTemplate> {
     Some(template("{title}", &["title", "description"]))
 }
@@ -116,6 +121,7 @@ mod tests {
         let _ = super::workspaces_default();
         let _ = super::button_default();
         let _ = super::script_default();
+        let _ = super::sent_script();
         let _ = super::tray_default();
     }
 }

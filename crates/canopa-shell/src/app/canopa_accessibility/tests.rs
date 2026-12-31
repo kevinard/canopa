@@ -446,41 +446,36 @@ registry=$!
 }
 
 async fn content(session: &mut CanopaSession, fourth: &str) -> CanopaSnapshot {
-    let content = serde_json::json!({
-        "type": "replace_content", "protocol_version": 4,
-        "content": { "title": "Notifications", "error": null, "actions": [],
-            "sections": [{ "id": "mail", "title": "Mail", "controls": [],
-                "items": [{ "id": "message", "title": "New message", "body": "Before image Chart alternative After image",
-                    "attribution": {"label":"Mail source"},
-                    "slider": {"key":"numeric", "label":"Test level", "min":0, "max":100, "step":1, "value":40, "unit":"%"},
-                    "rich_body": {"segments": [
-                        {"kind": "text", "text": "Before image", "style": {"bold": false, "italic": false, "underline": false}},
-                        {"kind": "image", "image": {"source": {"kind": "local_path", "path": "/missing-chart.png"}, "alt": "Chart alternative"}},
-                        {"kind": "text", "text": "After image", "style": {"bold": false, "italic": false, "underline": false}},
-                        {"kind":"link", "uri":"https://example.org/page", "action":{"key":"body-link", "label":"Read online", "value":"link-revision"}, "style":{"bold":true,"italic":false,"underline":false}}
-                    ]},
-                    "metadata": [{"key": "flag", "label": "Unread", "value": ""}], "actions": [
-                        {"key": "first", "label": "First action", "value": null},
-                        {"key": "second", "label": "Second action", "value": null},
-                        {"key": "third", "label": "Third action", "value": null},
-                        {"key": "opaque/α", "label": fourth, "value": "revision-bound"}
-                    ]
-                },
-                {"id":"x", "title":"Rich identity", "rich_body":{"segments":[
-                    {"kind":"text", "text":"Rich identity body", "style":{"bold":false,"italic":false,"underline":false}}
-                ]}, "metadata":[], "actions":[]},
-                {"id":"x/0", "title":"Plain identity", "body":"Plain identity body", "metadata":[], "actions":[]},
-                {"id":"styled", "title":"Styled identity", "body":"Obsolete plain fallback",
-                 "styled_body":{"runs":[{"text":"Styled body only", "style":{"bold":true,"italic":false,"underline":false}}]},
-                 "metadata":[], "actions":[]}
+    let content = serde_json::json!({ "title": "Notifications", "error": null, "actions": [],
+        "sections": [{ "id": "mail", "title": "Mail", "controls": [],
+            "items": [{ "id": "message", "title": "New message", "body": "Before image Chart alternative After image",
+                "attribution": {"label":"Mail source"},
+                "slider": {"key":"numeric", "label":"Test level", "min":0, "max":100, "step":1, "value":40, "unit":"%"},
+                "rich_body": {"segments": [
+                    {"kind": "text", "text": "Before image", "style": {"bold": false, "italic": false, "underline": false}},
+                    {"kind": "image", "image": {"source": {"kind": "local_path", "path": "/missing-chart.png"}, "alt": "Chart alternative"}},
+                    {"kind": "text", "text": "After image", "style": {"bold": false, "italic": false, "underline": false}},
+                    {"kind":"link", "uri":"https://example.org/page", "action":{"key":"body-link", "label":"Read online", "value":"link-revision"}, "style":{"bold":true,"italic":false,"underline":false}}
+                ]},
+                "metadata": [{"key": "flag", "label": "Unread", "value": ""}], "actions": [
+                    {"key": "first", "label": "First action", "value": null},
+                    {"key": "second", "label": "Second action", "value": null},
+                    {"key": "third", "label": "Third action", "value": null},
+                    {"key": "opaque/α", "label": fourth, "value": "revision-bound"}
                 ]
-            }]
-        }
+            },
+            {"id":"x", "title":"Rich identity", "rich_body":{"segments":[
+                {"kind":"text", "text":"Rich identity body", "style":{"bold":false,"italic":false,"underline":false}}
+            ]}, "metadata":[], "actions":[]},
+            {"id":"x/0", "title":"Plain identity", "body":"Plain identity body", "metadata":[], "actions":[]},
+            {"id":"styled", "title":"Styled identity", "body":"Obsolete plain fallback",
+             "styled_body":{"runs":[{"text":"Styled body only", "style":{"bold":true,"italic":false,"underline":false}}]},
+             "metadata":[], "actions":[]}
+            ]
+        }]
     });
-    let mut bytes = serde_json::to_vec(&content).unwrap();
-    bytes.push(b'\n');
     session
-        .read_content(&mut tokio::io::BufReader::new(bytes.as_slice()))
+        .prepare(serde_json::from_value(content).unwrap())
         .await
         .unwrap()
 }

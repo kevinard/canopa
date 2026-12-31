@@ -10,25 +10,7 @@ pub const SERVICE: &str = "org.canopa.Shell.Media";
 pub const PATH: &str = "/org/canopa/Shell/Media";
 pub const INTERFACE: &str = "org.canopa.Shell.Media";
 
-#[cfg(feature = "desktop")]
 mod artwork;
-/// The headless provider build shows no pictures.
-#[cfg(not(feature = "desktop"))]
-mod artwork {
-    pub(super) struct Artwork;
-    impl Artwork {
-        pub(super) fn new(_: Option<std::path::PathBuf>) -> Self {
-            Self
-        }
-        pub(super) fn follow(&mut self, _: Option<&std::sync::Arc<str>>) {}
-        pub(super) fn path(&self) -> Option<&str> {
-            None
-        }
-        pub(super) async fn fetched(&mut self) {
-            std::future::pending().await
-        }
-    }
-}
 
 pub use canopa_widgets::media::{Operation, Player, PlayerId, Request, Snapshot};
 

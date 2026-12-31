@@ -4,7 +4,7 @@ use super::super::actions;
 use super::super::error::ParseCtx;
 use super::super::fields;
 use super::formats;
-use crate::config::{CommandPolicy, ConfigResult, ScriptConfig};
+use crate::config::{CommandPolicy, ConfigResult, FormatConfig, ScriptConfig, ScriptMode, states};
 
 pub(super) fn parse(
     node: &KdlNode,
@@ -26,6 +26,7 @@ pub(super) fn parse(
             "type",
             "command",
             "interval",
+            "stream",
             "actions",
             "format",
             "expanded-format",
@@ -38,6 +39,7 @@ pub(super) fn parse(
             "type",
             "command",
             "interval",
+            "stream",
             "actions",
             "format",
             "expanded-format",
@@ -58,21 +60,41 @@ pub(super) fn parse(
     let interval = fields::field(children, ctx, "interval")
         .optional()
         .help("use `interval 5` for a five-second polling interval")
-        .u64_min(1)
-        .unwrap_or(5)?;
+        .u64_min(1);
+    let streams = fields::field(children, ctx, "stream").optional().bool();
+    let mode = match (streams.unwrap_or(false)?, interval.transpose()?) {
+        (false, interval) => ScriptMode::Polled {
+            interval: interval.unwrap_or(5),
+        },
+        (true, None) => ScriptMode::Streaming,
+        (true, Some(_)) => {
+            return Err(ctx.child("interval").node_err(
+                node,
+                "`interval` and `stream` cannot both be set",
+                Some("a streaming command decides when to send an update".into()),
+            ));
+        }
+    };
 
     let _ = idx;
-    let (format, tooltip) = formats::parse_format_and_tooltip_ctx(
+    let allowed_states = match mode {
+        ScriptMode::Polled { .. } => states::EMPTY,
+        ScriptMode::Streaming => states::ANY,
+    };
+    let (mut format, tooltip) = formats::parse_format_and_tooltip_ctx(
         children,
         ctx,
-        &["icon", "value", "output"],
-        crate::config::states::EMPTY,
+        ScriptConfig::PLACEHOLDERS,
+        allowed_states,
     )?;
+    if mode == ScriptMode::Streaming && format == FormatConfig::default() {
+        format = ScriptConfig::streaming_format();
+    }
     let content_rotation = formats::parse_content_rotation_ctx(children, ctx)?;
 
     Ok(ScriptConfig {
         command,
-        interval,
+        mode,
         format,
         content_rotation,
         tooltip,

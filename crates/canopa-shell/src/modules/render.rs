@@ -105,7 +105,7 @@ pub trait ModuleRender: Send + Sync {
         match state {
             ModuleState::Empty | ModuleState::Unavailable => false,
             ModuleState::FocusedWindow(state) => state.window.is_some(),
-            ModuleState::Script(state) => !state.output.trim().is_empty(),
+            ModuleState::Script(state) => !state.text.trim().is_empty(),
             _ => true,
         }
     }

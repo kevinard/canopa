@@ -2,7 +2,6 @@
 pub enum ProtocolError {
     FrameTooLarge,
     FrameTooShort,
-    MissingMagic,
     Json(String),
     Io(String),
     IncompatibleVersion(u32),
@@ -15,7 +14,6 @@ impl std::fmt::Display for ProtocolError {
         match self {
             Self::FrameTooLarge => write!(f, "external panel provider frame is too large"),
             Self::FrameTooShort => write!(f, "external panel provider frame is incomplete"),
-            Self::MissingMagic => write!(f, "missing external panel provider frame magic"),
             Self::Json(err) => write!(f, "invalid external panel provider JSON: {err}"),
             Self::Io(err) => write!(f, "external panel provider I/O failed: {err}"),
             Self::IncompatibleVersion(version) => {
