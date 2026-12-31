@@ -192,7 +192,8 @@ Banners are Iced layer-shell surfaces that never take keyboard focus
 - Banner input asks for an `xdg_activation_v1` token on the banner window, from
   the serial of the input it received there (100 ms budget) before publishing `ActivationToken` and `ActionInvoked`.
 - Banners expose AT-SPI semantics through AccessKit; the first displayed revision
-  is announced politely once.
+  is announced politely once. The messages each frame sends for this redraw nothing;
+  otherwise a banner would draw nonstop while it shows.
 - If the renderer stops after startup, status reports it and notifications are
   still received and listed in the Center. Once a display with an output is
   available, the daemon exits with a failure status and systemd starts a new one

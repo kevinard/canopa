@@ -270,6 +270,25 @@ impl Message {
         }
     }
 
+    /// The surfaces to draw again after this message: all of them, except for
+    /// those that a frame itself sends. Drawing for these would send more.
+    pub(crate) fn redraw_scope(&self) -> iced_exwlshell::redraw::Scope {
+        use iced_exwlshell::{
+            actions::{ExWlShellCustomAction::BlurOptionChange, ExWlShellCustomActionWithId},
+            redraw::Scope,
+        };
+        match self {
+            Message::CanopaAccessibilityFrame(_)
+            | Message::CanopaAccessibilityBounds { .. }
+            | Message::Glass { .. } => Scope::None,
+            // The new blur region takes effect with the surface's next commit.
+            Message::LayerShell(ExWlShellCustomActionWithId(Some(window), BlurOptionChange(_))) => {
+                Scope::Window(*window)
+            }
+            _ => Scope::All,
+        }
+    }
+
     fn diagnostic_label(&self) -> &'static str {
         match self {
             Message::Surface(event) => event.diagnostic_label(),
@@ -858,6 +877,31 @@ mod tests {
                 time: "12:00".into(),
                 date: "Wed 23 Sep".into(),
             }),
+        );
+    }
+
+    /// Each of these comes from drawing; drawing for it would never end.
+    #[test]
+    fn what_a_frame_sends_redraws_nothing() {
+        let window = test_wid();
+        for message in [
+            Message::CanopaAccessibilityFrame(window),
+            Message::CanopaAccessibilityBounds {
+                window,
+                generation: None,
+                bounds: Default::default(),
+            },
+        ] {
+            assert_eq!(
+                message.redraw_scope(),
+                iced_exwlshell::redraw::Scope::None,
+                "{}",
+                message.diagnostic_label()
+            );
+        }
+        assert_eq!(
+            Message::PerfReport.redraw_scope(),
+            iced_exwlshell::redraw::Scope::All
         );
     }
 

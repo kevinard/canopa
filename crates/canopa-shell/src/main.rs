@@ -561,6 +561,7 @@ fn try_main(request: &canopa_config::Request) -> Result<(), AppError> {
     .theme(|_: &App, _| theme::current())
     .style(App::style)
     .subscription(App::subscription)
+    .redraw_scope(app::Message::redraw_scope)
     .run()
     .map_err(|e| AppError::Other(anyhow::Error::from(e)))
 }
