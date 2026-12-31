@@ -26,9 +26,9 @@ pub struct CanopaSnapshot {
     /// earlier text, so it no longer shows.
     edited: std::collections::HashSet<(String, String)>,
     submission_error: Option<SubmissionFeedback>,
-    /// The field opened after the content shown before, even when that content
-    /// had one with the same item and key: it was closed in between.
-    pub reopened: bool,
+    /// The inputs opened after the content shown before, by item and key, even
+    /// when that content had them too: they were closed in between.
+    pub reopened: std::collections::HashSet<(String, String)>,
     /// Counts the host's own changes (typing, reveal), which redraw and
     /// re-describe the content without a new generation.
     local_revision: u64,
@@ -454,8 +454,15 @@ impl CanopaSnapshot {
         self.local_revision += 1;
     }
 
-    pub fn clear_submission_error(&mut self) {
-        self.submission_error = None;
+    /// Forget a field kept by
+    /// [`retain_unavailable_input`](Self::retain_unavailable_input), with its
+    /// text: the next content may have a field of the same name.
+    pub fn dismiss_unavailable_input(&mut self) {
+        if let Some(feedback) = self.submission_error.take() {
+            let input = (feedback.item, feedback.key);
+            self.drafts.0.remove(&input);
+            self.revealed.remove(&input);
+        }
     }
 
     /// A replacement retired a field while it was being submitted. Keep its
@@ -511,12 +518,15 @@ impl CanopaSnapshot {
                     controls: Vec::new(),
                 });
         }
+        let mut reopened = std::mem::take(&mut self.reopened);
+        reopened.remove(&(item.to_owned(), key.to_owned()));
         *self = Self::assemble(
             std::mem::take(&mut self.content),
             self.generation,
             std::mem::take(&mut self.images),
             std::mem::take(&mut self.icons),
         );
+        self.reopened = reopened;
     }
 
     pub fn unavailable_input_cancel_id(&self) -> Option<String> {
@@ -671,26 +681,27 @@ impl CanopaSnapshot {
         ))
     }
 
+    /// Whether an input was open in the content before this one, and in all
+    /// the content skipped since.
+    pub fn continues_input(&self, item: &str, key: &str) -> bool {
+        self.contains_input(item, key)
+            && !self.reopened.contains(&(item.to_owned(), key.to_owned()))
+    }
+
     /// Keep drafts whose item and input remain after a replacement.
     pub fn preserve_drafts_from(&mut self, previous: &Self) {
-        if self.reopened {
-            return;
-        }
         let kept: HashMap<_, _> = previous
             .drafts
             .0
             .iter()
-            .filter(|((item, key), _)| {
-                self.inputs()
-                    .any(|(candidate, input)| candidate.id == *item && input.key == *key)
-            })
+            .filter(|((item, key), _)| self.continues_input(item, key))
             .map(|(key, text)| (key.clone(), text.clone()))
             .collect();
         self.drafts = Drafts(kept);
         if let Some(feedback) = &previous.submission_error
             && self.submission_error.is_none()
             && !feedback.unavailable
-            && self.contains_input(&feedback.item, &feedback.key)
+            && self.continues_input(&feedback.item, &feedback.key)
             && !self.can_submit(&feedback.item, &feedback.key)
         {
             self.submission_error = Some(feedback.clone());
@@ -699,10 +710,7 @@ impl CanopaSnapshot {
         let revealed = previous
             .revealed
             .iter()
-            .filter(|(item, key)| {
-                self.inputs()
-                    .any(|(candidate, input)| candidate.id == *item && input.key == *key)
-            })
+            .filter(|(item, key)| self.continues_input(item, key))
             .cloned()
             .collect();
         self.revealed = revealed;
@@ -713,14 +721,15 @@ impl CanopaSnapshot {
     pub fn input_to_focus(&self, previous: Option<&Self>) -> Option<(String, String)> {
         self.inputs()
             .find(|(item, input)| {
-                previous.filter(|_| !self.reopened).is_none_or(|previous| {
-                    !previous.inputs().any(|(before, earlier)| {
-                        before.id == item.id
-                            && earlier.key == input.key
-                            && earlier.error == input.error
-                            && previous.input_unavailable(&item.id, &input.key)
-                                == self.input_unavailable(&item.id, &input.key)
-                    })
+                previous.is_none_or(|previous| {
+                    !self.continues_input(&item.id, &input.key)
+                        || !previous.inputs().any(|(before, earlier)| {
+                            before.id == item.id
+                                && earlier.key == input.key
+                                && earlier.error == input.error
+                                && previous.input_unavailable(&item.id, &input.key)
+                                    == self.input_unavailable(&item.id, &input.key)
+                        })
                 })
             })
             .map(|(item, input)| (item.id.clone(), input.key.clone()))
@@ -771,7 +780,7 @@ impl CanopaSnapshot {
             revealed: Default::default(),
             edited: Default::default(),
             submission_error: None,
-            reopened: false,
+            reopened: Default::default(),
             local_revision: 0,
         };
         let mut affordances = Vec::new();
@@ -969,7 +978,7 @@ impl CanopaSession {
                     .open_since
                     .get(key)
                     .copied()
-                    .filter(|_| !snapshot.reopened)
+                    .filter(|_| !snapshot.reopened.contains(key))
                     .unwrap_or(generation);
                 (key.clone(), since)
             })

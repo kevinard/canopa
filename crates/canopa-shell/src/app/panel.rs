@@ -1387,7 +1387,7 @@ impl App {
     /// A status icon that opens Quick settings from the bar leads, inside Quick
     /// settings, to its own detail: Sound to the audio provider, Wi-Fi to the
     /// network's provider, media to the media provider.
-    fn quick_settings_action(
+    pub(super) fn quick_settings_action(
         &self,
         target: &crate::modules::ModuleId,
         action: crate::config::PanelAction,

@@ -13,7 +13,7 @@ use canopa_panel_protocol::{
     InteractionEvent, InteractionTarget, PanelInput, ProtocolError,
     v5::{Content, FormEvent, HostMessage, Interaction, Response, Session, Update},
 };
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 use tokio::sync::{mpsc, watch};
 
 /// What a panel shows now.
@@ -34,10 +34,12 @@ pub enum Published {
 pub struct Frame {
     pub response: Response,
     pub assets: PreparedAssets,
-    /// The revision that opened the field a rich panel shows. The shell may
+    /// Counts the frames of this panel, across restarts of its owner.
+    pub serial: u64,
+    /// The frame that opened each field, by item and input key. The shell may
     /// skip frames, and what was typed belongs to a field only while it stays
     /// open in every one of them.
-    pub input_since: Option<u64>,
+    pub inputs: HashMap<(String, String), u64>,
 }
 
 /// The shell's end.
@@ -68,21 +70,66 @@ impl Link {
 pub struct Host {
     session: Session,
     revision: u64,
-    input: Option<OpenInput>,
+    /// The last [`Frame::serial`].
+    serial: u64,
+    /// The open fields, by item and input key.
+    inputs: HashMap<(String, String), OpenInput>,
     /// The content installed last, unless an event arrived since: an answer
     /// is published even when it repeats what is shown.
     settled: Option<Content>,
     events: mpsc::UnboundedReceiver<HostMessage>,
     content: watch::Sender<Published>,
-    decoding: Option<tokio::task::JoinHandle<()>>,
+    decoder: Option<Decoder>,
 }
 
-/// The field a rich panel shows, and the revision that opened it. A panel
-/// shows at most one at a time.
+/// A field of a rich panel, and the frame and revision that opened it.
 struct OpenInput {
-    item: String,
     field: PanelInput,
-    since: u64,
+    frame: u64,
+    revision: u64,
+}
+
+/// Decodes the pictures of one frame at a time, then of the latest one, so
+/// that frames coming faster than that still show.
+struct Decoder {
+    frames: watch::Sender<Frame>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Decoder {
+    fn start(frame: Frame, content: watch::Sender<Published>) -> Self {
+        let (frames, next) = watch::channel(frame);
+        Self {
+            frames,
+            task: tokio::spawn(decode(next, content)),
+        }
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn decode(mut frames: watch::Receiver<Frame>, content: watch::Sender<Published>) {
+    loop {
+        let mut frame = frames.borrow_and_update().clone();
+        if let Content::Rich(rich) = &frame.response.content {
+            frame.assets = canopa_images::References::of(rich).decode().await;
+        }
+        content.send_if_modified(|shown| {
+            // Dropped meanwhile: what the panel shows is newer.
+            if frames.has_changed().is_err() {
+                return false;
+            }
+            *shown = Published::Content(Arc::new(frame));
+            true
+        });
+        if frames.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 /// What the person did with a panel.
@@ -129,11 +176,12 @@ pub fn link() -> (Link, Host) {
         Host {
             session: Session::default(),
             revision: 0,
-            input: None,
+            serial: 0,
+            inputs: HashMap::new(),
             settled: None,
             events,
             content,
-            decoding: None,
+            decoder: None,
         },
     )
 }
@@ -155,43 +203,46 @@ impl Host {
         }
     }
 
-    /// Show a response whose revision its owner already manages. An error is
-    /// a revision that does not follow the last one.
+    /// Show a decoded response whose revision its owner manages. An error is a
+    /// revision that does not follow the last one.
     pub fn relay(&mut self, response: Response) -> Result<(), ProtocolError> {
-        self.session.observe(response.clone())?;
+        self.session.follow(response.clone())?;
         self.show(response);
         Ok(())
     }
 
     /// Pictures are decoded first, off this task.
     fn show(&mut self, response: Response) {
-        self.stop_decoding();
+        self.serial += 1;
         self.revision = response.revision;
-        self.input = self.open_input(&response);
-        let input_since = self.input.as_ref().map(|open| open.since);
+        self.inputs = self.open_inputs(&response);
         let pictures = match &response.content {
             Content::Rich(content) => canopa_images::References::of(content),
             Content::Form(_) => Default::default(),
         };
-        let frame = move |assets| {
-            Published::Content(Arc::new(Frame {
-                response,
-                assets,
-                input_since,
-            }))
+        let frame = Frame {
+            response,
+            assets: PreparedAssets::default(),
+            serial: self.serial,
+            inputs: self
+                .inputs
+                .iter()
+                .map(|(key, open)| (key.clone(), open.frame))
+                .collect(),
         };
         if pictures.is_empty() {
-            self.content.send_replace(frame(PreparedAssets::default()));
-            return;
+            self.decoder = None;
+            self.content
+                .send_replace(Published::Content(Arc::new(frame)));
+        } else if let Some(decoder) = &self.decoder {
+            decoder.frames.send_replace(frame);
+        } else {
+            self.decoder = Some(Decoder::start(frame, self.content.clone()));
         }
-        let content = self.content.clone();
-        self.decoding = Some(tokio::spawn(async move {
-            content.send_replace(frame(pictures.decode().await));
-        }));
     }
 
     pub fn fail(&mut self, reason: String) {
-        self.stop_decoding();
+        self.decoder = None;
         self.settled = None;
         self.content.send_replace(Published::Failed(reason));
     }
@@ -199,18 +250,12 @@ impl Host {
     /// Forget what is shown, as a restarted owner has nothing to show yet and
     /// numbers its revisions anew.
     pub fn restart(&mut self) {
-        self.stop_decoding();
+        self.decoder = None;
         self.session = Session::default();
         self.revision = 0;
-        self.input = None;
+        self.inputs.clear();
         self.settled = None;
         self.content.send_replace(Published::Waiting);
-    }
-
-    fn stop_decoding(&mut self) {
-        if let Some(decoding) = self.decoding.take() {
-            decoding.abort();
-        }
     }
 
     /// The next message, or `None` once the shell drops the panel.
@@ -282,41 +327,41 @@ impl Host {
         else {
             return false;
         };
-        self.input.as_ref().is_some_and(|open| {
-            (open.since..self.revision).contains(revision)
-                && open.item == *id
-                && open.field.key == *action_key
-                && open.field.accepts(value)
-        })
+        self.inputs
+            .get(&(id.clone(), action_key.clone()))
+            .is_some_and(|open| {
+                (open.revision..self.revision).contains(revision) && open.field.accepts(value)
+            })
     }
 
-    fn open_input(&self, response: &Response) -> Option<OpenInput> {
+    fn open_inputs(&self, response: &Response) -> HashMap<(String, String), OpenInput> {
         let Content::Rich(content) = &response.content else {
-            return None;
+            return HashMap::new();
         };
         content
             .sections
             .iter()
             .flat_map(|section| &section.items)
-            .find_map(|item| {
+            .filter_map(|item| {
                 let field = item.input.as_ref()?;
-                let since = self
-                    .input
-                    .as_ref()
-                    .filter(|open| open.item == item.id && open.field.key == field.key)
-                    .map_or(response.revision, |open| open.since);
-                Some(OpenInput {
-                    item: item.id.clone(),
-                    field: field.clone(),
-                    since,
-                })
+                let key = (item.id.clone(), field.key.clone());
+                let (frame, revision) = self
+                    .inputs
+                    .get(&key)
+                    .map_or((self.serial, response.revision), |open| {
+                        (open.frame, open.revision)
+                    });
+                let field = field.clone();
+                Some((
+                    key,
+                    OpenInput {
+                        field,
+                        frame,
+                        revision,
+                    },
+                ))
             })
-    }
-}
-
-impl Drop for Host {
-    fn drop(&mut self) {
-        self.stop_decoding();
+            .collect()
     }
 }
 
@@ -415,6 +460,7 @@ pub(super) mod testing {
 mod tests {
     use super::{testing::Shell, *};
     use canopa_panel_protocol::{PanelAction, PanelContent, PanelItem, PanelSection};
+    use std::time::Duration;
 
     fn row(input: Option<PanelInput>) -> PanelContent {
         let mut content = PanelContent::new("Wi-Fi");
@@ -464,6 +510,82 @@ mod tests {
         shell.item(first, "home", "password", Some("test-password"));
         shell.close();
         assert_eq!(host.next().await, Some(Event::Close));
+    }
+
+    #[tokio::test]
+    async fn each_field_counts_the_frames_it_stayed_open() {
+        let field = |id: &str| {
+            let mut item = row(Some(PanelInput {
+                key: "code".into(),
+                label: "Code".into(),
+                max_bytes: 8,
+                ..Default::default()
+            }))
+            .sections
+            .remove(0)
+            .items
+            .remove(0);
+            item.id = id.into();
+            item
+        };
+        let fields = |ids: &[&str]| {
+            let mut content = row(None);
+            content.sections[0].items = ids.iter().map(|id| field(id)).collect();
+            content
+        };
+        let (link, mut host) = link();
+        host.publish(fields(&["one", "two"]));
+        host.publish(fields(&["one"]));
+        host.publish(fields(&["one", "two"]));
+        let content = link.content();
+        let Published::Content(frame) = &*content.borrow() else {
+            panic!("the last frame")
+        };
+        let since = |id: &str| frame.inputs[&(id.to_owned(), "code".to_owned())];
+        assert_eq!((since("one"), since("two"), frame.serial), (1, 3, 3));
+    }
+
+    #[tokio::test]
+    async fn frames_faster_than_their_pictures_still_show() {
+        // Large enough to take longer than the next frame.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("icon.png");
+        image::RgbaImage::from_pixel(1024, 1024, image::Rgba([9, 9, 9, 255]))
+            .save(&path)
+            .unwrap();
+        let picture = |title: &str| {
+            let mut content = row(None);
+            content.title = title.into();
+            content.sections[0].icon = Some(canopa_panel_protocol::PanelIcon::LocalPath {
+                path: path.to_str().unwrap().into(),
+            });
+            content
+        };
+        let (link, mut host) = link();
+        let content = link.content();
+        let mut shell = Shell::new(link);
+        // Another comes before each has its pictures, without an end.
+        let first = async {
+            for number in 0.. {
+                host.publish(picture(&format!("frame {number}")));
+                tokio::task::yield_now().await;
+                if matches!(&*content.borrow(), Published::Content(_)) {
+                    break;
+                }
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), first)
+            .await
+            .expect("one of them shows");
+        host.publish(picture("last"));
+        shell.rich(|content| content.title == "last").await;
+        host.publish(picture("late"));
+        tokio::task::yield_now().await;
+        // Without pictures it shows at once, and what was decoded comes late.
+        host.publish(row(None));
+        assert_eq!(shell.rich(|_| true).await.1.title, "Wi-Fi");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(shell.rich(|_| true).await.1.title, "Wi-Fi");
     }
 
     #[tokio::test]

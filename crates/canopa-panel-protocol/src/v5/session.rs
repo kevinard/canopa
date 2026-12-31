@@ -44,6 +44,12 @@ impl Session {
 
     pub fn observe(&mut self, response: Response) -> Result<(), ProtocolError> {
         response.encode()?;
+        self.follow(response)
+    }
+
+    /// [`observe`](Self::observe) a response that was decoded or observed
+    /// before, and so is known to be valid.
+    pub fn follow(&mut self, response: Response) -> Result<(), ProtocolError> {
         if let Some(old) = &self.current
             && (response.revision < old.revision
                 || (response.revision == old.revision

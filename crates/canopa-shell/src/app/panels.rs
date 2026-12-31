@@ -10,7 +10,7 @@ use iced::Task;
 use tokio::sync::watch;
 
 use super::{App, Message, messages::ModuleRuntimeEvent};
-use crate::config::{Config, ConfiguredCommand};
+use crate::config::{Config, ConfiguredCommand, PanelAction};
 use crate::external_panel::{PanelCatalog, PanelSource, process};
 use crate::modules::{
     ModuleEvent, ModuleId,
@@ -31,6 +31,8 @@ pub(super) struct Panels {
 
 struct Running {
     link: Link,
+    /// Whether it was started to run whether or not its panel is open.
+    kept: bool,
     /// What the bar module of a streaming process shows; `None` once it stops.
     module: Option<watch::Receiver<Option<ScriptState>>>,
 }
@@ -132,7 +134,7 @@ impl Panels {
             }
         };
         self.running
-            .insert(name.to_owned(), Running { link, module });
+            .insert(name.to_owned(), Running { link, kept, module });
         task
     }
 }
@@ -161,8 +163,18 @@ impl App {
     /// Decide which panels run from the start, for this configuration.
     pub(super) fn plan_panels(&mut self) {
         let catalog = PanelCatalog::new(&self.config);
+        let opened: HashSet<_> = self
+            .modules
+            .module_actions()
+            .filter_map(|(module, action)| {
+                match self.quick_settings_action(module, action.clone()) {
+                    PanelAction::OpenProvider(name) => Some(name),
+                    _ => None,
+                }
+            })
+            .collect();
         let builtin = canopa_shell::panels::NAMES.into_iter().filter(|name| {
-            catalog.resolve(name) == Some(PanelSource::Builtin) && self.modules.opens_provider(name)
+            catalog.resolve(name) == Some(PanelSource::Builtin) && opened.contains(*name)
         });
         let streaming = self
             .config
@@ -178,7 +190,11 @@ impl App {
     pub(super) fn sync_panels(&mut self) -> Task<Message> {
         let open = self.external_panel_session.provider();
         let Panels { kept, running, .. } = &mut self.panels;
-        running.retain(|name, _| kept.contains(name) || open == Some(name));
+        running.retain(|name, running| {
+            let keep = kept.contains(name);
+            // Placing a module on a bar changes how its process is run.
+            running.kept == keep && (keep || open == Some(name))
+        });
         let missing: Vec<_> = kept
             .iter()
             .map(String::as_str)
@@ -240,6 +256,38 @@ mod tests {
         app.plan_panels();
         let _ = app.sync_panels();
         assert!(app.panels.runs("trains"));
+    }
+
+    #[test]
+    fn the_shipped_configuration_runs_every_panel_that_quick_settings_opens() {
+        let (config, _) = crate::config::load(&canopa_config::Request::Defaults, false).unwrap();
+        let (app, _) = App::boot(config, vec![]);
+        for name in canopa_shell::panels::NAMES {
+            assert!(app.panels.runs(name), "{name} would open without content");
+        }
+    }
+
+    #[test]
+    fn a_module_placed_on_a_bar_while_its_panel_is_open_gets_a_process_that_stays() {
+        let config = Config {
+            modules: vec![streaming_module_for_test("trains", command("trains"))],
+            ..Config::default()
+        };
+        let (mut app, _) = App::boot(config, vec![]);
+        let panel = super::super::external_panel_session::ExternalPanelPanelIdentity {
+            origin_window: iced::window::Id::unique(),
+            origin: crate::surface::panel::PanelOrigin::Bar,
+            provider_name: "trains".into(),
+        };
+        app.external_panel_session
+            .begin_open_provider("session".into(), panel);
+        let (before, _) = app.link_opening_panel("trains").unwrap();
+        assert!(!app.panels.running["trains"].kept);
+        app.external_panel_session.close();
+        app.panels.kept.insert("trains".into());
+        let _ = app.sync_panels();
+        let running = &app.panels.running["trains"];
+        assert!(running.kept && !running.link.content().same_channel(&before.content()));
     }
 
     #[test]
@@ -311,7 +359,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_panel_the_bar_opens_has_its_content_on_its_first_frame() {
-        use crate::{config::PanelAction, surface::panel::PanelOrigin};
+        use crate::surface::panel::PanelOrigin;
         use canopa_panel_protocol::{PanelContent, v5::HostMessage};
         let mut config = Config::default();
         config.bars[0].modules.end = vec!["privacy".into()];
@@ -320,7 +368,11 @@ mod tests {
         app.surface_mut(bar);
         let (link, mut host) = link();
         host.publish(PanelContent::new("Recording"));
-        let running = Running { link, module: None };
+        let running = Running {
+            link,
+            kept: true,
+            module: None,
+        };
         app.panels.running.insert("privacy".into(), running);
         let open = PanelAction::OpenProvider("privacy".into());
         let _ = app.dispatch_panel_action(bar, PanelOrigin::Bar, open);

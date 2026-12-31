@@ -526,6 +526,8 @@ pub(super) async fn run(
                 bluetooth.pairing = None;
                 bluetooth.error = (!matches!(result, Ok(Ok(()))))
                     .then(|| fl!("shell-bluetooth-pairing-failed"));
+                // Its code leaves the panel before BlueZ is read again.
+                bluetooth.publish(&mut host);
                 if let Some(connection) = bluetooth.connection.clone() {
                     bluetooth.take(Snapshot::read(&connection).await);
                 }

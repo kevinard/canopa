@@ -155,6 +155,18 @@ impl ModuleRuntime {
         }
     }
 
+    /// What every module does when used.
+    pub(super) fn module_actions(
+        &self,
+    ) -> impl Iterator<Item = (&ModuleId, &crate::config::PanelAction)> {
+        self.actions.iter().flat_map(|(id, actions)| {
+            actions
+                .bindings
+                .iter()
+                .map(move |binding| (id, &binding.action))
+        })
+    }
+
     /// Whether a module opens `provider` when clicked.
     pub(super) fn opens_provider(&self, provider: &str) -> bool {
         self.actions.values().any(|actions| {

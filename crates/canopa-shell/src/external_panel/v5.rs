@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 struct State {
     contract: v5::Session,
     revision: u64,
+    /// The last frame shown; the panel may skip some.
+    frame: u64,
     rich_generation: Option<u64>,
 }
 
@@ -49,9 +51,13 @@ impl Session {
             }
             v5::Content::Rich(content) => {
                 let mut snapshot = CanopaSession::snapshot(content, frame.assets.clone())?;
+                let shown = self.state.lock().unwrap().frame;
                 snapshot.reopened = frame
-                    .input_since
-                    .is_some_and(|since| since > self.state.lock().unwrap().revision);
+                    .inputs
+                    .iter()
+                    .filter(|(_, since)| **since > shown)
+                    .map(|(input, _)| input.clone())
+                    .collect();
                 let generation = snapshot.generation();
                 (
                     ExternalPanelDocument::Canopa(Box::new(snapshot)),
@@ -61,11 +67,14 @@ impl Session {
         };
         let mut state = self.state.lock().unwrap();
         let revision = response.revision;
-        state.contract.observe(response)?;
+        // The link checked it, and its revision: the frames between are gone.
+        state.contract = v5::Session::default();
+        state.contract.follow(response)?;
         if let Some(snapshot) = document.canopa() {
             self.rich.observe(snapshot);
         }
         state.revision = revision;
+        state.frame = frame.serial;
         state.rich_generation = generation;
         Ok(document)
     }
@@ -176,7 +185,8 @@ mod tests {
         host.show(&Frame {
             response: response.clone(),
             assets: Default::default(),
-            input_since: None,
+            serial: response.revision,
+            inputs: Default::default(),
         })
         .unwrap()
     }

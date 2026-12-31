@@ -168,10 +168,12 @@ impl ActiveExternalPanelSession {
         self.content_after_dismissal = None;
         if let Some(previous) = previous
             && let Some((item, key)) = previous.rejected_input()
-            && content
-                .document
-                .canopa()
-                .is_none_or(|next| next.reopened || !next.contains_input(item, key))
+            // Once held, it stays apart from any field until it is dismissed.
+            && (previous.input_unavailable(item, key)
+                || content
+                    .document
+                    .canopa()
+                    .is_none_or(|next| !next.continues_input(item, key)))
         {
             let mut visible = content.clone();
             if visible.document.canopa().is_none() {
@@ -184,6 +186,10 @@ impl ActiveExternalPanelSession {
             let next = visible.document.canopa_mut().expect("rich content");
             next.retain_unavailable_input(previous, item, key, fl!("shell-wifi-cancel"));
             next.set_submission_error(item, key, fl!("shell-provider-input-unavailable"), true);
+            // The held content accounts for these.
+            if let Some(next) = content.document.canopa_mut() {
+                next.reopened.clear();
+            }
             self.content_after_dismissal = Some(content);
             content = visible;
         }
@@ -532,7 +538,7 @@ impl ExternalPanelSessionRuntime {
                 && let Some(content) = active.content_after_dismissal.take()
             {
                 if let Some(snapshot) = active.content.document.canopa_mut() {
-                    snapshot.clear_submission_error();
+                    snapshot.dismiss_unavailable_input();
                 }
                 return active.replace_content(content);
             }
@@ -1121,6 +1127,50 @@ mod tests {
         next(&mut runtime);
         assert_eq!(snapshot(&runtime).draft("home", "password"), "");
         assert!(!handle.submit_rich_input(&earlier).unwrap());
+    }
+
+    #[tokio::test]
+    async fn text_rejected_by_a_closed_field_never_reaches_the_next_one() {
+        let (mut runtime, panel, mut host) = open_session(password_content());
+        let active = runtime.active.as_ref().unwrap();
+        let handle = active.handle.as_ref().unwrap().0.clone();
+        let snap = snapshot(&runtime);
+        let item = &snap.content.sections[0].items[0];
+        let id = snap.input_id(&item.id, item.input.as_ref().unwrap());
+        runtime.rich_input_changed("wifi", &id, "hunter2".into(), Some(&panel));
+        // Enter crosses a field that closed and opened again.
+        host.publish(canopa_panel_protocol::PanelContent::new("Wi-Fi"));
+        host.publish(password_content());
+        let reopened = handle.take_content().unwrap().unwrap();
+        runtime.button_activated("wifi".into(), id, Some(&panel));
+        let receive = |runtime: &mut ExternalPanelSessionRuntime, content| {
+            runtime.provider_content_received(
+                "session-1".into(),
+                "wifi".into(),
+                content,
+                Some(&panel),
+            );
+        };
+        receive(&mut runtime, reopened);
+        let held = |runtime: &ExternalPanelSessionRuntime| {
+            let shown = snapshot(runtime);
+            assert_eq!(shown.draft("home", "password"), "hunter2");
+            assert!(shown.input_unavailable("home", "password"));
+            assert!(!shown.can_submit("home", "password"));
+        };
+        held(&runtime);
+        let mut refused = password_content();
+        refused.sections[0].items[0].input.as_mut().unwrap().error = Some("Try again".into());
+        host.publish(refused);
+        let update = handle.take_content().unwrap().unwrap();
+        receive(&mut runtime, update);
+        held(&runtime);
+        // Dismissed: the open field shows, without the rejected text.
+        assert!(runtime.canopa_cancel_input(Some(&panel)).is_some());
+        let shown = snapshot(&runtime);
+        assert!(shown.contains_input("home", "password"));
+        assert!(!shown.input_unavailable("home", "password"));
+        assert_eq!(shown.draft("home", "password"), "");
     }
 
     #[test]
