@@ -1,15 +1,15 @@
 {
   "niri": {
-    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent, canopa-niri-v1 Shell protocol, column display, placement pin, output path, sticky, slow and bounce key, and zoom changes",
+    "description": "Canopa compositor: Niri with Canopa's drag-source, drag-offer, screencast, remote-input, capture, shortcut-lease, layout IPC, spawn placement, overview typing, touchscreen gesture, window preview, pinned column, kept-last-frame SSD titlebar, window bar, titlebar layout menu, folded pinned columns, scratchpad, floating snapping, overview workspace card, workspace label, label drag, foreign toplevel parent, canopa-niri-v1 Shell protocol, column display, placement pin, output path, sticky, slow and bounce key, zoom, config watcher and idle footprint changes",
     "repository": "https://github.com/kevinard/niri",
     "upstream": "https://github.com/niri-wm/niri",
     "branch": "canopa/main",
-    "commit": "f1a11e6fa47915500f985f52f614e9dd255abf44",
+    "commit": "8fec58454f851ddebfccd50772c76f06af6ad272",
     "base": "0e0d706c3bb7efec978ae4d16190a1c85755dbea",
-    "archive": "niri-f1a11e6fa47915500f985f52f614e9dd255abf44.tar.gz",
-    "url": "https://codeload.github.com/kevinard/niri/tar.gz/f1a11e6fa47915500f985f52f614e9dd255abf44",
-    "archive_sha256": "d0b04a0a829633abe615458e3295e51dcd7afeeeaddfdfdbf9221e1856c401be",
-    "archive_root": "niri-f1a11e6fa47915500f985f52f614e9dd255abf44",
+    "archive": "niri-8fec58454f851ddebfccd50772c76f06af6ad272.tar.gz",
+    "url": "https://codeload.github.com/kevinard/niri/tar.gz/8fec58454f851ddebfccd50772c76f06af6ad272",
+    "archive_sha256": "3ee5b4732c593e89dbdebb240b9ccc716927f4216c0ba68222f169380e713337",
+    "archive_root": "niri-8fec58454f851ddebfccd50772c76f06af6ad272",
     "license": "GPL-3.0-or-later",
     "notices": {
       "LICENSE": "e57f1c320b8cf8798a7d2ff83a6f9e06a33a03585f6e065fea97f1d86db84052"

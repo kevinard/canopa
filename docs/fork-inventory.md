@@ -22,7 +22,7 @@ exists), **Drop** (no longer needed).
 | winit | 0.30.13 | 29 files, +3,690/−60 | Files, portal, Settings (via iced_winit) | Port to 0.31; upstream focus, inhibitor, parents |
 | iced_winit | 0.14.1 | 6 files, +660/−41 | all ordinary Iced windows | Upstream transient/dialog/token/event batching |
 | iced_runtime | 0.14.1 | 4 files, +632 | same | Public API for the above |
-| exwlshellev, iced_exwlshell | master 996f60f (waycrate, 0.21.4) | five topics | Shell, Notify, Settings labels | Upstream idle inhibition, token binding, RedrawAll; keep the iced-fork replies while those actions exist |
+| exwlshellev, iced_exwlshell | master 996f60f (waycrate, 0.21.4) | six topics | Shell, Notify, Settings labels | Upstream idle inhibition, token binding, RedrawAll; keep the iced-fork replies while those actions exist |
 | reis | 0.7.1 | 2 files, +54 | portal | Upstream `read_chunk` |
 | Niri + Smithay | Niri 0e0d706c, Smithay 54cf9c10 | 105 files, +26,109/−652 (Niri); 16 files, +261/−23 (Smithay) | the packaged compositor | Upstream fixes; keep capture/remote input optional |
 | xdg-desktop-portal | 1.22.1 | 4 patches, +460/−97 | Canopa sessions (packaged) | **Upstream** all four |
@@ -71,13 +71,25 @@ and the layer-shell crates support it.
 | W8 | Wheel-scrolled `text_input` (kevinard/iced#10) | Read a long path or name by scrolling the field sideways without moving the caret | none | **Upstream** as a horizontal scroll action on master's shared text editing core; master's `text_input` is a new implementation |
 | W9 | Single-line right-to-left text drawn beside its box (kevinard/iced#11) | Arabic labels with an explicit alignment were shifted out of view (#47) | none | **Drop** at 0.15 (master `39d4b226`, cherry-picked) |
 
+`iced_tiny_skia`, `iced_wgpu` and `iced_graphics` carry five more, none of which
+depends on winit. The first four are for the software renderer
+([ADR 0190](adr/0190-draw-resident-surfaces-in-software.md)):
+
+| PR | Change | Why | Verdict |
+| --- | --- | --- | --- |
+| [#12](https://github.com/kevinard/iced/pull/12) | Transparent surfaces, padded rows and real damage, on unreleased softbuffer (`840683cf`) | Software surfaces were opaque, and the compositor uploaded and drew all of a surface for every change | **Upstream** once softbuffer releases its alpha modes |
+| [#13](https://github.com/kevinard/iced/pull/13) | Shadows and translucent borders as on a GPU; a shadow counts in the damage | A partial redraw could darken a shadow or leave a piece of it | **Upstream** |
+| [#14](https://github.com/kevinard/iced/pull/14) | Scaled images drawn by rows in fixed point | Panel transitions draw one on each frame | **Upstream** |
+| [#15](https://github.com/kevinard/iced/pull/15) | Rotated SVGs | They stayed upright and shrank | **Upstream** |
+| [#16](https://github.com/kevinard/iced/pull/16) | Fonts loaded only for an SVG that may have text, from the `cosmic-text` database | Each renderer read and kept every system font for its first icon | **Upstream** |
+
 Minor: `OpenDialog` on non-Wayland backends opens an unparented window instead
 of returning `None` as documented.
 
 ## exwlshellev and iced_exwlshell (waycrate master 996f60f)
 
 `canopa/base` is upstream master `996f60f` (v0.21.4 plus three commits);
-Canopa pins `canopa/main` `2f210388`, which merges the five topics below
+Canopa pins `canopa/main` `c2e412f8`, which merges the six topics below
 ([ADR 0168](adr/0168-move-the-layer-shell-runtime-to-exwlshell-0-21.md)). The
 0.19.1 base (`5e39311c`) and its pin `cf808408` stay fetchable as
 `canopa/archive/base-5e39311c`.
@@ -89,6 +101,7 @@ Canopa pins `canopa/main` `2f210388`, which merges the five topics below
 | [#5](https://github.com/kevinard/exwlshelleventloop/pull/5) | Handle iced `RedrawAll`/`RelayoutAll` | Idle bars kept blank icons after an asynchronous image load | ignored on master | **Upstream** |
 | [#6](https://github.com/kevinard/exwlshelleventloop/pull/6) | Answer the kevinard/iced window actions (shortcut inhibition, drag, transient and dialog windows, activation tokens) with `None` | Callers on layer surfaces fall back instead of waiting forever | none (the actions exist only in the iced fork) | Keep while those actions exist |
 | [#8](https://github.com/kevinard/exwlshelleventloop/pull/8) | Each surface keeps its own input-method request, sent again when focus returns; the purpose of a field reaches the compositor | A surface closed with its field focused left the input method on for the next one, and a password field was reported as ordinary text ([issue #47](https://github.com/kevinard/canopa/issues/47)) | one flag for all surfaces on master | **Upstream** |
+| [#9](https://github.com/kevinard/exwlshelleventloop/pull/9) | `ExWlSettings::renderer_backend` names the default renderer; `ICED_BACKEND` wins | The Shell and Notify draw in software ([ADR 0190](adr/0190-draw-resident-surfaces-in-software.md)); the variable would reach the programs they start | only the environment variable | **Upstream** |
 
 Closed for upstream equivalents: [#2](https://github.com/kevinard/exwlshelleventloop/pull/2)
 retired-window cleanup (master answers and drops actions for closed or unknown
@@ -185,6 +198,10 @@ private sockets.
 | Work-area clipping, a window bar (always, on demand or off) with app icons, a sliding focus fill, overflow counts and window thumbnails, a titlebar layout menu, folding pinned columns and a floating scratchpad | `canopa/window-navigation-preview`, on canopa/window-navigation-base ([#30](https://github.com/kevinard/niri/pull/30)) | Orient users in scrolling layouts and recover hidden floating windows ([ADR 0160](adr/0160-window-bar-and-scrolling-presentation.md)) | Upstream discussion [#4197](https://github.com/niri-wm/niri/discussions/4197) covers offscreen-window navigation | **Keep**, Canopa presentation |
 | `overview { workspace-cards; }`: backdrop layers drawn inside rounded zoomed-out workspaces centred on the working area, a dimmed backdrop, workspace labels, a veiled empty workspace and outlined cards with the current one ringed, window names on the previews, cards that fill the screen and a compact empty workspace | `canopa/overview-workspace-cards`, on window-navigation-preview ([#31](https://github.com/kevinard/niri/pull/31)) | A legible Overview with named workspaces | Upstream draws backdrop layers only in the backdrop | **Discuss upstream** |
 | `overview { workspace-labels; }`: workspace names in the regular overview; drag a label to move its workspace, and the `OverviewWorkspaceLabelClicked` IPC event for a click | `canopa/overview-workspace-labels` and `canopa/overview-workspace-label-actions`, on overview-workspace-cards ([#32](https://github.com/kevinard/niri/pull/32), [#27](https://github.com/kevinard/niri/pull/27)) | Named, reorderable workspaces in the Overview | Upstream names workspaces only in its own UI and has no workspace drag | **Discuss upstream** |
+| Config watcher on inotify | `canopa/config-watcher-inotify`, base ([#40](https://github.com/kevinard/niri/pull/40)) | It read every config file twice a second | Upstream polls | **Upstream** |
+| Bounded wait for a command that cannot start | `canopa/spawn-missing-command`, base ([#41](https://github.com/kevinard/niri/pull/41)) | Each one left a copy of Niri behind | Main starts programs through a spawn server instead (`e7b16514`) | **Drop** at the next base |
+| Shader compiler released after start | `canopa/release-shader-compiler`, base ([#42](https://github.com/kevinard/niri/pull/42)) | Memory kept for shaders compiled once | Not upstream | **Discuss upstream** |
+| `blocking` 1.6.2 in the lockfile | `canopa/blocking-idle-thread`, base ([#43](https://github.com/kevinard/niri/pull/43)) | An idle thread of 1.7.0 wakes twice a second | Upstream locks 1.7.0 | **Drop** with a fixed release |
 | Smithay `DrmDeviceFd::set_keep_last_frame` (surfaces and device left as they are on drop, framebuffers closed with `CLOSEFB`); Niri `NIRI_KEEP_LAST_FRAME_ON_EXIT` | `canopa/keep-last-frame`, base (#21, Smithay #5) | Login screen to desktop handoff without a blank screen ([ADR 0151](adr/0151-niri-login-compositor.md)) | No CLOSEFB support in Smithay master | **Upstream to Smithay**; Niri may prefer a config option |
 
 Most fork behavior lives in dedicated modules: `dbus/remote_input*`, `dbus/input_capture*`, `input/remote_touch*`,

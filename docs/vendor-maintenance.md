@@ -91,6 +91,9 @@ Each row is one or more tracking PRs in the fork named in the table above.
 | Optional ordinary-window Wayland drag transport | Files needs exact native input grabs, negotiated Copy/Move, retained offers and asynchronous completion after origin closure. Layer surfaces decline it. An optional drag icon (RGBA on a `wl_shm` surface) follows the pointer (winit#8, iced#9). |
 | Wheel-scrolled text inputs | A long value (a path, a file name) can be read by scrolling the field sideways with a horizontal wheel, touchpad or Shift+wheel, without moving the caret; upstream `text_input` ignores wheel events (iced#10). |
 | Right-to-left text on one line | Text with an explicit alignment was drawn beside its box, so Arabic labels were cut off. Upstream master has the fix; the 0.14 branch does not (iced#11). |
+| Transparent, damage-aware software rendering | The Shell and Notify draw in software ([ADR 0190](adr/0190-draw-resident-surfaces-in-software.md)). Upstream's software surfaces are opaque and present without damage, and draw shadows, translucent borders and rotated SVGs differently from the GPU (iced#12 to #15). |
+| Fonts only for SVGs with text | Upstream reads every system font before the first SVG and keeps them; icons have no text (iced#16). |
+| A program's own default renderer | `ICED_BACKEND` would also reach every program the Shell starts (exwlshelleventloop#9). |
 | Queued input across widget transitions | The ordinary-window adapter preserves the pending input tail until an outdated interface's messages apply and its tree rebuilds. Files form groups use the existing invalidation signal. |
 | Finite EIS server reads | RemoteDesktop needs to observe revocation between bounded reads and bound pending bytes/received FDs. The worker still needs its own frame budget. |
 
@@ -220,6 +223,10 @@ The topics that make up the pin, each a tracking PR in the fork:
 | `canopa/overview-workspace-label-actions` ([#27](https://github.com/kevinard/niri/pull/27)) | `canopa/overview-workspace-labels` (#32) | Drag a workspace label in the overview to move its workspace; a click without dragging sends the `OverviewWorkspaceLabelClicked` IPC event, which Canopa Shell answers with its rename prompt |
 | `canopa/overview-workspace-cards` ([#31](https://github.com/kevinard/niri/pull/31)) | `canopa/window-navigation-preview` (#30, for its captions) | Overview workspace cards (`overview { workspace-cards; }`, not in the shipped defaults): the backdrop wallpaper inside each rounded workspace, a dimmed backdrop, workspace labels and a rounded veil over an empty workspace, outlines with a ring around the current workspace, window names on the previews, cards that fill the screen and a compact empty workspace |
 | `canopa/keep-last-frame` (#21, with Smithay `canopa/keep-last-frame`, kevinard/smithay#5) | `canopa/base` | `NIRI_KEEP_LAST_FRAME_ON_EXIT=1` leaves the login screen's last frame on screen for the desktop session (`DRM_IOCTL_MODE_CLOSEFB`) |
+| `canopa/config-watcher-inotify` ([#40](https://github.com/kevinard/niri/pull/40)) | `canopa/base` | The config watcher sleeps instead of polling twice a second |
+| `canopa/spawn-missing-command` ([#41](https://github.com/kevinard/niri/pull/41)) | `canopa/base` | A command that does not exist no longer leaves a process behind |
+| `canopa/release-shader-compiler` ([#42](https://github.com/kevinard/niri/pull/42)) | `canopa/base` | Frees the driver's shader compiler after start |
+| `canopa/blocking-idle-thread` ([#43](https://github.com/kevinard/niri/pull/43)) | `canopa/base` | Lockfile only: `blocking` 1.6.2, whose idle thread exits |
 | `canopa/libdisplay-info-0.4` ([#39](https://github.com/kevinard/niri/pull/39), with Smithay `canopa/libdisplay-info-0.4`, kevinard/smithay#7) | `canopa/base` | Builds against libdisplay-info 0.4, which Arch ships since December 2026; upstream has it, drop at the next base |
 
 Upstream covers what the dropped topics `canopa/global-shortcuts` (#10),

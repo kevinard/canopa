@@ -1115,7 +1115,7 @@ dependencies = [
 [[package]]
 name = "canopa-niri-protocol"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=f1a11e6fa47915500f985f52f614e9dd255abf44#f1a11e6fa47915500f985f52f614e9dd255abf44"
+source = "git+https://github.com/kevinard/niri?rev=8fec58454f851ddebfccd50772c76f06af6ad272#8fec58454f851ddebfccd50772c76f06af6ad272"
 dependencies = [
  "bitflags 2.13.0",
  "wayland-backend",
@@ -1508,6 +1508,7 @@ dependencies = [
  "canopa-i18n",
  "canopa-theme",
  "iced",
+ "libc",
  "tempfile",
  "tokio",
  "zbus",
@@ -2331,7 +2332,7 @@ checksum = "af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365"
 [[package]]
 name = "exwlshellev"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=c2e412f8397a15304c2ec877474bd9743446ca7a#c2e412f8397a15304c2ec877474bd9743446ca7a"
 dependencies = [
  "calloop 0.14.4",
  "calloop-wayland-source 0.4.1",
@@ -3456,7 +3457,7 @@ dependencies = [
 [[package]]
 name = "iced"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_core",
  "iced_debug",
@@ -3472,7 +3473,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "bitflags 2.13.0",
  "bytes",
@@ -3489,7 +3490,7 @@ dependencies = [
 [[package]]
 name = "iced_debug"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -3499,7 +3500,7 @@ dependencies = [
 [[package]]
 name = "iced_devtools"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_debug",
  "iced_program",
@@ -3510,7 +3511,7 @@ dependencies = [
 [[package]]
 name = "iced_exdevtools"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=c2e412f8397a15304c2ec877474bd9743446ca7a#c2e412f8397a15304c2ec877474bd9743446ca7a"
 dependencies = [
  "iced_debug",
  "iced_devtools",
@@ -3523,7 +3524,7 @@ dependencies = [
 [[package]]
 name = "iced_exwlshell"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=c2e412f8397a15304c2ec877474bd9743446ca7a#c2e412f8397a15304c2ec877474bd9743446ca7a"
 dependencies = [
  "enumflags2",
  "exwlshellev",
@@ -3548,7 +3549,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "futures",
  "iced_core",
@@ -3562,7 +3563,7 @@ dependencies = [
 [[package]]
 name = "iced_graphics"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "bitflags 2.13.0",
  "bytemuck",
@@ -3583,7 +3584,7 @@ dependencies = [
 [[package]]
 name = "iced_program"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_graphics",
  "iced_runtime",
@@ -3592,7 +3593,7 @@ dependencies = [
 [[package]]
 name = "iced_renderer"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_graphics",
  "iced_tiny_skia",
@@ -3604,7 +3605,7 @@ dependencies = [
 [[package]]
 name = "iced_runtime"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "bytes",
  "iced_core",
@@ -3616,7 +3617,7 @@ dependencies = [
 [[package]]
 name = "iced_tiny_skia"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -3633,7 +3634,7 @@ dependencies = [
 [[package]]
 name = "iced_wayland_subscriber"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=c2e412f8397a15304c2ec877474bd9743446ca7a#c2e412f8397a15304c2ec877474bd9743446ca7a"
 dependencies = [
  "exwlshellev",
  "futures",
@@ -3648,7 +3649,7 @@ dependencies = [
 [[package]]
 name = "iced_wgpu"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "bitflags 2.13.0",
  "bytemuck",
@@ -3669,7 +3670,7 @@ dependencies = [
 [[package]]
 name = "iced_widget"
 version = "0.14.2"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_renderer",
  "log",
@@ -3682,7 +3683,7 @@ dependencies = [
 [[package]]
 name = "iced_winit"
 version = "0.14.1"
-source = "git+https://github.com/kevinard/iced?rev=f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2#f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2"
+source = "git+https://github.com/kevinard/iced?rev=ecf57fb9813d4ef9c08a5401076146e7e05f53de#ecf57fb9813d4ef9c08a5401076146e7e05f53de"
 dependencies = [
  "iced_debug",
  "iced_program",
@@ -4854,7 +4855,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "niri-ipc"
 version = "26.4.0"
-source = "git+https://github.com/kevinard/niri?rev=f1a11e6fa47915500f985f52f614e9dd255abf44#f1a11e6fa47915500f985f52f614e9dd255abf44"
+source = "git+https://github.com/kevinard/niri?rev=8fec58454f851ddebfccd50772c76f06af6ad272#8fec58454f851ddebfccd50772c76f06af6ad272"
 dependencies = [
  "serde",
  "serde_json",
@@ -5231,6 +5232,7 @@ checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
  "bitflags 2.13.0",
  "dispatch2",
+ "libc",
  "objc2 0.6.4",
  "objc2-core-foundation",
  "objc2-io-surface",
@@ -6255,6 +6257,15 @@ dependencies = [
 
 [[package]]
 name = "redox_syscall"
+version = "0.7.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4666a1a60d8412eab19d94f6d13dcc9cea0a5ef4fdf6a5db306537413c661b1b"
+dependencies = [
+ "bitflags 2.13.0",
+]
+
+[[package]]
+name = "redox_syscall"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b44b894f2a6e36457d665d1e08c3866add6ed5e70050c1b4ba8a8ddedb02ce7"
@@ -7080,12 +7091,11 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
+source = "git+https://github.com/rust-windowing/softbuffer?rev=840683cfce68a04d20cfb75b2976d009d3ba77d8#840683cfce68a04d20cfb75b2976d009d3ba77d8"
 dependencies = [
- "bytemuck",
  "fastrand",
  "js-sys",
+ "libc",
  "memmap2",
  "ndk",
  "objc2 0.6.4",
@@ -7094,7 +7104,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "raw-window-handle",
- "redox_syscall 0.5.18",
+ "redox_syscall 0.7.5",
  "rustix 1.1.4",
  "tracing",
  "wasm-bindgen",
@@ -8460,7 +8470,7 @@ dependencies = [
 [[package]]
 name = "waycrate_xkbkeycode"
 version = "0.21.4"
-source = "git+https://github.com/kevinard/exwlshelleventloop?rev=2f210388567d3e9614217df3c19a330b4878bb21#2f210388567d3e9614217df3c19a330b4878bb21"
+source = "git+https://github.com/kevinard/exwlshelleventloop?rev=c2e412f8397a15304c2ec877474bd9743446ca7a#c2e412f8397a15304c2ec877474bd9743446ca7a"
 dependencies = [
  "calloop 0.14.4",
  "log",

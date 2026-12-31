@@ -589,8 +589,12 @@ fn run_banner_ui(
         ),
         // Idle reclamation closes the banner surface to release the renderer.
         keep_compositor_alive: false,
+        // Banners are small and brief; starting a GPU device for one takes
+        // longer and holds more than drawing it (ADR 0190).
+        renderer_backend: Some("tiny-skia"),
         ..Default::default()
     })
+    .executor::<canopa_ui::resident::Executor>()
     .run()
 }
 

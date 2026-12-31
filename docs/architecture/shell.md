@@ -79,6 +79,16 @@ Shared crates it uses: `canopa-config` (configuration discovery and the
 `canopa-launcher`, `canopa-notify-client`, `canopa-widgets`, `canopa-assets` and
 `canopa-apps`. See [foundations.md](foundations.md).
 
+## Rendering and memory
+
+The Shell draws with Iced's software renderer unless `ICED_BACKEND` names another
+([ADR 0190](../adr/0190-draw-resident-surfaces-in-software.md)). It runs on two
+Tokio workers and two heap arenas, and returns free memory to the system shortly
+after a panel or menu closes (`canopa_ui::resident`).
+
+Configuration, launcher preferences and clipboard options follow inotify, and
+brightness follows the kernel's sysfs notifications, rather than polling.
+
 ## Configuration and live reload
 
 The Shell reads the `shell` namespace of `$XDG_CONFIG_HOME/canopa/config.kdl`
@@ -432,8 +442,8 @@ introduces no new window or placement: the Panel Menu and Foreground own those.
 - **Preferences** (`crates/canopa-launcher`): `$XDG_CONFIG_HOME/canopa/launcher.json`
   holds extension enablement and keywords, the web search template, search
   shortcuts, pins and aliases. Shell and Settings take the same owner-only lock,
-  reread before a field-level edit and publish atomically; the Shell rechecks the
-  file every second off-thread and keeps the last valid snapshot. The Shell also
+  reread before a field-level edit and publish atomically; the Shell rereads the
+  file off-thread when it changes and keeps the last valid snapshot. The Shell also
   writes a read-only extension catalog
   (`$XDG_STATE_HOME/canopa/shell/launcher-extensions.json`) for Settings.
 - **Clipboard.** When recording is turned on (off by default), the Shell runs
