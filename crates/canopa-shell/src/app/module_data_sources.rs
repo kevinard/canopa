@@ -187,12 +187,16 @@ impl ModuleDataSourceRuntime {
         }
     }
 
-    pub(super) fn subscriptions(&self, shared: &SharedContext) -> iced::Subscription<Message> {
-        iced::Subscription::batch(
-            SOURCE_CATALOG
-                .iter()
-                .map(|entry| (entry.subscription)(self.has_source(entry.identity), shared)),
-        )
+    /// The sources of the placed modules, and of the running `panels`.
+    pub(super) fn subscriptions(
+        &self,
+        shared: &SharedContext,
+        panels: &super::panels::Panels,
+    ) -> iced::Subscription<Message> {
+        iced::Subscription::batch(SOURCE_CATALOG.iter().map(|entry| {
+            let wanted = self.has_source(entry.identity) || panels.reads(entry.identity);
+            (entry.subscription)(wanted, shared)
+        }))
     }
 
     #[cfg(test)]

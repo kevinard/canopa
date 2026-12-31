@@ -1,19 +1,17 @@
 use crate::modules::ModuleId;
 
-pub use canopa_panel_protocol::v1::{
-    ExternalPanelElement, ExternalPanelSeverity, ExternalSelectableEntry,
-};
+pub use canopa_panel_protocol::{FormElement, FormEntry, FormSeverity};
 use canopa_shell::external_panel::canopa::CanopaSnapshot;
 
 /// Prepared host content is never serialized back onto either provider wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExternalPanelDocument {
-    Elements { elements: Vec<ExternalPanelElement> },
+    Elements { elements: Vec<FormElement> },
     Canopa(Box<CanopaSnapshot>),
 }
 
-impl From<canopa_panel_protocol::v1::ExternalPanelDocument> for ExternalPanelDocument {
-    fn from(document: canopa_panel_protocol::v1::ExternalPanelDocument) -> Self {
+impl From<canopa_panel_protocol::FormContent> for ExternalPanelDocument {
+    fn from(document: canopa_panel_protocol::FormContent) -> Self {
         Self::Elements {
             elements: document.elements,
         }
@@ -21,7 +19,7 @@ impl From<canopa_panel_protocol::v1::ExternalPanelDocument> for ExternalPanelDoc
 }
 
 impl ExternalPanelDocument {
-    pub fn elements(&self) -> &[ExternalPanelElement] {
+    pub fn elements(&self) -> &[FormElement] {
         match self {
             Self::Elements { elements } => elements,
             Self::Canopa(_) => &[],
@@ -118,7 +116,7 @@ impl ExternalPanelContent {
         )
     }
 
-    pub fn elements(&self) -> &[ExternalPanelElement] {
+    pub fn elements(&self) -> &[FormElement] {
         self.document.elements()
     }
 
@@ -141,11 +139,11 @@ impl ExternalPanelContent {
         self.elements()
             .iter()
             .map(|element| match element {
-                ExternalPanelElement::Text { text } => text.as_str(),
-                ExternalPanelElement::Button { label, .. } => label.as_str(),
-                ExternalPanelElement::SelectableList { id, .. } => id.as_str(),
-                ExternalPanelElement::TextInput { label, .. } => label.as_str(),
-                ExternalPanelElement::Status { message, .. } => message.as_str(),
+                FormElement::Text { text } => text.as_str(),
+                FormElement::Button { label, .. } => label.as_str(),
+                FormElement::SelectableList { id, .. } => id.as_str(),
+                FormElement::TextInput { label, .. } => label.as_str(),
+                FormElement::Status { message, .. } => message.as_str(),
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -186,7 +184,7 @@ impl ExternalPanelContent {
         let mut next = self.clone();
         if next.elements().iter().any(|element| {
             matches!(element,
-                ExternalPanelElement::SelectableList { id, .. } if id == list_id
+                FormElement::SelectableList { id, .. } if id == list_id
             )
         }) {
             next.list_search.insert(list_id.to_owned(), query);
@@ -198,7 +196,7 @@ impl ExternalPanelContent {
         let mut next = self.clone();
         if let ExternalPanelDocument::Elements { elements } = &mut next.document {
             for element in elements {
-                if let ExternalPanelElement::TextInput {
+                if let FormElement::TextInput {
                     id, value: current, ..
                 } = element
                     && id == element_id
@@ -343,8 +341,8 @@ mod tests {
 
     #[test]
     fn external_panel_document_rejects_empty_interactive_labels() {
-        let document = canopa_panel_protocol::v1::ExternalPanelDocument {
-            elements: vec![ExternalPanelElement::Button {
+        let document = canopa_panel_protocol::FormContent {
+            elements: vec![FormElement::Button {
                 id: "scan".into(),
                 label: String::new(),
             }],

@@ -385,20 +385,20 @@ mod config_tests {
     fn script_config_stores_command_and_interval() {
         let cfg = ScriptConfig {
             command: ConfiguredCommand::shell_for_test("echo hi"),
-            interval: 10,
+            mode: crate::config::ScriptMode::Polled { interval: 10 },
             format: FormatConfig::default(),
             content_rotation: ContentRotation::None,
             tooltip: TooltipSetting::Default,
         };
         assert_eq!(cfg.command, ConfiguredCommand::shell_for_test("echo hi"));
-        assert_eq!(cfg.interval, 10);
+        assert_eq!(cfg.mode, crate::config::ScriptMode::Polled { interval: 10 });
     }
 
     #[test]
     fn module_params_script_stores_config() {
         let params = ModuleParams::Script(ScriptConfig {
             command: ConfiguredCommand::shell_for_test("date"),
-            interval: 30,
+            mode: crate::config::ScriptMode::Polled { interval: 30 },
             format: FormatConfig::default(),
             content_rotation: ContentRotation::None,
             tooltip: TooltipSetting::Default,
@@ -406,7 +406,7 @@ mod config_tests {
         match params {
             ModuleParams::Script(cfg) => {
                 assert_eq!(cfg.command, ConfiguredCommand::shell_for_test("date"));
-                assert_eq!(cfg.interval, 30);
+                assert_eq!(cfg.mode, crate::config::ScriptMode::Polled { interval: 30 });
             }
             _ => panic!("expected ModuleParams::Script"),
         }
@@ -557,7 +557,7 @@ mod config_tests {
             module_type: "script".into(),
             params: ModuleParams::Script(ScriptConfig {
                 command: ConfiguredCommand::argv_for_test("date", vec![]),
-                interval: 60,
+                mode: crate::config::ScriptMode::Polled { interval: 60 },
                 format: FormatConfig::default(),
                 content_rotation: ContentRotation::None,
                 tooltip: TooltipSetting::Default,

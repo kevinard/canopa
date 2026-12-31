@@ -20,8 +20,8 @@ takes no room otherwise. A panel lists the applications.
   is opened or closed.
 - Niri lists screen recordings in its event stream. It adds those that don't use PipeWire,
   says which display or window is recorded, and can stop one.
-- The Shell answers `org.canopa.Shell.Privacy`, so the panel's provider shows since when
-  each application records.
+- The panel shows since when each application records. (It read `org.canopa.Shell.Privacy`
+  until [ADR 0036](0036-built-in-panels-in-the-shell.md) moved it into the shell.)
 
 Every source reports its changes, so nothing is polled.
 

@@ -289,9 +289,9 @@ _Avoid_: Unread count, active count
 A derived current-state representation of **Notification Center** content produced from **Notification Daemon** state, including grouped **Active Notifications**, **Notification History**, and **App Permission Control** state.
 _Avoid_: Event log when referring to display state, Notification Snapshot when referring to display-ready content
 
-**Panel Provider Mode**:
-The `canopa-notify` mode that serves Notify-owned notification center content to Canopa Shell.
-_Avoid_: Notification Daemon when referring to the short-lived provider process
+**Notification Center Session**:
+One connection to the **Notify Control API** through which Canopa Shell shows the **Notification Center**. It owns the view's page, grouping and open menus.
+_Avoid_: Notification State Subscription, provider process
 
 **Notification Center Target**:
 The identity of a notification revision displayed by the **Notification Center**, scoped to the **Notification Daemon** lifetime that produced it.

@@ -60,7 +60,7 @@ impl Session {
             return false;
         }
         match message {
-            HostMessage::Close { .. } => true,
+            HostMessage::Open { .. } | HostMessage::Close { .. } => true,
             HostMessage::Event {
                 revision,
                 interaction,
@@ -99,7 +99,7 @@ impl Session {
 fn activation_requested(content: &Content, interaction: &Interaction) -> bool {
     let (
         Content::Rich(content),
-        Interaction::Rich(v4::InteractionEvent::Invoke {
+        Interaction::Rich(RichEvent::Invoke {
             target,
             action_key,
             value,
@@ -108,13 +108,13 @@ fn activation_requested(content: &Content, interaction: &Interaction) -> bool {
     else {
         return false;
     };
-    let matches = |action: &v4::PanelAction| {
+    let matches = |action: &crate::PanelAction| {
         action.request_activation_token && action.key == *action_key && action.value == *value
     };
     match target {
-        v4::InteractionTarget::Content => content.actions.iter().any(matches),
-        v4::InteractionTarget::Section { .. } => false,
-        v4::InteractionTarget::Item { id } => content
+        crate::InteractionTarget::Content => content.actions.iter().any(matches),
+        crate::InteractionTarget::Section { .. } => false,
+        crate::InteractionTarget::Item { id } => content
             .sections
             .iter()
             .flat_map(|section| &section.items)
@@ -122,7 +122,7 @@ fn activation_requested(content: &Content, interaction: &Interaction) -> bool {
             .any(|item| {
                 item.actions.iter().any(matches)
                 || item.rich_body.iter().flat_map(|body| &body.segments).any(|segment|
-                    matches!(segment, v4::RichBodySegment::Link { action, .. } if matches(action)))
+                    matches!(segment, crate::RichBodySegment::Link { action, .. } if matches(action)))
             }),
     }
 }
@@ -190,17 +190,17 @@ fn allows(content: &Content, interaction: &Interaction) -> bool {
         }
         (
             Content::Rich(content),
-            Interaction::Rich(v4::InteractionEvent::Invoke {
+            Interaction::Rich(RichEvent::Invoke {
                 target,
                 action_key,
                 value,
             }),
         ) => {
             let matches =
-                |action: &v4::PanelAction| action.key == *action_key && action.value == *value;
+                |action: &crate::PanelAction| action.key == *action_key && action.value == *value;
             match target {
-                v4::InteractionTarget::Content => content.actions.iter().any(matches),
-                v4::InteractionTarget::Section { id } => content
+                crate::InteractionTarget::Content => content.actions.iter().any(matches),
+                crate::InteractionTarget::Section { id } => content
                     .sections
                     .iter()
                     .filter(|section| section.id == *id)
@@ -211,7 +211,7 @@ fn allows(content: &Content, interaction: &Interaction) -> bool {
                                 Some(&option.value) == value.as_ref()
                             })
                     }),
-                v4::InteractionTarget::Item { id } => content
+                crate::InteractionTarget::Item { id } => content
                     .sections
                     .iter()
                     .flat_map(|section| &section.items)
@@ -226,7 +226,7 @@ fn allows(content: &Content, interaction: &Interaction) -> bool {
                                 slider.key == *action_key && slider.parse_value(value.as_deref()).is_some()
                             })
                             || item.rich_body.iter().flat_map(|body| &body.segments).any(
-                                |segment| matches!(segment, v4::RichBodySegment::Link { action, .. } if matches(action)),
+                                |segment| matches!(segment, crate::RichBodySegment::Link { action, .. } if matches(action)),
                             )
                     }),
             }

@@ -8,10 +8,10 @@ use tokio::io::unix::AsyncFd;
 /// the user's instance or watch budget is exhausted.
 const UNWATCHED_INTERVAL: Duration = Duration::from_secs(2);
 
-pub(crate) struct FileEvents(Option<AsyncFd<Watcher>>);
+pub struct FileEvents(Option<AsyncFd<Watcher>>);
 
 impl FileEvents {
-    pub(crate) fn new(paths: impl IntoIterator<Item = PathBuf>) -> Self {
+    pub fn new(paths: impl IntoIterator<Item = PathBuf>) -> Self {
         let watcher = Watcher::new(targets(paths)).ok().and_then(|watcher| {
             // SAFETY: Watcher owns its inotify descriptor and never replaces it.
             unsafe { AsyncFd::register(watcher) }.ok()
@@ -20,7 +20,7 @@ impl FileEvents {
     }
 
     /// Watch `paths` instead. Changes already queued are still reported.
-    pub(crate) fn watch(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+    pub fn watch(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         if let Some(watcher) = &mut self.0
             && watcher.get_mut().set_targets(targets(paths)).is_err()
         {
@@ -30,7 +30,7 @@ impl FileEvents {
 
     /// Wait until a watched path may have changed. Callers compare what they read
     /// before and after: a wakeup is a hint, not proof of a difference.
-    pub(crate) async fn changed(&mut self) {
+    pub async fn changed(&mut self) {
         if let Some(watcher) = &mut self.0
             && !watcher.get_ref().limited()
         {
@@ -47,6 +47,38 @@ impl FileEvents {
             }
         }
         tokio::time::sleep(UNWATCHED_INTERVAL).await;
+    }
+}
+
+/// Waiting for a service to create its socket. The timer covers a socket that
+/// exists before the service accepts on it, and backs off while nothing changes.
+pub struct Retry {
+    socket: FileEvents,
+    delay: Duration,
+}
+
+impl Retry {
+    const FIRST: Duration = Duration::from_secs(1);
+    const LAST: Duration = Duration::from_secs(60);
+
+    pub fn new(socket: impl IntoIterator<Item = PathBuf>) -> Self {
+        Self {
+            socket: FileEvents::new(socket),
+            delay: Self::FIRST,
+        }
+    }
+
+    /// Start again with the shortest delay, after a connection.
+    pub fn reset(&mut self) {
+        self.delay = Self::FIRST;
+    }
+
+    /// Until the service may accept connections.
+    pub async fn wait(&mut self) {
+        self.delay = match tokio::time::timeout(self.delay, self.socket.changed()).await {
+            Ok(()) => Self::FIRST,
+            Err(_) => (self.delay * 2).min(Self::LAST),
+        };
     }
 }
 

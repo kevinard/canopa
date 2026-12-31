@@ -105,23 +105,10 @@ pub enum ExternalPanelEvent {
         provider_name: String,
         content: crate::surface::panel::ExternalPanelDocument,
     },
-    ProviderEventSent {
-        session_id: String,
-        provider_name: String,
-    },
-    RichSubmissionFinished {
-        session_id: String,
-        provider_name: String,
-        sent: bool,
-    },
     ProviderSessionFailed {
         session_id: String,
         provider_name: String,
         message: String,
-    },
-    ProviderSessionEnded {
-        session_id: String,
-        provider_name: String,
     },
     ButtonActivated {
         provider_name: String,
@@ -184,15 +171,8 @@ impl ExternalPanelEvent {
             ExternalPanelEvent::ProviderContentReceived { .. } => {
                 "ExternalPanel::ProviderContentReceived"
             }
-            ExternalPanelEvent::ProviderEventSent { .. } => "ExternalPanel::ProviderEventSent",
-            ExternalPanelEvent::RichSubmissionFinished { .. } => {
-                "ExternalPanel::RichSubmissionFinished"
-            }
             ExternalPanelEvent::ProviderSessionFailed { .. } => {
                 "ExternalPanel::ProviderSessionFailed"
-            }
-            ExternalPanelEvent::ProviderSessionEnded { .. } => {
-                "ExternalPanel::ProviderSessionEnded"
             }
             ExternalPanelEvent::ButtonActivated { .. } => "ExternalPanel::ButtonActivated",
             ExternalPanelEvent::ListSearchChanged { .. } => "ExternalPanel::ListSearchChanged",
@@ -546,8 +526,8 @@ pub(super) fn module_event_diagnostic_label(event: &ModuleEvent) -> &'static str
         ModuleEvent::Clock(crate::modules::clock::ClockEvent::Tick { .. }) => {
             "Modules::Module::ClockTick"
         }
-        ModuleEvent::Script(crate::modules::script::ScriptEvent::Output(_)) => {
-            "Modules::Module::ScriptOutput"
+        ModuleEvent::Script(crate::modules::script::ScriptEvent::Updated(_)) => {
+            "Modules::Module::ScriptUpdated"
         }
         ModuleEvent::Script(crate::modules::script::ScriptEvent::Failed) => {
             "Modules::Module::ScriptFailed"
@@ -635,10 +615,13 @@ mod tests {
         assert_eq!(
             ModuleRuntimeEvent::Module(
                 ModuleId::new("script"),
-                ModuleEvent::Script(ScriptEvent::Output("private output".into())),
+                ModuleEvent::Script(ScriptEvent::Updated(crate::modules::script::ScriptState {
+                    text: "private output".into(),
+                    ..Default::default()
+                })),
             )
             .diagnostic_label(),
-            "Modules::Module::ScriptOutput"
+            "Modules::Module::ScriptUpdated"
         );
         assert_eq!(
             TrayRuntimeEvent::Scroll {

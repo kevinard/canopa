@@ -13,54 +13,72 @@ const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_IMAGES: usize = 16;
 const MAX_ICONS: usize = 16;
 
-#[derive(Default)]
-pub(super) struct PreparedAssets {
+/// Decoded pictures, by what the content calls them.
+#[derive(Clone, Debug, Default)]
+pub struct PreparedAssets {
     pub images: HashMap<String, Handle>,
     pub icons: HashMap<PanelIcon, Handle>,
 }
 
-pub(super) async fn prepare(content: &PanelContent) -> PreparedAssets {
-    let mut paths = Vec::new();
-    let mut icons = Vec::new();
-    for section in &content.sections {
-        if let Some(icon) = &section.icon
-            && icons.len() < MAX_ICONS
-            && !icons.contains(icon)
-        {
-            icons.push(icon.clone());
-        }
-        for item in &section.items {
-            if let Some(icon) = item
-                .attribution
-                .as_ref()
-                .and_then(|source| source.icon.as_ref())
+/// The pictures a panel's content names.
+#[derive(Default)]
+pub struct References {
+    paths: Vec<String>,
+    icons: Vec<PanelIcon>,
+}
+
+impl References {
+    pub fn is_empty(&self) -> bool {
+        self.paths.is_empty() && self.icons.is_empty()
+    }
+
+    pub async fn decode(self) -> PreparedAssets {
+        admitted(self.paths, self.icons).await
+    }
+
+    pub fn of(content: &PanelContent) -> Self {
+        let mut paths = Vec::new();
+        let mut icons = Vec::new();
+        for section in &content.sections {
+            if let Some(icon) = &section.icon
                 && icons.len() < MAX_ICONS
                 && !icons.contains(icon)
             {
                 icons.push(icon.clone());
             }
-            if let Some(path) = item
-                .playback
-                .as_ref()
-                .and_then(|playback| playback.artwork.as_ref())
-                && paths.len() < MAX_IMAGES
-                && !paths.contains(path)
-            {
-                paths.push(path.clone());
-            }
-            if let Some(body) = &item.rich_body {
-                for segment in &body.segments {
-                    if let RichBodySegment::Image { image } = segment {
-                        let RichBodyImageSource::LocalPath { path } = &image.source;
-                        if paths.len() < MAX_IMAGES && !paths.contains(path) {
-                            paths.push(path.clone());
+            for item in &section.items {
+                if let Some(icon) = item
+                    .attribution
+                    .as_ref()
+                    .and_then(|source| source.icon.as_ref())
+                    && icons.len() < MAX_ICONS
+                    && !icons.contains(icon)
+                {
+                    icons.push(icon.clone());
+                }
+                if let Some(path) = item
+                    .playback
+                    .as_ref()
+                    .and_then(|playback| playback.artwork.as_ref())
+                    && paths.len() < MAX_IMAGES
+                    && !paths.contains(path)
+                {
+                    paths.push(path.clone());
+                }
+                if let Some(body) = &item.rich_body {
+                    for segment in &body.segments {
+                        if let RichBodySegment::Image { image } = segment {
+                            let RichBodyImageSource::LocalPath { path } = &image.source;
+                            if paths.len() < MAX_IMAGES && !paths.contains(path) {
+                                paths.push(path.clone());
+                            }
                         }
                     }
                 }
             }
         }
+        Self { paths, icons }
     }
-    admitted(paths, icons).await
 }
 
 /// One picture under the same limits, for a card the Shell draws itself.
@@ -268,12 +286,12 @@ mod tests {
         let icon = items[0]["attribution"]["icon"].clone();
         let mut content: PanelContent = serde_json::from_value(serde_json::json!({
             "title":"Messages", "sections":[{"id":"mail","title":"Mail","icon":icon,"controls":[],"items":items}], "actions":[]})).unwrap();
-        let prepared = prepare(&content).await;
+        let prepared = References::of(&content).decode().await;
         assert_eq!(prepared.icons.len(), MAX_ICONS);
         assert_eq!(content.sections[0].items.len(), MAX_ICONS + 3);
         assert!(prepared.images.is_empty());
         content.sections[0].items.clear();
-        let settings = prepare(&content).await;
+        let settings = References::of(&content).decode().await;
         assert_eq!(
             settings.icons.len(),
             1,

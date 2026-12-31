@@ -20,8 +20,7 @@ pub(super) fn build_module_graph(config: &Config) -> anyhow::Result<ModuleGraph>
         .iter()
         .map(|module_config| (module_config.name.as_str(), module_config))
         .collect();
-    let panel_provider_catalog =
-        crate::external_panel::PanelProviderCatalog::new(&config.panel_providers);
+    let panel_provider_catalog = crate::external_panel::PanelCatalog::new(config);
 
     let mut ordered = Vec::new();
     let mut seen_names = HashSet::new();
@@ -88,7 +87,7 @@ pub(super) fn build_module_graph(config: &Config) -> anyhow::Result<ModuleGraph>
 fn effective_module_actions(
     module_config: &ModuleConfig,
     descriptor: &ModuleDescriptor,
-    panel_provider_catalog: &crate::external_panel::PanelProviderCatalog<'_>,
+    panel_provider_catalog: &crate::external_panel::PanelCatalog<'_>,
 ) -> ModuleActionsConfig {
     let mut actions = module_config.actions.clone();
     let control_provider = match descriptor.kind {
@@ -286,7 +285,6 @@ mod tests {
         let mut config = Config::default();
         config.bars[0].modules.end = vec!["network".into()];
         config.panel_providers = vec![crate::config::PanelProviderConfig {
-            protocol: Default::default(),
             name: "wifi".into(),
             command: crate::config::ConfiguredCommand::argv_for_test("wifi-provider", Vec::new()),
         }];
@@ -327,7 +325,6 @@ mod tests {
         let mut config = Config::default();
         config.bars[0].modules.end = vec!["network".into()];
         config.panel_providers = vec![crate::config::PanelProviderConfig {
-            protocol: Default::default(),
             name: "wifi".into(),
             command: crate::config::ConfiguredCommand::argv_for_test("wifi-provider", Vec::new()),
         }];
@@ -363,7 +360,6 @@ mod tests {
         let mut config = Config::default();
         config.bars[0].modules.end = vec!["network".into()];
         config.panel_providers = vec![crate::config::PanelProviderConfig {
-            protocol: Default::default(),
             name: "wifi".into(),
             command: crate::config::ConfiguredCommand::argv_for_test("wifi-provider", Vec::new()),
         }];

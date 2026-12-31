@@ -39,6 +39,7 @@ mod panel_menu_session;
 mod panel_runtime;
 pub(crate) mod panel_search;
 mod panel_sizing;
+mod panels;
 mod perf;
 pub(crate) mod quick_toggles;
 mod render;
@@ -103,6 +104,7 @@ pub(crate) struct App {
     session: session_actions::SessionRuntime,
     osd: osd::OsdRuntime,
     quick_toggles: quick_toggles::QuickToggles,
+    panels: panels::Panels,
     taskbar: taskbar::TaskbarRuntime,
     launches: launches::Launches,
     /// The workspace menu on screen, if any.
@@ -490,6 +492,7 @@ impl App {
             module_scroll: Default::default(),
             session_restore: Default::default(),
             quick_toggles: Default::default(),
+            panels: Default::default(),
             taskbar: Default::default(),
             launches: Default::default(),
             workspace_menu: None,
@@ -504,7 +507,9 @@ impl App {
             external_panel_event_responses_for_test: std::collections::HashMap::new(),
         };
         app.refresh_taskbar();
+        app.plan_panels();
         let mut window_tasks = app.apply_bar_surface_lifecycle_effects(effects);
+        window_tasks.push(app.sync_panels());
         window_tasks.push(app.refresh_session_capabilities());
         tracing::debug!(
             target: "canopa_shell::runtime",
@@ -773,6 +778,7 @@ impl App {
         let task = Task::batch([
             task,
             self.prepare_panel_icons(),
+            self.sync_panels(),
             self.sync_dismissal_surfaces(),
             self.sync_idle_inhibitor(),
         ]);

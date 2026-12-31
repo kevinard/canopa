@@ -59,14 +59,17 @@ impl App {
             iced::Subscription::none()
         };
 
-        let needs_dbus = needs_system_dbus || needs_session_dbus || needs_wireplumber;
+        let needs_dbus = needs_system_dbus
+            || needs_session_dbus
+            || needs_wireplumber
+            || self.panels.need_system_bus();
         let dbus_sub = if needs_dbus {
             crate::dbus::dbus_init_subscription()
         } else {
             iced::Subscription::none()
         };
 
-        let module_data_source_subs = self.data_sources.subscriptions(&self.shared);
+        let module_data_source_subs = self.data_sources.subscriptions(&self.shared, &self.panels);
 
         let sni_sub = dbus_subscription(
             has_tray,

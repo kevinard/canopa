@@ -11,9 +11,9 @@ use super::messages::IpcResponder;
 use super::{App, Message};
 use crate::config::Config;
 use crate::config::notice::{ConfigNotice, Fallback};
-use crate::file_events::FileEvents;
 use crate::ipc::protocol::IpcResponse;
 use crate::notice::NoticeSlot;
+use canopa_shell::file_events::FileEvents;
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -419,11 +419,13 @@ impl App {
             surface.module_activated = false;
         }
 
+        self.panels.reconfigure(&self.config, &config);
         self.config = config;
         crate::theme::install(self.config.appearance.clone());
         self.configuration.generation += 1;
         self.data_sources.reconfigure(&mut modules);
         self.modules = modules;
+        self.plan_panels();
         let workspaces = self.niri.state().workspaces.clone();
         self.reconcile_workspace_dynamic_modules(&workspaces);
         if self.niri.state().connected {

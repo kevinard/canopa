@@ -70,7 +70,7 @@ modules {
                     cfg.command,
                     crate::config::ConfiguredCommand::shell_for_test("date")
                 );
-                assert_eq!(cfg.interval, 10);
+                assert_eq!(cfg.mode, crate::config::ScriptMode::Polled { interval: 10 });
             }
             _ => panic!("expected ModuleParams::Script"),
         }
@@ -115,7 +115,7 @@ modules {
                     cfg.command,
                     crate::config::ConfiguredCommand::shell_for_test("date")
                 );
-                assert_eq!(cfg.interval, 5);
+                assert_eq!(cfg.mode, crate::config::ScriptMode::Polled { interval: 5 });
             }
             _ => panic!("expected ModuleParams::Script"),
         }
@@ -280,5 +280,41 @@ modules {
         assert_eq!(diagnostic.path(), Some("modules[0].script.tooltip"));
         assert!(diagnostic.to_string().contains("unknown placeholder"));
         assert!(diagnostic.has_span(), "expected source span");
+    }
+
+    #[test]
+    fn a_streaming_script_names_its_own_states_and_takes_scroll_actions() {
+        use crate::config::{ActionTrigger, ScriptMode};
+        let script = |settings: &str| {
+            format!(r#"modules {{ module "script" {{ command "trains"; {settings} }} }}"#)
+        };
+        let styled = r#"format { segment "{text}" { style state="late" color="critical"; }; }"#;
+        let config = parse(&script(&format!(
+            r#"stream #true; {styled}; actions {{ scroll-up {{ command "next"; }}; }}"#
+        )))
+        .unwrap();
+        let ModuleParams::Script(params) = &config.modules[0].params else {
+            panic!("script params")
+        };
+        assert_eq!(params.mode, ScriptMode::Streaming);
+        let actions = &config.modules[0].actions;
+        assert!(actions.action_for(&ActionTrigger::ScrollUp).is_some());
+
+        assert!(
+            script_config(&script("stream #true"))
+                .format
+                .collapsed
+                .is_some()
+        );
+        assert!(parse(&script("stream #true; interval 5")).is_err());
+        assert!(
+            parse(&script(styled)).is_err(),
+            "a polled script has no states"
+        );
+        assert!(
+            parse(r#"bars { bar "main" { actions { scroll-up { command "next"; }; }; }; }"#)
+                .is_err(),
+            "the bar itself does not scroll"
+        );
     }
 }

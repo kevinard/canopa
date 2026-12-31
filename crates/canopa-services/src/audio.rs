@@ -189,9 +189,10 @@ pub fn run_pa_thread(tx: VolumeSender) {
     run_pa_thread_on(None, tx);
 }
 
-struct VolumeWake(std::thread::Thread);
+/// Wakes a parked observer thread.
+struct Unpark(std::thread::Thread);
 
-impl Wake for VolumeWake {
+impl Wake for Unpark {
     fn wake(self: Arc<Self>) {
         self.0.unpark();
     }
@@ -238,7 +239,7 @@ fn run_pa_thread_on(server: Option<&str>, tx: VolumeSender) {
     );
     fetch_volume(&connection.context.borrow(), &tx, &revision);
     connection.mainloop.unlock();
-    let waker = Waker::from(Arc::new(VolumeWake(thread)));
+    let waker = Waker::from(Arc::new(Unpark(thread)));
     let mut task = Context::from_waker(&waker);
     let mut closed = std::pin::pin!(tx.closed());
     loop {

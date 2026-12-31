@@ -128,7 +128,7 @@ fn toggle_provider_opens_closes_and_replaces_other_panels() {
     app.set_external_panel_response_for_test(
         "notifications",
         Ok(crate::surface::panel::ExternalPanelDocument::Elements {
-            elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+            elements: vec![crate::surface::panel::FormElement::Text {
                 text: "Ready".into(),
             }],
         }),

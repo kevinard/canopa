@@ -169,21 +169,21 @@ _Avoid_: Suspend blocker, idle daemon
 ### Privacy
 
 **Privacy Module**:
-The built-in `privacy` **Module** showing one icon for each kind of recording in progress: screen, camera, microphone. Its **Module Data Source** also answers the `privacy` provider. See [ADR 0034](adr/0034-show-who-records.md).
+The built-in `privacy` **Module** showing one icon for each kind of recording in progress: screen, camera, microphone. Its **Module Data Source** also feeds the Privacy **Built-in Panel**. See [ADR 0034](adr/0034-show-who-records.md).
 _Avoid_: Sharing indicator, capture module
 
 ### Notifications
 
 **Notification Module**:
-The built-in `notifications` **Module** displaying Notify's attention count, DND and availability. It shares one **Module Data Source**, opens the built-in Center provider on primary activation and requests an atomic DND toggle on secondary activation. It stays visible when unavailable and replaces its snapshot after reconnect; Notify owns history and policy.
+The built-in `notifications` **Module** displaying Notify's attention count, DND and availability. It shares one **Module Data Source**, opens the Notifications **Built-in Panel** on primary activation and requests an atomic DND toggle on secondary activation. It stays visible when unavailable and replaces its snapshot after reconnect; Notify owns history and policy.
 _Avoid_: Notification daemon, unread counter
 
 ### Audio
 
-**Audio Panel Provider**:
-The built-in `audio` **External Panel Provider** owning output/input device volume,
-mute and default-device selection. It shares PulseAudio connection mechanics with
-the volume **Module**, while its controls and observation end with its **Panel**.
+**Sound Panel**:
+The `audio` **Built-in Panel** with output/input device volume, mute and
+default-device selection. It shares PulseAudio connection mechanics with the volume
+**Module**.
 _Avoid_: Audio daemon, mixer when referring to application streams
 
 The bar's default-output observer sleeps until state changes or cancellation.
@@ -202,10 +202,10 @@ playback state. Its shared **Module Data Source** owns automatic or manual playe
 selection and dispatches supported playback controls. Existing players own playback.
 _Avoid_: Media player when referring to the shell, audio device
 
-**Media Panel Provider**:
-The built-in `media` **External Panel Provider** showing track information,
-artwork, position, player selection and supported transport controls. It shares the shell's selected player
-through the source-owned session-bus interface. See [ADR 0018](adr/0018-mpris-media-controls.md)
+**Media Panel**:
+The `media` **Built-in Panel** showing track information, artwork, position, player
+selection and supported transport controls. It shows and changes the selected player
+of the media **Module Data Source**. See [ADR 0018](adr/0018-mpris-media-controls.md)
 and [ADR 0035](adr/0035-media-artwork-and-position.md).
 _Avoid_: Playback engine, media daemon
 
@@ -242,12 +242,12 @@ An app-owned integration that reports current connectivity and the active connec
 _Avoid_: Wi-Fi backend when no scan or connection behavior is involved
 
 **Wi-Fi Control Integration**:
-An external-provider-owned integration that discovers nearby **Wi-Fi Networks** and starts connection attempts from **External Panel Content**.
+The integration behind the **Wi-Fi Panel** that discovers nearby **Wi-Fi Networks** and starts connection attempts from **External Panel Content**.
 _Avoid_: Network status backend, networkd path
 
-**Wi-Fi Panel Provider**:
-An **External Panel Provider** that owns **Wi-Fi Control Integration** for the network **Module**.
-_Avoid_: Network provider when the provider only owns wireless control
+**Wi-Fi Panel**:
+The `wifi` **Built-in Panel**, which owns **Wi-Fi Control Integration** for the network **Module**.
+_Avoid_: Network panel when the panel only owns wireless control
 
 **Wi-Fi Network**:
 A discoverable wireless network shown as a selectable target in **External Panel Content**. One **Wi-Fi Network** may be advertised by multiple physical access points.
@@ -441,39 +441,47 @@ _Avoid_: Panel menu, popup, separate module when the content belongs to the orig
 The transient module-owned state and interaction lifecycle for **Module Detail Content** while its **Panel** is open.
 _Avoid_: Panel runtime state, global module state, persisted detail view
 
-**External Panel Provider**:
-An out-of-process owner of interactive panel content that sends Canopa Shell a renderable content model and receives user interaction events back.
-_Avoid_: Plugin when implying in-process code loading
+**Panel Owner**:
+The source of **External Panel Content**: a **Built-in Panel** or an **External Module**'s process. It sends Canopa Shell a renderable content model and receives user interaction events back.
+_Avoid_: Provider when the content comes from Canopa Shell itself
+
+**Built-in Panel**:
+A **Panel Owner** that runs inside Canopa Shell from the same data sources as the bar: Wi-Fi, Sound, Media, Bluetooth, Power, Privacy and Notifications ([ADR 0036](adr/0036-built-in-panels-in-the-shell.md)).
+_Avoid_: Provider process
+
+**External Module**:
+A user's program behind a script **Module**, a **Panel**, or both. It is polled for its output, or runs for as long as its **Module** is on a **Bar** and streams updates.
+_Avoid_: Plugin when implying in-process code loading; launcher extension
 
 **External Panel Session**:
-The live bidirectional interaction between Canopa Shell and one **External Panel Provider** for one active **Panel**.
-_Avoid_: Dmenu Selection Request when the provider can update content over time
+The live bidirectional interaction between Canopa Shell and one **Panel Owner** for one active **Panel**.
+_Avoid_: Dmenu Selection Request when the owner can update content over time
 
 **External Panel Content**:
-Provider-owned content rendered by Canopa Shell inside a **Panel** from a provider-supplied content model.
-_Avoid_: Module Detail Content when the content lifecycle is owned outside Canopa Shell
+Declarative content that Canopa Shell renders inside a **Panel** for its **Panel Owner**.
+_Avoid_: Module Detail Content, which a **Module** draws itself
 
 **External Panel Element ID**:
-An opaque provider-supplied identifier attached to an interactive element in **External Panel Content**.
-_Avoid_: Module ID, widget ID when referring to provider-owned element identity
+An opaque identifier from the **Panel Owner** attached to an interactive element in **External Panel Content**.
+_Avoid_: Module ID, widget ID when referring to the owner's element identity
 
 **External Selectable List**:
-A selectable-list primitive in **External Panel Content** whose entries are supplied by an **External Panel Provider** while Canopa Shell owns selection rendering, focus, scrolling, and **Selectable Search** behavior. An **External Selectable List** may explicitly allow an **External Custom List Value**.
-_Avoid_: Panel Menu when entries are provider-owned external content
+A selectable-list primitive in **External Panel Content** whose entries are supplied by an **Panel Owner** while Canopa Shell owns selection rendering, focus, scrolling, and **Selectable Search** behavior. An **External Selectable List** may explicitly allow an **External Custom List Value**.
+_Avoid_: Panel Menu when entries are **External Panel Content**
 
 **External Custom List Value**:
-A user-submitted typed value from an **External Selectable List** instead of an existing provider-supplied entry.
-_Avoid_: Custom Menu Value when the value belongs to provider-owned external content
+A user-submitted typed value from an **External Selectable List** instead of an existing entry.
+_Avoid_: Custom Menu Value when the value belongs to **External Panel Content**
 
 **External Slider**:
 A bounded integer control declared on a rich item in **External Panel Content**.
 The host owns local gesture preview, keyboard focus and native value accessibility;
-the provider interprets committed values through its opaque action key.
+the owner interprets committed values through its opaque action key.
 _Avoid_: Volume widget when referring to the generic host primitive
 
 **External Text Input**:
-A text-entry primitive in **External Panel Content**, optionally rendered as secret input, whose value changes are sent to an **External Panel Provider**.
-_Avoid_: Search input when the text is provider-owned form data
+A text-entry primitive in **External Panel Content**, optionally rendered as secret input, whose value changes are sent to an **Panel Owner**.
+_Avoid_: Search input when the text is the owner's form data
 
 **Panel Action**:
 A typed configured operation triggered by pointer input, focused keyboard input, **Panel Menu** item activation, or IPC. Examples: `open-panel`, `toggle-panel`, `close-panel`, `open-menu`, `toggle-menu`, `open-provider`, `launch`, and `command`.
@@ -584,15 +592,15 @@ A user-declared command value from configuration, either shell text or an explic
 _Avoid_: Shell command when the value may be argv; action when referring only to the command value
 
 **Configured Panel Provider**:
-A configured or built-in command used to launch an **External Panel Provider** for a **Module** or **Panel Action**.
-_Avoid_: Panel Action when referring to the provider process lifecycle
+A command declared under `panel-providers` that runs an **External Module** without a **Module**, for as long as its **Panel** is open.
+_Avoid_: Panel Action when referring to the process lifecycle
 
 **Panel Provider Name**:
-The user-facing identifier for a **Configured Panel Provider**.
+The user-facing name a **Panel Owner** opens by.
 _Avoid_: Module Name, command name
 
 **Panel Provider Resolution**:
-The runtime lookup that maps a **Panel Provider Name** to a user-declared **Configured Panel Provider**, a built-in provider command, or a provider failure.
+The runtime lookup that maps a **Panel Provider Name** to a **Configured Panel Provider**, a streaming **Module** or a **Built-in Panel**, in that order.
 _Avoid_: Provider registry, command lookup
 
 **Command Policy**:
@@ -708,7 +716,7 @@ _Avoid_: Unavailable module, runtime failure
 ### Media
 
 - Every **Media Module** observes the same selected player.
-- The **Media Panel Provider** changes that shared selection and exposes only supported controls.
+- The **Media Panel** changes that shared selection and exposes only supported controls.
 - Playback controls target the captured player owner and track; they never substitute another player.
 - Existing players own media playback; an empty player list produces an **Empty Module**.
 - Media **Device Keys** control the same selected player, or the automatic choice without a **Media Module**.
@@ -722,17 +730,17 @@ _Avoid_: Unavailable module, runtime failure
 ### Network
 
 - A **Network Status Integration** reports connectivity and the active connection label.
-- A **Wi-Fi Control Integration** performs **Wi-Fi Scans** and **Wi-Fi Connection Attempts** from an **External Panel Provider**.
+- A **Wi-Fi Control Integration** performs **Wi-Fi Scans** and **Wi-Fi Connection Attempts** from the **Wi-Fi Panel**.
 - A **Network Status Integration** does not own **Wi-Fi Scans**, **Wi-Fi Connection Attempts**, or **External Panel Content**.
-- When NetworkManager is available, the network status provider and **Wi-Fi Control Integration** use NetworkManager.
+- When NetworkManager is available, **Network Status Integration** and **Wi-Fi Control Integration** use NetworkManager.
 - When NetworkManager is unavailable, systemd-networkd may provide **Network Status Integration** and iwd may provide **Wi-Fi Control Integration**.
 - When no **Wi-Fi Control Integration** is available, the network **Module** remains status-only.
 - **Network Status Integration** distinguishes unknown connectivity, captive portals and confirmed Internet access. networkd's online state means connected links, not measured Internet access; its label lists usable online links and refreshes on link changes.
 - Battery readings retain UPower presence and power state. An absent display battery maps to **Empty Module**, while charging, full and pending states remain distinct for formatting. UPower's warning level drives one low and one critical notice per discharge, whatever thresholds a **Module** uses for its colour.
 - Audio observation and adjustment use the same PulseAudio protocol server, including PipeWire's compatibility server. Losing the default sink invalidates its reading without requiring the audio server to disconnect.
-- The volume **Module** opens the **Audio Panel Provider** by default. Existing
+- The volume **Module** opens the **Sound Panel** by default. Existing
   module `open-panel` bindings resolve to Sound; other explicit actions take
-  precedence. The provider uses existing v5 rich controls, preserves channel
+  precedence. The panel preserves channel
   proportions when adjusting volume, excludes monitor sources, and binds changes
   to an exact live **Audio Device** ([ADR 0016](adr/0016-audio-device-panel-provider.md)).
 - Canopa Shell does not mix NetworkManager status with iwd Wi-Fi control.
@@ -808,17 +816,17 @@ Configured names and child identities are structurally distinct. A child identit
 - A **Panel** opens beside the **Edge** of its originating **Bar Surface**.
 - A module-originated **Panel** with automatic presentation aligns to the originating **Module** when its bounds are available and falls back to the **Bar Surface** otherwise.
 - A **Bar** may select drawer presentation for its **Panels**. On a vertical **Bar**, ordinary content uses a consistent width and fills the usable vertical edge unless configured dimensions or caps override it. The Notification Center prefers a wider reading area. A capped drawer stays at the start of the usable edge, independently of its **Panel Origin**. Horizontal **Bars** retain automatic presentation.
-- On a vertical **Bar**, adaptive presentation uses a drawer for **Bar Panel**, **Panel Menu**, and external provider content. **Module Detail Content** uses an automatic popover anchored to its originating **Module**.
+- On a vertical **Bar**, adaptive presentation uses a drawer for **Bar Panel**, **Panel Menu**, and **External Panel Content**. **Module Detail Content** uses an automatic popover anchored to its originating **Module**.
 - A drawer shows the active **Panel** content, with a title and an explicit close control. **Modules** on the **Bar Surface** select content; a drawer does not add a second section-navigation model.
 - Drawer and automatic **Panel** presentation share title/close chrome, body spacing, menu rows and focus treatment. Content-preferred sizes include the common chrome; explicit dimensions and caps remain authoritative.
-- **Foreground** may retain one inert outgoing **Panel** presentation for a bounded exit animation after logical interaction ends. It cannot receive input, provider updates or accessibility actions. Replacement or origin removal discards it, and its completion cannot clear a newer **Panel**.
+- **Foreground** may retain one inert outgoing **Panel** presentation for a bounded exit animation after logical interaction ends. It cannot receive input, content updates or accessibility actions. Replacement or origin removal discards it, and its completion cannot clear a newer **Panel**.
 - Per-**Bar** opening and closing durations control directional slide/fade presentation. Zero disables the corresponding transition. Transition frames never change exclusive space or surface placement; idle **Panels** request no animation frames. See [ADR 0014](adr/0014-share-panel-chrome-and-bound-transition-lifetime.md) for capture limits and transition lifetime.
 - The **Panel Origin** remains visually marked while the **Panel** is open.
 - A **Panel** closes when Escape or an explicit close action closes it, or when its originating **Bar Surface** disappears.
 - A **Panel** may remain open when focus moves from the originating **Bar Surface** into the **Panel**.
 - Escape closes a **Panel** unless the active **Panel** content has a more specific first-Escape behavior.
 - Omitting an exact configured **Panel** dimension lets **Panel Sizing** choose that dimension from content, **Edge Span** fill behavior, or fallback defaults.
-- Automatic **Panel Sizing** keeps **Module Detail Content** compact with content-preferred sizes. Provider popovers prefer a stable 600-logical-pixel height for lists and forms, bounded by a known vertical bar span and configured height limits. The `notifications` provider instead prefers 480 logical pixels of width and fills the usable screen height on every edge. Its loading, reading and settings views share the same geometry; explicit dimensions and caps still apply.
+- Automatic **Panel Sizing** keeps **Module Detail Content** compact with content-preferred sizes. Popovers with **External Panel Content** prefer a stable 600-logical-pixel height for lists and forms, bounded by a known vertical bar span and configured height limits. The Notifications panel instead prefers 480 logical pixels of width and fills the usable screen height on every edge. Its loading, reading and settings views share the same geometry; explicit dimensions and caps still apply.
 - **Panel Sizing** uses **Edge Span** fill sizing for **Panel Menu** content and a **Bar**'s configured panel module layout.
 - **Panel Sizing** treats explicit configured dimensions as overrides and configured maximum dimensions as caps.
 - **Panel Sizing** produces a **Panel Physical Plan** before the application adapter opens the physical **Panel** overlay window.
@@ -830,38 +838,33 @@ Configured names and child identities are structurally distinct. A child identit
 - A **Module Detail Session** resets each time module-originated **Module Detail Content** opens.
 - A **Module Detail Session** may request app-owned effects for shared app infrastructure rather than reimplementing those effects inside the **Module**.
 - **External Panel Content** may use **Selectable Search** to search **Wi-Fi Networks** without modeling those networks as **Panel Menu** entries.
-- An **External Panel Provider** may be launched on demand when Canopa Shell opens the **Panel** that will host its **External Panel Content**.
-- An **External Panel Session** ends when its hosting **Panel** closes unless a later provider lifecycle explicitly keeps the provider alive.
-- A launched **External Panel Provider** communicates over standard input and standard output using its explicitly configured protocol. The default `niribar-v1` uses framed JSON; `canopa-v4` uses bounded JSON lines. Both wire models and codecs live in `canopa-panel-protocol`; prepared images, focus and list search text remain host state ([panel protocol](../architecture/panel-protocol.md)) ([ADR 0011](adr/0011-explicit-canopa-panel-protocol-adapter.md)).
-- Built-in Wi-Fi, Sound and Notification Center providers use `canopa-v5`: provider-first JSON lines, complete form or rich content, interaction revisions and explicit close. Compatible input echoes preserve the form revision; new operations retire it ([panel protocol](../architecture/panel-protocol.md)). User-declared providers retain explicit version selection and the v1 default.
-- A framed-v1 **External Panel Session** starts with a host-first protocol-version handshake. A Canopa-v4 session starts with a provider-first, versioned complete content replacement.
-- An **External Panel Provider** updates **External Panel Content** by sending a complete replacement content model, not incremental patches.
+- A **Built-in Panel** that the **Bar** can open runs from the start, so its **Panel** opens with content. Another one runs while its **Panel** is open.
+- An **External Module** with a **Module** on a **Bar** runs for as long as the **Module** is there; its **Panel** opens with the content it sent. A **Configured Panel Provider** runs while its **Panel** is open.
+- An **External Panel Session** ends when its hosting **Panel** closes, whether or not its **Panel Owner** keeps running.
+- An **External Module** writes `canopa-v5` JSON lines on standard output and reads events from standard input ([panel protocol](../architecture/panel-protocol.md)). A **Built-in Panel** exchanges the same messages in memory.
+- A **Panel Owner** updates **External Panel Content** by sending a complete replacement content model, not incremental patches.
 - Replacing **External Panel Content** redraws the existing **Panel** window. Updates and local text/search edits preserve that window's focus and scroll state; a control with a different identity starts with fresh input state.
-- A failed **External Panel Provider** renders provider error content in its hosting **Panel** instead of silently closing the **Panel**.
-- **External Panel Session** owns stale provider output filtering and provider failure conversion for its active **Panel**.
+- A failed **Panel Owner** renders error content in its hosting **Panel** instead of silently closing the **Panel**.
+- **External Panel Session** owns stale event filtering and failure conversion for its active **Panel**.
 - **External Panel Session** owns the current **External Panel Content** document for its active **Panel**.
-- **External Panel Session** owns local echo for **External Selectable List** search text and **External Text Input** values before provider responses arrive.
-- Closing an **External Panel Session** is idempotent; the first close ends the provider interaction, and repeated close requests do not emit additional provider close work.
-- **Foreground** owns whether an **External Panel Session** still has an active provider-backed **Panel** to update.
+- **External Panel Session** owns local echo for **External Selectable List** search text and **External Text Input** values before the owner answers.
+- Closing an **External Panel Session** is idempotent; the first close ends the interaction, and repeated close requests do nothing.
+- **Foreground** owns whether an **External Panel Session** still has an active **Panel** to update.
 - **External Panel Content** cannot ask Canopa Shell to run arbitrary **Configured Commands**.
-- User interactions with **External Panel Content** are sent to the **External Panel Provider** as typed events addressed by **External Panel Element IDs**.
+- User interactions with **External Panel Content** are sent to the **Panel Owner** as typed events addressed by **External Panel Element IDs**.
 - Canopa Shell does not interpret **External Panel Element IDs** as domain meaning.
 - Rich **External Panel Content** may attribute an item to a source label and local/theme icon, and decorate section titles with the same icon type. The host prepares bounded icon assets off the UI thread, renders a decorative icon or initial badge, and exposes the label to native accessibility. Duplicate section headings may be omitted when all items already name that source ([panel protocol](../architecture/panel-protocol.md)).
 - Rich **External Panel Content** may include an **External Slider**. Replacements cancel unfinished gestures; committed values must match the published range/grid and current generation/revision ([panel protocol](../architecture/panel-protocol.md)).
 - **External Panel Content** may include **External Selectable Lists**.
-- Canopa Shell owns **Selectable Search** state and matching for **External Selectable Lists** unless a later provider-filtered list mode is introduced.
-- The first **External Panel Content** model supports only a small set of primitives needed for list selection, text entry, status, and simple actions.
-- The first external-provider platform supports **External Panel Content** only, not provider-owned **Menus** or **Tooltips**.
+- Canopa Shell owns **Selectable Search** state and matching for **External Selectable Lists**.
+- A **Panel Owner** cannot supply **Menus**. An **External Module** may set its **Module**'s **Tooltip**.
 - Canopa Shell has at most one active **External Panel Session** at a time.
-- **Configured Panel Providers** are globally named by **Panel Provider Name** and may be referenced by **Modules** or **Panel Actions**.
-- **Panel Provider Resolution** prefers a user-declared **Configured Panel Provider** over a built-in provider with the same **Panel Provider Name**.
+- **Panel Owners** are globally named by **Panel Provider Name** and may be referenced by **Modules** or **Panel Actions**.
+- **Panel Provider Resolution** prefers a **Configured Panel Provider** or a streaming **Module** over a **Built-in Panel** with the same **Panel Provider Name**; those two cannot share a name.
 - **External Panel Session** consumes **Panel Provider Resolution** results rather than reading raw provider configuration directly.
-- A built-in **Module** may provide a default **Configured Panel Provider**.
-- User configuration may override or disable a built-in **Module**'s default **Configured Panel Provider**.
-- A configured **Module Action** takes precedence over a built-in **Module**'s default provider activation.
-- A missing optional built-in **Configured Panel Provider** does not make its **Module** unavailable.
-- A missing explicitly configured **Configured Panel Provider** is surfaced as a provider failure when the user tries to open it.
-- The provider platform should exist before domain-specific providers such as Wi-Fi or audio providers are integrated.
+- A built-in **Module** may open a **Built-in Panel** by default.
+- A configured **Module Action** takes precedence over that default.
+- A program that cannot be started is surfaced as a failure in its **Panel**.
 - Clock **Module Detail Content** shows the current local month by default and may let the user browse other months while that **Panel** remains open.
 - Clock month browsing resets to the current local month each time clock **Module Detail Content** opens.
 - Clock month browsing is available through pointer controls and keyboard controls while clock **Module Detail Content** is focused.
@@ -874,9 +877,9 @@ Configured names and child identities are structurally distinct. A child identit
 - A **Bar**'s default **Panel** layout is independent from the **Bar**'s normal module layout.
 - A **Bar**'s default **Panel** layout renders as ordered sections, not as stretched bar zones.
 - A **Panel** module layout may reference **Modules** that are not present in the **Bar**'s normal module layout.
-- **Bar Panel** Modules may render compact controls separately from full **Module Detail Content**. Their input is checked against the active Panel window and layout, retaining its Bar Surface and anchor. Scoped detail actions select the activated Module; provider navigation keeps the originating Panel's origin.
-- Wi-Fi and Sound controls remain reachable in a **Bar Panel** when status is unavailable. Full connection and device controls remain owned by their **External Panel Providers**.
-- Opening an **External Panel Provider** from a **Bar Panel** with the same origin offers Back to that Bar Panel. Provider updates retain this return; dismissal and unrelated replacement discard it.
+- **Bar Panel** Modules may render compact controls separately from full **Module Detail Content**. Their input is checked against the active Panel window and layout, retaining its Bar Surface and anchor. Scoped detail actions select the activated Module; such navigation keeps the originating Panel's origin.
+- Wi-Fi and Sound controls remain reachable in a **Bar Panel** when status is unavailable. Full connection and device controls remain in their **Built-in Panels**.
+- Opening another panel from a **Bar Panel** with the same origin offers Back to that Bar Panel. Content updates retain this return; dismissal and unrelated replacement discard it.
 - **Bar Panel** card focus follows its visible actionable Modules; activation uses each Module's compact-control interaction (DND uses the notifications secondary action).
 - Trailing Button Modules in a **Bar Panel** form a fixed two-column footer. Their ordering and activation follow the same **Module** layout and actions; the bundled session controls use configured confirmation **Panel Menus** with Cancel first.
 - Placing the same **Module** more than once within one **Panel** module layout is a **Configuration Error**.
@@ -903,7 +906,7 @@ Configured names and child identities are structurally distinct. A child identit
 - If both a focused **Module** and its **Bar** define the same keybind, the **Module** binding takes precedence.
 - A **Bar Surface Interaction** may trigger a **Panel Action** when configured by the **Bar**.
 - A **Bar Surface Interaction** on empty bar background is distinct from interacting with a **Module**.
-- A **Panel Action** may open an **External Panel Session** through a **Configured Panel Provider**.
+- A **Panel Action** may open an **External Panel Session** by **Panel Provider Name**.
 - A **Panel Menu** is global named configuration and can be opened from any **Panel Action**.
 - A **Panel Menu** has exactly one **Panel Menu Source**.
 - A **Panel Menu Source** may be declared by explicit `item` configuration or by a `source` declaration.

@@ -1,5 +1,7 @@
 # Bounded panel-provider streams
 
+_Since [Shell ADR 0036](../../shell/adr/0036-built-in-panels-in-the-shell.md) there is no provider process: Canopa Shell holds one two-way `center-session-v1` connection per open Center. The limits on connections, sessions and frame size below still apply to it._
+
 Keep Notification State Subscription as coalesced complete replacements under ADR 0020, but bound its transport separately from notification admission. Canopa-v3 JSON lines, including their newline, must fit Niribar's existing 1 MiB receive limit; serialize into a capped buffer and substitute a content-free, provider-visible error when a projection does not fit. Do not truncate notification facts, hide selected actions inside a partial snapshot, or change retained state to satisfy a display limit. The CLI/history interfaces remain available; pagination and aggregate projection-building memory are separate work.
 
 The socket adapter owns admission and connection lifetime: at most 64 control connections, of which at most eight may be panel subscriptions. A subscription is server-to-client after its request; EOF (including a write-half-close) or further client bytes end it, even while state is unchanged. Each socket frame write has a five-second total deadline, while a healthy idle subscription has no idle expiry. Coalescing holds a change marker, not a queue of projections. These bounds reserve ordinary control capacity when panels are open without adding domain rules to Notification Runtime.

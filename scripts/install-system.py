@@ -20,7 +20,6 @@ def script(name):
 desktop_sharing = script("package-desktop-sharing")
 print_runtime = script("package-print-runtime")
 PROGRAMS = ("canopa", "canopa-shell", "canopa-notify", "canopa-files", "canopa-settings",
-            "canopa-wifi-provider", "canopa-audio-provider", "canopa-media-provider",
             "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter",
             "canopa-polkit", "canopa-pinentry", "canopa-screenshot", "xdg-desktop-portal-canopa")
 

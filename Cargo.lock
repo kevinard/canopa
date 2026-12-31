@@ -1173,6 +1173,7 @@ name = "canopa-notify-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "canopa-panel-protocol",
  "serde",
  "serde_json",
  "tempfile",

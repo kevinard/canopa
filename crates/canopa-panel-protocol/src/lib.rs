@@ -1,12 +1,12 @@
-//! Versioned provider contracts shared by Canopa applications.
+//! The `canopa-v5` contract between Canopa Shell and external modules.
 //! Wire models have no toolkit or application dependency. Tokio I/O is opt-in.
 
+mod content;
 mod error;
+mod form;
 mod lines;
-pub mod v1;
-pub mod v4;
 pub mod v5;
 
+pub use content::*;
 pub use error::ProtocolError;
-// Preserve the original v4 Rust imports as well as its unchanged wire format.
-pub use v4::*;
+pub use form::*;

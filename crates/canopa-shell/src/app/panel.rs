@@ -12,6 +12,7 @@ use super::external_panel_session::{
 pub(super) use super::panel_sizing::MENU_ROW_EXTENT;
 use super::panel_sizing::{PanelPhysicalPlan, PanelSizingInput, PlannedDimension};
 use super::{App, Message};
+use crate::external_panel::ExternalPanelSessionHandle;
 
 pub(super) fn panel_search_input_id(window: iced::window::Id) -> iced::widget::Id {
     iced::widget::Id::from(format!("panel-search-input-{window:?}"))
@@ -128,6 +129,37 @@ fn panel_layer_margin(
         bottom = 0;
     }
     (top, right, bottom, left)
+}
+
+/// How long a panel that has nothing to show yet may take to open.
+const FIRST_CONTENT_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Report the next content of the panel on screen.
+fn watch_external_panel_content(
+    session_id: String,
+    provider_name: String,
+    handle: ExternalPanelSessionHandle,
+) -> Task<Message> {
+    use super::messages::ExternalPanelEvent;
+    Task::future(async move {
+        Some(match handle.next_content().await? {
+            Ok(content) => ExternalPanelEvent::ProviderContentReceived {
+                session_id,
+                provider_name,
+                content,
+            },
+            Err(error) => ExternalPanelEvent::ProviderSessionFailed {
+                session_id,
+                provider_name,
+                message: error.to_string(),
+            },
+        })
+    })
+    .then(|event| {
+        event.map_or_else(Task::none, |event| {
+            Task::done(Message::ExternalPanel(event))
+        })
+    })
 }
 
 impl App {
@@ -249,39 +281,6 @@ impl App {
                 }
                 self.apply_external_panel_session_effects(effects)
             }
-            super::messages::ExternalPanelEvent::ProviderEventSent {
-                session_id,
-                provider_name,
-            } => {
-                let active_panel = self.active_external_panel_identity();
-                if !self.external_panel_session.provider_event_sent(
-                    &session_id,
-                    &provider_name,
-                    active_panel.as_ref(),
-                ) {
-                    tracing::debug!(
-                        target: "canopa_shell::external_panel",
-                        provider = provider_name.as_str(),
-                        session = session_id.as_str(),
-                        "ignoring stale external panel event write completion"
-                    );
-                }
-                Task::none()
-            }
-            super::messages::ExternalPanelEvent::RichSubmissionFinished {
-                session_id,
-                provider_name,
-                sent,
-            } => {
-                let active_panel = self.active_external_panel_identity();
-                let effects = self.external_panel_session.rich_submission_finished(
-                    &session_id,
-                    &provider_name,
-                    sent,
-                    active_panel.as_ref(),
-                );
-                self.apply_external_panel_session_effects(effects)
-            }
             super::messages::ExternalPanelEvent::ProviderSessionFailed {
                 session_id,
                 provider_name,
@@ -311,18 +310,6 @@ impl App {
                     "external panel provider session failed"
                 );
                 self.apply_external_panel_session_effects(effects)
-            }
-            super::messages::ExternalPanelEvent::ProviderSessionEnded {
-                session_id,
-                provider_name,
-            } => {
-                let active_panel = self.active_external_panel_identity();
-                self.external_panel_session.provider_session_ended(
-                    &session_id,
-                    &provider_name,
-                    active_panel.as_ref(),
-                );
-                Task::none()
             }
             super::messages::ExternalPanelEvent::ButtonActivated {
                 provider_name,
@@ -609,50 +596,27 @@ impl App {
                 );
                 Task::batch(self.apply_foreground_effects(effects))
             }
-            ExternalPanelSessionEffect::WatchProviderSession {
-                session_id,
-                provider_name,
-                handle,
-            } => self.watch_external_panel_session(session_id, provider_name, handle),
             ExternalPanelSessionEffect::WatchProviderContent {
                 session_id,
                 provider_name,
                 handle,
-            } => self.watch_external_panel_content(session_id, provider_name, handle),
+            } => watch_external_panel_content(session_id, provider_name, handle),
             ExternalPanelSessionEffect::SendProviderEvent {
                 session_id,
                 provider_name,
                 handle,
-                event,
+                event: Outgoing(event),
                 then_close,
             } => {
-                match event {
-                    // The panel closes only once the provider has the event:
-                    // closing first would refuse it.
-                    Outgoing::Event(event) if then_close => self
-                        .send_external_panel_event(session_id, provider_name, handle, event)
-                        .chain(Task::done(Message::Panel(
-                            super::messages::PanelEvent::Close,
-                        ))),
-                    Outgoing::Event(event) => {
-                        self.send_external_panel_event(session_id, provider_name, handle, event)
-                    }
-                    Outgoing::RichSubmission(id) => {
-                        Task::perform(
-                            async move {
-                                match handle.submit_rich_input(&id).await {
-                            Ok(sent) => super::messages::ExternalPanelEvent::RichSubmissionFinished {
-                                session_id, provider_name, sent,
-                            },
-                            Err(error) => super::messages::ExternalPanelEvent::ProviderSessionFailed {
-                                session_id, provider_name, message: error.to_string(),
-                            },
-                        }
-                            },
-                            Message::ExternalPanel,
-                        )
-                    }
+                let sent = self.send_external_panel_event(session_id, provider_name, handle, event);
+                if !then_close {
+                    return sent;
                 }
+                // The panel closes only once its owner has the event: closing
+                // first would refuse it.
+                sent.chain(Task::done(Message::Panel(
+                    super::messages::PanelEvent::Close,
+                )))
             }
             ExternalPanelSessionEffect::FocusWidget(id) => iced::widget::operation::focus(id),
         }
@@ -662,122 +626,40 @@ impl App {
         &self,
         session_id: String,
         provider_name: String,
-        handle: crate::external_panel::ExternalPanelSessionHandle,
-        event: crate::external_panel::protocol::ProviderEvent,
+        handle: ExternalPanelSessionHandle,
+        event: canopa_panel_protocol::v5::FormEvent,
     ) -> Task<Message> {
-        let (request, token) = if handle.requests_activation(&event)
-            && let Some(window) = self.foreground.active_panel_window()
-        {
-            let (request, received) = super::layer_shell_message::request_activation_token(window);
-            (request, Some((received, std::time::Instant::now())))
-        } else {
-            (Task::none(), None)
+        const TOKEN_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+        let report = move |sent: Result<(), canopa_panel_protocol::ProtocolError>| match sent {
+            Ok(()) => Task::none(),
+            Err(error) => Task::done(Message::ExternalPanel(
+                super::messages::ExternalPanelEvent::ProviderSessionFailed {
+                    session_id: session_id.clone(),
+                    provider_name: provider_name.clone(),
+                    message: error.to_string(),
+                },
+            )),
         };
-        let dispatch = Task::perform(
-            async move {
-                let token = if let Some((received, started)) = token {
-                    tokio::time::timeout(std::time::Duration::from_secs(1), received)
-                        .await
-                        .ok()
-                        .and_then(Result::ok)
-                        .flatten()
-                        .filter(|token| {
-                            started.elapsed() < std::time::Duration::from_secs(1)
-                                && !token.is_empty()
-                                && token.len()
-                                    <= canopa_panel_protocol::v5::MAX_ACTIVATION_TOKEN_BYTES
-                                && !token.contains('\0')
-                        })
-                } else {
-                    None
-                };
-                match tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                    if token.is_some() {
-                        handle.send_event_with_activation(event, token).await
-                    } else {
-                        handle.send_event(event).await
-                    }
-                })
+        let window = self.foreground.active_panel_window();
+        let Some(window) = window.filter(|_| handle.requests_activation(&event)) else {
+            return report(handle.send_event(event, None));
+        };
+        let (request, received) = super::layer_shell_message::request_activation_token(window);
+        let dispatch = Task::future(async move {
+            let token = tokio::time::timeout(TOKEN_LIMIT, received)
                 .await
-                {
-                    Ok(Ok(())) => super::messages::ExternalPanelEvent::ProviderEventSent {
-                        session_id,
-                        provider_name,
-                    },
-                    Ok(Err(err)) => super::messages::ExternalPanelEvent::ProviderSessionFailed {
-                        session_id,
-                        provider_name,
-                        message: err.to_string(),
-                    },
-                    Err(_) => super::messages::ExternalPanelEvent::ProviderSessionFailed {
-                        session_id,
-                        provider_name: provider_name.clone(),
-                        message: fl!(
-                            "shell-provider-event-timed-out",
-                            provider = provider_name.clone()
-                        ),
-                    },
-                }
-            },
-            Message::ExternalPanel,
-        );
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+                .filter(|token| {
+                    !token.is_empty()
+                        && token.len() <= canopa_panel_protocol::v5::MAX_ACTIVATION_TOKEN_BYTES
+                        && !token.contains('\0')
+                });
+            handle.send_event(event, token)
+        })
+        .then(report);
         Task::batch([request, dispatch])
-    }
-
-    fn watch_external_panel_session(
-        &self,
-        session_id: String,
-        provider_name: String,
-        handle: crate::external_panel::ExternalPanelSessionHandle,
-    ) -> Task<Message> {
-        Task::perform(
-            async move {
-                match handle.wait_for_exit().await {
-                    Ok(Some(message)) => {
-                        super::messages::ExternalPanelEvent::ProviderSessionFailed {
-                            session_id,
-                            provider_name,
-                            message,
-                        }
-                    }
-                    Ok(None) => super::messages::ExternalPanelEvent::ProviderSessionEnded {
-                        session_id,
-                        provider_name,
-                    },
-                    Err(err) => super::messages::ExternalPanelEvent::ProviderSessionFailed {
-                        session_id,
-                        provider_name,
-                        message: err.to_string(),
-                    },
-                }
-            },
-            Message::ExternalPanel,
-        )
-    }
-
-    fn watch_external_panel_content(
-        &self,
-        session_id: String,
-        provider_name: String,
-        handle: crate::external_panel::ExternalPanelSessionHandle,
-    ) -> Task<Message> {
-        Task::perform(
-            async move {
-                match handle.read_next_content().await {
-                    Ok(content) => super::messages::ExternalPanelEvent::ProviderContentReceived {
-                        session_id,
-                        provider_name,
-                        content,
-                    },
-                    Err(err) => super::messages::ExternalPanelEvent::ProviderSessionFailed {
-                        session_id,
-                        provider_name,
-                        message: err.to_string(),
-                    },
-                }
-            },
-            Message::ExternalPanel,
-        )
     }
 
     pub(super) fn suspend_bar_keyboard_interactivity(&mut self) -> Vec<Task<Message>> {
@@ -865,130 +747,73 @@ impl App {
             return self.handle_external_panel_event(event);
         }
 
-        let provider_catalog =
-            crate::external_panel::PanelProviderCatalog::new(&self.config.panel_providers);
-        let provider_protocol = provider_catalog.protocol(&provider_name);
-        let provider_command = match provider_catalog.resolve(&provider_name) {
-            Ok(command) => command,
-            Err(crate::external_panel::PanelProviderResolutionError::NotConfigured) => {
-                tracing::error!(
-                    target: "canopa_shell::external_panel",
-                    provider = provider_name.as_str(),
-                    "external panel provider is not configured"
-                );
-                return self.handle_external_panel_event(
-                    super::messages::ExternalPanelEvent::ProviderFailed {
-                        session_id,
-                        origin_window,
-                        origin,
-                        provider_name: provider_name.clone(),
-                        anchor,
-                        message: fl!(
-                            "shell-provider-not-configured",
-                            provider = provider_name.clone()
-                        ),
-                    },
-                );
-            }
-            Err(crate::external_panel::PanelProviderResolutionError::BuiltinUnavailable) => {
-                tracing::error!(
-                    target: "canopa_shell::external_panel",
-                    provider = provider_name.as_str(),
-                    "external panel built-in provider has no launch command"
-                );
-                return self.handle_external_panel_event(
-                    super::messages::ExternalPanelEvent::ProviderFailed {
-                        session_id,
-                        origin_window,
-                        origin,
-                        provider_name: provider_name.clone(),
-                        anchor,
-                        message: fl!(
-                            "shell-provider-not-available",
-                            provider = provider_name.clone()
-                        ),
-                    },
-                );
+        let failed = {
+            let (origin, provider_name) = (origin.clone(), provider_name.clone());
+            move |session_id, message| super::messages::ExternalPanelEvent::ProviderFailed {
+                session_id,
+                origin_window,
+                origin: origin.clone(),
+                provider_name: provider_name.clone(),
+                anchor,
+                message,
             }
         };
-
-        let process = match crate::external_panel::spawn_provider_process(&provider_command) {
-            Ok(process) => process,
-            Err(err) => {
-                tracing::error!(
-                    target: "canopa_shell::external_panel",
-                    provider = provider_name.as_str(),
-                    error = %err,
-                    "external panel provider launch failed"
-                );
-                return self.handle_external_panel_event(
-                    super::messages::ExternalPanelEvent::ProviderFailed {
-                        session_id,
-                        origin_window,
-                        origin,
-                        provider_name: provider_name.clone(),
-                        anchor,
-                        message: fl!(
-                            "shell-provider-launch-failed",
-                            provider = provider_name.clone(),
-                            error = err.to_string()
-                        ),
-                    },
-                );
+        let Some((link, started)) = self.link_opening_panel(&provider_name) else {
+            tracing::error!(
+                target: "canopa_shell::external_panel",
+                provider = provider_name.as_str(),
+                "external panel provider is not configured"
+            );
+            let message = fl!("shell-provider-not-configured", provider = provider_name);
+            return self.handle_external_panel_event(failed(session_id, message));
+        };
+        let handle = ExternalPanelSessionHandle::open(session_id.clone(), link);
+        let completed = {
+            let handle = handle.clone();
+            let provider_name = provider_name.clone();
+            move |session_id, content| super::messages::ExternalPanelEvent::HandshakeCompleted {
+                session_id,
+                origin_window,
+                origin,
+                provider_name,
+                anchor,
+                session: Some(handle),
+                content,
             }
         };
-
-        let origin_surface = self.panel_origin_surface(origin_window);
-        let handshake = crate::external_panel::protocol::HostHandshake {
-            protocol_version: crate::external_panel::protocol::PROTOCOL_VERSION,
-            session_id: session_id.clone(),
-            provider_name: provider_name.clone(),
-            origin: crate::external_panel::protocol::ProviderOrigin {
-                bar_name: origin_surface.bar_name,
-                output_name: origin_surface.output_name,
-                origin_kind: panel_origin_label(&origin).into(),
-            },
+        // A failure from before this opening may be over by now: its owner
+        // was just told to try again.
+        let earlier = match handle.take_content() {
+            Some(Ok(content)) => {
+                let opened = self.handle_external_panel_event(completed(session_id, content));
+                return Task::batch([started, opened]);
+            }
+            Some(Err(error)) => Some(error.to_string()),
+            None => None,
         };
-        Task::perform(
-            async move {
-                match tokio::time::timeout(
-                    std::time::Duration::from_secs(2),
-                    process.start_session_for_protocol(handshake, provider_protocol),
-                )
-                .await
-                {
-                    Ok(Ok(session)) => super::messages::ExternalPanelEvent::HandshakeCompleted {
-                        session_id,
-                        origin_window,
-                        origin,
-                        provider_name,
-                        anchor,
-                        session: Some(session.handle),
-                        content: session.content,
-                    },
-                    Ok(Err(err)) => super::messages::ExternalPanelEvent::ProviderFailed {
-                        session_id,
-                        origin_window,
-                        origin,
-                        provider_name: provider_name.clone(),
-                        anchor,
-                        message: err.to_string(),
-                    },
-                    Err(_) => super::messages::ExternalPanelEvent::ProviderFailed {
-                        session_id,
-                        origin_window,
-                        origin,
-                        provider_name: provider_name.clone(),
-                        anchor,
-                        message: fl!(
+        let opened = Task::future(async move {
+            match tokio::time::timeout(FIRST_CONTENT_LIMIT, handle.next_content()).await {
+                Ok(Some(Ok(content))) => Some(completed(session_id, content)),
+                Ok(Some(Err(error))) => Some(failed(session_id, error.to_string())),
+                // Closed before it had anything to show.
+                Ok(None) => None,
+                Err(_) => Some(failed(
+                    session_id,
+                    earlier.unwrap_or_else(|| {
+                        fl!(
                             "shell-provider-handshake-timed-out",
-                            provider = provider_name.clone()
-                        ),
-                    },
-                }
-            },
-            Message::ExternalPanel,
-        )
+                            provider = provider_name
+                        )
+                    }),
+                )),
+            }
+        })
+        .then(|event| {
+            event.map_or_else(Task::none, |event| {
+                Task::done(Message::ExternalPanel(event))
+            })
+        });
+        Task::batch([started, opened])
     }
 
     pub(super) fn close_active_panel(&mut self) -> Vec<Task<Message>> {
@@ -1620,14 +1445,8 @@ impl App {
             return Task::none();
         }
         self.foreground.select_panel_module(target.clone());
-        let trigger = match event {
-            crate::modules::InteractionEvent::Clicked => Some(crate::config::ActionTrigger::Click),
-            crate::modules::InteractionEvent::RightClicked(_) => {
-                Some(crate::config::ActionTrigger::RightClick)
-            }
-            _ => None,
-        };
-        if let Some(action) = trigger
+        if let Some(action) = event
+            .trigger()
             .and_then(|trigger| self.modules.action_for(&target, &trigger))
             .cloned()
             .map(|action| self.quick_settings_action(&target, action))
@@ -1799,9 +1618,7 @@ impl App {
         });
         let origin = if open || self.external_panel_session.pending_provider() == Some(&name) {
             None
-        } else if !crate::external_panel::PanelProviderCatalog::new(&self.config.panel_providers)
-            .contains(&name)
-        {
+        } else if !crate::external_panel::PanelCatalog::new(&self.config).contains(&name) {
             Some(Err(format!("unknown panel provider {name:?}")))
         } else {
             Some(
@@ -2254,44 +2071,6 @@ mod tests {
     }
 
     #[test]
-    fn open_provider_action_shows_launch_failure_panel() {
-        let mut config = crate::config::Config::default();
-        config.panel_providers = vec![crate::config::PanelProviderConfig {
-            protocol: Default::default(),
-            name: "wifi".into(),
-            command: crate::config::ConfiguredCommand::argv_for_test(
-                "/definitely-missing-canopa-shell-provider",
-                Vec::new(),
-            ),
-        }];
-        let (mut app, _task) = crate::app::App::boot(config, Vec::new());
-        let origin = iced::window::Id::unique();
-        app.surface_mut(origin);
-
-        let _ = app.dispatch_panel_action(
-            origin,
-            crate::surface::panel::PanelOrigin::Bar,
-            crate::config::PanelAction::OpenProvider("wifi".into()),
-        );
-
-        let panel = app
-            .foreground
-            .active_panel_tree()
-            .expect("provider failure panel should open");
-        match &panel.content {
-            crate::surface::panel::PanelContent::ExternalProvider(content) => {
-                assert_eq!(content.provider_name, "wifi");
-                assert!(
-                    content.failure_text().contains("Could not launch provider"),
-                    "got: {:?}",
-                    content.failure_text()
-                );
-            }
-            other => panic!("expected external provider panel, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn external_provider_handshake_content_opens_panel() {
         let (mut app, _task) = crate::app::App::boot(crate::config::Config::default(), Vec::new());
         let origin = iced::window::Id::unique();
@@ -2307,7 +2086,7 @@ mod tests {
                 anchor: None,
                 session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "Wi-Fi ready".into(),
                     }],
                 },
@@ -2323,7 +2102,7 @@ mod tests {
                 assert_eq!(content.provider_name, "wifi");
                 assert_eq!(
                     content.elements(),
-                    vec![crate::surface::panel::ExternalPanelElement::Text {
+                    vec![crate::surface::panel::FormElement::Text {
                         text: "Wi-Fi ready".into(),
                     }]
                 );
@@ -2353,7 +2132,7 @@ mod tests {
                 anchor: None,
                 session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "stale".into(),
                     }],
                 },
@@ -2379,7 +2158,7 @@ mod tests {
                 anchor: None,
                 session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
                     }],
                 },
@@ -2391,7 +2170,7 @@ mod tests {
                 session_id: "stale-session".into(),
                 provider_name: "wifi".into(),
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "stale".into(),
                     }],
                 },
@@ -2403,7 +2182,7 @@ mod tests {
             crate::surface::panel::PanelContent::ExternalProvider(content) => {
                 assert_eq!(
                     content.elements(),
-                    vec![crate::surface::panel::ExternalPanelElement::Text {
+                    vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
                     }]
                 );
@@ -2427,7 +2206,7 @@ mod tests {
                 anchor: None,
                 session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
                     }],
                 },
@@ -2465,7 +2244,7 @@ mod tests {
                 anchor: None,
                 session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "initial".into(),
                     }],
                 },
@@ -2493,7 +2272,6 @@ mod tests {
     fn open_provider_action_applies_successful_provider_handshake_content() {
         let mut config = crate::config::Config::default();
         config.panel_providers = vec![crate::config::PanelProviderConfig {
-            protocol: Default::default(),
             name: "wifi".into(),
             command: crate::config::ConfiguredCommand::argv_for_test(
                 "unused-test-provider",
@@ -2504,7 +2282,7 @@ mod tests {
         app.set_external_panel_response_for_test(
             "wifi",
             Ok(crate::surface::panel::ExternalPanelDocument::Elements {
-                elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                elements: vec![crate::surface::panel::FormElement::Text {
                     text: "Wi-Fi ready".into(),
                 }],
             }),
@@ -2527,7 +2305,7 @@ mod tests {
                 assert_eq!(content.provider_name, "wifi");
                 assert_eq!(
                     content.elements(),
-                    vec![crate::surface::panel::ExternalPanelElement::Text {
+                    vec![crate::surface::panel::FormElement::Text {
                         text: "Wi-Fi ready".into(),
                     }]
                 );
@@ -2567,7 +2345,7 @@ mod tests {
             app.set_external_panel_response_for_test(
                 provider,
                 Ok(crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                    elements: vec![crate::surface::panel::FormElement::Text {
                         text: "Ready".into(),
                     }],
                 }),
@@ -2642,7 +2420,7 @@ mod tests {
             "wifi",
             "scan",
             crate::surface::panel::ExternalPanelDocument::Elements {
-                elements: vec![crate::surface::panel::ExternalPanelElement::Text {
+                elements: vec![crate::surface::panel::FormElement::Text {
                     text: "Scan complete".into(),
                 }],
             },
@@ -2659,7 +2437,7 @@ mod tests {
                 anchor: None,
                 session: None,
                 content: crate::surface::panel::ExternalPanelDocument::Elements {
-                    elements: vec![crate::surface::panel::ExternalPanelElement::Button {
+                    elements: vec![crate::surface::panel::FormElement::Button {
                         id: "scan".into(),
                         label: "Scan".into(),
                     }],
@@ -2682,7 +2460,7 @@ mod tests {
             crate::surface::panel::PanelContent::ExternalProvider(content) => {
                 assert_eq!(
                     content.elements(),
-                    vec![crate::surface::panel::ExternalPanelElement::Text {
+                    vec![crate::surface::panel::FormElement::Text {
                         text: "Scan complete".into(),
                     }]
                 );
@@ -3167,7 +2945,9 @@ mod tests {
         // The hardware is there; only the providers fail below.
         for event in [
             super::super::quick_toggles::Event::bluetooth_adapters(1),
-            super::super::quick_toggles::Event::PowerProfiles(true),
+            super::super::quick_toggles::Event::PowerProfiles(Box::new(
+                canopa_services::ServiceState::Available(Default::default()),
+            )),
         ] {
             let _ = app.update(Message::QuickToggles(event));
         }

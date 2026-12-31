@@ -40,7 +40,7 @@
 - [Foundations](architecture/foundations.md): configuration, appearance, shared
   controls, assets, i18n, accessibility, service clients
 - [Panel protocol](architecture/panel-protocol.md) and the
-  [provider reference](shell/external-panel-providers.md)
+  [external modules and panels](shell/external-panel-providers.md)
 - [Shell](architecture/shell.md), [Notify](architecture/notify.md),
   [Files](architecture/files.md), [Settings](architecture/settings.md),
   [session components](architecture/session.md)

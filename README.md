@@ -8,7 +8,6 @@ needs on top of the compositor:
 | Component | Binary | What it does |
 | --- | --- | --- |
 | Canopa Shell | `canopa-shell` | Bar, launcher, taskbar, Quick settings, panels for Wi-Fi, Bluetooth, power, sound and media, on-screen display |
-| Shell providers | `canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider` | Wi-Fi (NetworkManager), sound (PulseAudio/PipeWire) and MPRIS media panels |
 | Canopa Notify | `canopa-notify` | Notification daemon: banners, Notification Center, Do Not Disturb, history, sounds, Notification portal |
 | Canopa Files | `canopa-files` | File manager: tabs, search, Recent, archives, network locations, previews, Undo and crash-safe transfers |
 | Canopa Settings | `canopa-settings` | Displays, network, Bluetooth, sound, power, appearance, accessibility, users, region and more |

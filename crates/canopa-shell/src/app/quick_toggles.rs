@@ -3,10 +3,13 @@
 //! rfkill own the state and policy; the Shell asks them to change it and shows
 //! what they report, or why they refused. The Night light switch asks
 //! `canopa-night-light` the same way.
-use canopa_services::{ServiceState, backlight, bluetooth, power_profiles};
+use canopa_services::{
+    ServiceState, backlight, bluetooth,
+    power_profiles::{self, PowerProfiles},
+};
 use iced::Task;
 
-use super::{App, Message};
+use super::{App, Message, panels::tell};
 
 #[derive(Debug, Clone)]
 pub enum QuickToggle {
@@ -20,10 +23,10 @@ pub enum Event {
     Bluetooth(Box<ServiceState<bluetooth::Snapshot>>),
     /// The default output, named on the Sound card.
     AudioDefaults(Box<ServiceState<canopa_services::audio::Defaults>>),
-    /// The built-in display, polled while Power & display is linked.
+    /// The built-in display, polled while Power & display can be opened.
     Backlight(Box<ServiceState<backlight::Backlight>>),
-    /// Whether a power profiles daemon answers, while Power & display is linked.
-    PowerProfiles(bool),
+    /// The power profiles, while Power & display can be opened.
+    PowerProfiles(Box<ServiceState<PowerProfiles>>),
     /// The Quick settings brightness slider, in perceptual percent.
     SetBrightness(u8),
     /// A control's switch was refused, and why.
@@ -105,10 +108,15 @@ impl App {
         })
     }
 
-    /// The backlight is polled only while some module links to Power & display.
+    /// Whether a module opens the panel called `name`, or it is open.
+    fn watches_for(&self, name: &str) -> bool {
+        self.modules.opens_provider(name) || self.panels.runs(name)
+    }
+
+    /// The backlight is polled only while Power & display can be opened.
     fn backlight_subscription(&self) -> iced::Subscription<Message> {
         use iced::futures::StreamExt;
-        if !self.modules.opens_provider("power") {
+        if !self.watches_for("power") {
             return iced::Subscription::none();
         }
         iced::Subscription::run_with(BacklightWatch, |_| {
@@ -117,8 +125,8 @@ impl App {
         })
     }
 
-    /// BlueZ and the power profiles daemon are watched only while some module
-    /// opens the provider that shows them.
+    /// BlueZ and the power profiles daemon are watched only while the panel
+    /// that shows them can be opened.
     pub(super) fn quick_toggle_subscription(&self) -> iced::Subscription<Message> {
         use iced::futures::StreamExt;
         let mut sources = vec![
@@ -126,7 +134,7 @@ impl App {
             self.backlight_subscription(),
         ];
         if let Some(connection) = &self.shared.dbus.system {
-            if self.modules.opens_provider("bluetooth") {
+            if self.watches_for("bluetooth") {
                 sources.push(iced::Subscription::run_with(
                     BluetoothWatch(connection.clone()),
                     |watch| {
@@ -135,7 +143,7 @@ impl App {
                     },
                 ));
             }
-            if self.modules.opens_provider("power") {
+            if self.watches_for("power") {
                 sources.push(iced::Subscription::run_with(
                     PowerProfilesWatch(connection.clone()),
                     |watch| {
@@ -147,10 +155,7 @@ impl App {
                             power_profiles::watch(connection)
                         })
                         .flatten()
-                        .map(|state| {
-                            let present = matches!(state, ServiceState::Available(_));
-                            Message::QuickToggles(Event::PowerProfiles(present))
-                        })
+                        .map(|state| Message::QuickToggles(Event::PowerProfiles(Box::new(state))))
                     },
                 ));
             }
@@ -264,15 +269,22 @@ impl App {
                 self.show_refusal(control, None, Some(&message))
             }
             Event::Backlight(state) => {
-                self.quick_toggles.backlight = match *state {
+                let light = match *state {
                     ServiceState::Available(light) => Some(light),
                     ServiceState::Unavailable => None,
                 };
+                tell(&self.panels.sources.backlight, light.clone());
+                self.quick_toggles.backlight = light;
                 self.publish_backlight();
                 Task::none()
             }
-            Event::PowerProfiles(present) => {
-                self.quick_toggles.power_profiles = present;
+            Event::PowerProfiles(state) => {
+                let profiles = match *state {
+                    ServiceState::Available(profiles) => Some(profiles),
+                    ServiceState::Unavailable => None,
+                };
+                self.quick_toggles.power_profiles = profiles.is_some();
+                tell(&self.panels.sources.profiles, profiles);
                 Task::none()
             }
             Event::SetBrightness(percent) => {
@@ -319,6 +331,10 @@ impl App {
                 };
                 self.modules
                     .set_provider_status("bluetooth", snapshot.as_ref().and_then(bluetooth_status));
+                tell(
+                    &self.panels.sources.bluetooth,
+                    snapshot.clone().unwrap_or_default(),
+                );
                 self.quick_toggles.bluetooth = snapshot;
                 Task::none()
             }
@@ -489,9 +505,13 @@ mod tests {
         assert_eq!(shown(&app), [true, false, true]);
 
         // Any one of these is enough for Power & display.
-        let _ = app.update(Message::QuickToggles(Event::PowerProfiles(true)));
+        let _ = app.update(Message::QuickToggles(Event::PowerProfiles(Box::new(
+            ServiceState::Available(PowerProfiles::default()),
+        ))));
         assert_eq!(shown(&app), [true, true, true]);
-        let _ = app.update(Message::QuickToggles(Event::PowerProfiles(false)));
+        let _ = app.update(Message::QuickToggles(Event::PowerProfiles(Box::new(
+            ServiceState::Unavailable,
+        ))));
         let light = backlight::Backlight {
             name: "test".into(),
             max: 100,
@@ -523,7 +543,6 @@ mod tests {
                 vec![],
                 &Default::default(),
             ),
-            protocol: Default::default(),
         }];
         let (app, _) = App::boot(config, vec![]);
         assert!(app.module_offered(&ModuleId::new("bluetooth")));

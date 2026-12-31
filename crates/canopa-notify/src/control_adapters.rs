@@ -13,8 +13,9 @@ use canopa_panel_protocol::{
 mod pages;
 mod transport;
 
-pub(crate) use transport::{ControlSocket, PanelProtocol, run_ctl, run_panel_provider};
-use transport::{control_reply_line, panel_response_line};
+use canopa_notify_client::CenterInteraction;
+use transport::control_reply_line;
+pub(crate) use transport::{ControlSocket, run_ctl};
 
 const PANEL_NOTIFICATION_ACTION_KEY: &str = "canopa-notify:notification-action";
 const PANEL_ACKNOWLEDGE_ITEM_KEY: &str = "canopa-notify:acknowledge-item";
@@ -207,16 +208,13 @@ enum SocketControlRequest {
     Status,
     ActiveJson,
     ActiveCount,
-    PanelSnapshot,
-    PanelSubscribe,
     SummarySubscribe,
     LockScreenSubscribe,
-    PanelSession,
+    CenterSession,
     InvokeNotificationAction {
         notification_id: InternalNotificationId,
         action_key: String,
     },
-    PanelInteraction(ControlCommand),
     TypedCommand(ControlCommand),
     Unsupported,
 }
@@ -260,14 +258,8 @@ const SOCKET_CONTROL_REQUESTS: &[SocketControlRequestSpec] = &[
         format_reply: Some(format_active_count_reply),
     },
     SocketControlRequestSpec {
-        request: SocketControlRequest::PanelSnapshot,
-        line: "panel-snapshot\n",
-        command: Some(ControlCommand::NotificationCenterProjection),
-        format_reply: Some(format_panel_snapshot_reply),
-    },
-    SocketControlRequestSpec {
-        request: SocketControlRequest::PanelSubscribe,
-        line: "panel-subscribe\n",
+        request: SocketControlRequest::CenterSession,
+        line: canopa_notify_client::CENTER_REQUEST,
         command: None,
         format_reply: None,
     },
@@ -276,9 +268,7 @@ const SOCKET_CONTROL_REQUESTS: &[SocketControlRequestSpec] = &[
 impl SocketControlRequest {
     fn kind(&self) -> &'static str {
         match self {
-            Self::PanelSession => "panel-session",
             Self::TypedCommand(_) => "control",
-            Self::PanelInteraction(_) => "panel-interaction",
             Self::InvokeNotificationAction { .. } => "invoke-action",
             _ => self
                 .spec()
@@ -288,9 +278,6 @@ impl SocketControlRequest {
     }
 
     fn parse(request: &str) -> Self {
-        if request == "panel-session" {
-            return Self::PanelSession;
-        }
         if let Some(json) = request.strip_prefix("control ") {
             return serde_json::from_str(json)
                 .map(Self::TypedCommand)
@@ -298,9 +285,6 @@ impl SocketControlRequest {
         }
         if let Some(rest) = request.strip_prefix("invoke-action ") {
             return parse_invoke_action_request(rest).unwrap_or(Self::Unsupported);
-        }
-        if let Some(json) = request.strip_prefix("panel-interaction ") {
-            return parse_panel_interaction_request(json).unwrap_or(Self::Unsupported);
         }
 
         SOCKET_CONTROL_REQUESTS
@@ -323,7 +307,7 @@ impl SocketControlRequest {
                 notification_id: *notification_id,
                 action_key: action_key.clone(),
             }),
-            Self::PanelInteraction(command) | Self::TypedCommand(command) => Some(command.clone()),
+            Self::TypedCommand(command) => Some(command.clone()),
             _ => self.spec().and_then(|spec| spec.command.clone()),
         }
     }
@@ -332,10 +316,7 @@ impl SocketControlRequest {
         if matches!(self, Self::TypedCommand(_)) {
             return control_reply_line(&reply);
         }
-        if matches!(
-            self,
-            Self::InvokeNotificationAction { .. } | Self::PanelInteraction(_)
-        ) {
+        if matches!(self, Self::InvokeNotificationAction { .. }) {
             return format_command_applied_reply(reply);
         }
 
@@ -361,10 +342,11 @@ fn parse_invoke_action_request(rest: &str) -> Option<SocketControlRequest> {
     })
 }
 
-fn parse_panel_interaction_request(json: &str) -> Option<SocketControlRequest> {
-    let context: PanelInteractionContext = serde_json::from_str(json).ok()?;
-    let mut command = control_command_from_panel_interaction(context.interaction)?;
-    if let Some(token) = context.activation_token {
+/// The command behind a Center interaction. Only an action that opens an
+/// application takes an activation token.
+fn center_command(center: CenterInteraction) -> Option<ControlCommand> {
+    let mut command = control_command_from_panel_interaction(center.interaction)?;
+    if let Some(token) = center.activation_token {
         if token.is_empty()
             || token.len() > canopa_panel_protocol::v5::MAX_ACTIVATION_TOKEN_BYTES
             || token.contains('\0')
@@ -390,17 +372,7 @@ fn parse_panel_interaction_request(json: &str) -> Option<SocketControlRequest> {
         }
         *activation_token = Some(token);
     }
-    Some(SocketControlRequest::PanelInteraction(command))
-}
-
-/// Private socket context around the unchanged v4 invoke event. With no token
-/// its JSON remains identical to legacy clients and provider forwarding.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct PanelInteractionContext {
-    #[serde(flatten)]
-    interaction: InteractionEvent,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    activation_token: Option<String>,
+    Some(command)
 }
 
 impl SocketControlRequestSpec {
@@ -430,26 +402,8 @@ fn format_active_count_reply(reply: ControlReply) -> anyhow::Result<String> {
     Ok(format!("{count} active notifications\n"))
 }
 
-fn format_panel_snapshot_reply(reply: ControlReply) -> anyhow::Result<String> {
-    let ControlReply::NotificationCenterProjection(projection) = reply else {
-        return Err(unexpected_control_reply());
-    };
-    let content = panel_content_from_projection(projection);
-    panel_response_line(content)
-}
-
 fn format_command_applied_reply(reply: ControlReply) -> anyhow::Result<String> {
-    if let ControlReply::ClearPartiallyApplied { dismissed } = reply {
-        return Ok(format!(
-            "error clear stopped after {dismissed} committed dismissals\n"
-        ));
-    }
-    // Center interactions ignore payloads such as the clear undo token or DND status;
-    // the next frame shows their effect.
-    let (ControlReply::CommandApplied
-    | ControlReply::Cleared { .. }
-    | ControlReply::DoNotDisturbStatus(_)) = reply
-    else {
+    let ControlReply::CommandApplied = reply else {
         return Err(unexpected_control_reply());
     };
     Ok("ok\n".to_string())
@@ -494,7 +448,7 @@ pub(crate) fn moment_text(time: chrono::NaiveDateTime, now: chrono::NaiveDateTim
     }
 }
 
-/// The product name, used as the title of provider-visible errors.
+/// The product name, used as the title of errors in the Center.
 const PRODUCT_NAME: &str = "Canopa Notify";
 
 fn panel_content_from_projection(projection: NotificationCenterProjection) -> PanelContent {
@@ -693,7 +647,7 @@ fn desktop_entry_panel_icon(
     })
 }
 
-/// Desktop entries are read in the provider process, at most once per minute per id.
+/// Desktop entries are read at most once per minute per id.
 fn cached_desktop_entry_icon(id: &str) -> Option<String> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -1353,43 +1307,11 @@ mod tests {
             Some(ControlCommand::ActiveNotifications)
         );
         assert_eq!(
-            SocketControlRequest::parse("panel-snapshot").command(),
-            Some(ControlCommand::NotificationCenterProjection)
-        );
-        assert_eq!(
-            SocketControlRequest::parse("panel-subscribe").command(),
-            None
-        );
-        assert_eq!(
             SocketControlRequest::parse("invoke-action 42 Open action").command(),
             Some(ControlCommand::InvokeNotificationAction {
                 notification_id: InternalNotificationId::new(42).unwrap(),
                 action_key: "Open action".to_string(),
             })
-        );
-        let panel_interaction = serde_json::to_string(&InteractionEvent::Invoke {
-            target: InteractionTarget::Item {
-                id: "42".to_string(),
-            },
-            action_key: PANEL_NOTIFICATION_ACTION_KEY.to_string(),
-            value: Some(
-                serde_json::to_string(&center_command_fixture(
-                    NotificationCenterAction::InvokeAction {
-                        action_key: "reply".into(),
-                    },
-                ))
-                .unwrap(),
-            ),
-        })
-        .unwrap();
-        assert_eq!(
-            SocketControlRequest::parse(&format!("panel-interaction {panel_interaction}"))
-                .command(),
-            Some(center_command_fixture(
-                NotificationCenterAction::InvokeAction {
-                    action_key: "reply".into()
-                }
-            ))
         );
         assert_eq!(SocketControlRequest::parse("bogus").command(), None);
     }

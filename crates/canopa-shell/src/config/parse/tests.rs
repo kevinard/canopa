@@ -33,35 +33,12 @@ fn idle_inhibitor_supports_implicit_placement_and_named_customization() {
 }
 
 #[test]
-fn canopa_panel_provider_selects_explicit_transport() {
-    let config = parse(
-        r#"
-        panel-providers {
-            provider "notifications" {
-                protocol "canopa-v4"
-                command { argv "canopa-notify" "panel-provider"; }
-            }
-        }
-    "#,
-    )
-    .expect("Canopa protocol should be selectable without changing existing providers");
-    assert_eq!(
-        config.panel_providers[0].protocol,
-        crate::external_panel::ProviderProtocol::CanopaV4
-    );
-    assert!(
-        parse(r#"panel-providers { provider "bad" { protocol "canopa-v99"; command "true"; }; }"#)
-            .is_err()
-    );
-}
-
-#[test]
 fn parse_panel_provider_and_open_provider_action() {
     let kdl = r#"
 panel-providers {
     provider "wifi" {
         command {
-            argv "canopa-wifi-provider" "--scan"
+            argv "my-wifi-panel" "--scan"
         }
     }
 }
@@ -79,10 +56,7 @@ modules {
     assert_eq!(config.panel_providers[0].name, "wifi");
     assert_eq!(
         config.panel_providers[0].command,
-        crate::config::ConfiguredCommand::argv_for_test(
-            "canopa-wifi-provider",
-            vec!["--scan".into()]
-        )
+        crate::config::ConfiguredCommand::argv_for_test("my-wifi-panel", vec!["--scan".into()])
     );
     assert_eq!(
         config.modules[0]
@@ -100,7 +74,7 @@ command-policy {
 }
 panel-providers {
     provider "wifi" {
-        command "canopa-wifi-provider"
+        command "my-wifi-panel"
     }
 }
 "#;
@@ -1293,19 +1267,35 @@ fn application_launch_is_argv_only_and_independent_of_command_timeout() {
 }
 
 #[test]
-fn v5_provider_selection_is_explicit_and_legacy_default_is_preserved() {
-    let input = r#"panel-providers {
-        provider "next" { protocol "canopa-v5"; command { argv "example" "--protocol" "canopa-v5"; }; }
-        provider "legacy" { command { argv "example"; }; }
-    }"#;
-    let config = parse(input).unwrap();
-    assert_eq!(
-        config.panel_providers[0].protocol,
-        crate::external_panel::ProviderProtocol::CanopaV5
-    );
-    assert_eq!(
-        config.panel_providers[1].protocol,
-        crate::external_panel::ProviderProtocol::NiribarV1
+fn panel_providers_speak_only_canopa_v5() {
+    let provider = |protocol: &str| {
+        parse(&format!(
+            r#"panel-providers {{ provider "next" {{ {protocol} command {{ argv "example"; }}; }}; }}"#
+        ))
+    };
+    assert!(provider("").is_ok());
+    assert!(provider(r#"protocol "canopa-v5";"#).is_ok());
+    for removed in ["canopa-v4", "niribar-v1"] {
+        assert!(provider(&format!(r#"protocol "{removed}";"#)).is_err());
+    }
+}
+
+#[test]
+fn a_panel_provider_cannot_share_a_streaming_modules_name() {
+    let check = |mode: &str| {
+        let config = parse(&format!(
+            r#"modules {{ module "vpn" {{ type "script"; {mode}; command {{ argv "vpn"; }}; }}; }}
+panel-providers {{ provider "vpn" {{ command {{ argv "vpn"; }}; }}; }}"#
+        ))
+        .unwrap();
+        crate::config::validate(&config)
+    };
+    check("interval 5").unwrap();
+    assert!(
+        check("stream #true")
+            .unwrap_err()
+            .to_string()
+            .contains("streaming module has the same name")
     );
 }
 

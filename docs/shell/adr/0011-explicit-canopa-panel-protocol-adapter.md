@@ -1,6 +1,6 @@
 # ADR 0011: Explicit Canopa panel protocol adapter
 
-Status: Accepted
+Status: superseded by [0036](0036-built-in-panels-in-the-shell.md).
 
 The shared workspace asset decision (shared ADR 0005)
 moves local raster decoding into `canopa-assets`, preserving this adapter's size,

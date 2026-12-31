@@ -1,5 +1,7 @@
 # MPRIS media selection shared by the bar and panel
 
+_The panel runs in the shell since [ADR 0036](0036-built-in-panels-in-the-shell.md) and reads the media source directly. `canopa-media-provider` is gone; `org.canopa.Shell.Media` serves media keys and the lock screen. Selection and control rules are unchanged._
+
 The `media` Module observes running MPRIS 2 players on the session bus. One Module
 Data Source owns discovery, current-player selection and control dispatch for all
 Media Module Instances. It exists only while the module is configured. Existing

@@ -2,26 +2,21 @@
 use super::*;
 use crate::app::messages::{ExternalPanelEvent, SurfaceEvent};
 use crate::surface::panel::{
-    ExternalPanelContent, ExternalPanelDocument, ExternalPanelElement, PanelContent, PanelOrigin,
+    ExternalPanelContent, ExternalPanelDocument, FormElement, PanelContent, PanelOrigin,
 };
 use canopa_shell::external_panel::canopa::{CanopaSession, CanopaSnapshot};
 
 async fn document(session: &mut CanopaSession) -> ExternalPanelDocument {
     let content = serde_json::json!({
-        "type": "replace_content", "protocol_version": 4,
-        "content": {
-            "title": "Notifications", "error": null,
-            "actions": [
-                {"key": "first", "label": "First", "value": null},
-                {"key": "second", "label": "Second", "value": null}
-            ],
-            "sections": []
-        }
+        "title": "Notifications", "error": null,
+        "actions": [
+            {"key": "first", "label": "First", "value": null},
+            {"key": "second", "label": "Second", "value": null}
+        ],
+        "sections": []
     });
-    let mut bytes = serde_json::to_vec(&content).unwrap();
-    bytes.push(b'\n');
     let snapshot = session
-        .read_content(&mut tokio::io::BufReader::new(bytes.as_slice()))
+        .prepare(serde_json::from_value(content).unwrap())
         .await
         .unwrap();
     ExternalPanelDocument::Canopa(Box::new(snapshot))
@@ -134,7 +129,6 @@ async fn a_failed_provider_explains_itself_and_retry_restarts_it() {
     // Retry spawns the provider: name a program every machine has.
     app.config.panel_providers = vec![crate::config::PanelProviderConfig {
         name: "notifications".into(),
-        protocol: Default::default(),
         command: crate::config::ConfiguredCommand::argv_for_test("true", vec![]),
     }];
     let _ = app.update(Message::ExternalPanel(
@@ -191,14 +185,14 @@ async fn provider_failure_remains_in_the_same_keyboard_dismissible_window() {
 fn v1_text_and_search_echo_keep_the_focused_window() {
     let (mut app, window) = open(ExternalPanelDocument::Elements {
         elements: vec![
-            ExternalPanelElement::TextInput {
+            FormElement::TextInput {
                 id: "entry".into(),
                 label: "Name".into(),
                 value: String::new(),
                 secret: false,
                 error: None,
             },
-            ExternalPanelElement::SelectableList {
+            FormElement::SelectableList {
                 id: "list".into(),
                 entries: Vec::new(),
                 allow_custom: true,
@@ -222,7 +216,7 @@ fn v1_text_and_search_echo_keep_the_focused_window() {
         ));
         assert_eq!(app.foreground.active_panel_window(), Some(window));
         assert!(matches!(&displayed_content(&app).elements()[0],
-            ExternalPanelElement::TextInput { value: actual, .. } if actual == value));
+            FormElement::TextInput { value: actual, .. } if actual == value));
         assert_eq!(displayed_content(&app).list_search("list"), value);
     }
 }
@@ -230,7 +224,7 @@ fn v1_text_and_search_echo_keep_the_focused_window() {
 #[test]
 fn v1_background_updates_keep_the_existing_panel_window() {
     let button = |id: &str| ExternalPanelDocument::Elements {
-        elements: vec![ExternalPanelElement::Button {
+        elements: vec![FormElement::Button {
             id: id.into(),
             label: "Action".into(),
         }],
@@ -254,7 +248,7 @@ fn v1_background_updates_keep_the_existing_panel_window() {
 fn provider_replacement_during_entry_shows_new_controls_without_ending_it() {
     use crate::surface::panel_motion::Presentation;
     let document = |id: &str| ExternalPanelDocument::Elements {
-        elements: vec![ExternalPanelElement::Button {
+        elements: vec![FormElement::Button {
             id: id.into(),
             label: id.into(),
         }],
@@ -280,7 +274,7 @@ fn provider_replacement_during_entry_shows_new_controls_without_ending_it() {
         Presentation::Animated(_)
     ));
     assert!(
-        matches!(&displayed_content(&app).elements()[0], ExternalPanelElement::Button { id, .. } if id == "new")
+        matches!(&displayed_content(&app).elements()[0], FormElement::Button { id, .. } if id == "new")
     );
 }
 
@@ -330,7 +324,7 @@ async fn v1_replacement_cancels_an_old_button_press_without_recreating_the_windo
         .await
         .expect("software renderer");
     let button = |id: &str| ExternalPanelDocument::Elements {
-        elements: vec![ExternalPanelElement::Button {
+        elements: vec![FormElement::Button {
             id: id.into(),
             label: "Action".into(),
         }],
@@ -362,7 +356,7 @@ async fn v1_typing_survives_echo_and_background_updates_but_not_a_different_fiel
         .await
         .expect("software renderer");
     let input = |id: &str, value: &str| ExternalPanelDocument::Elements {
-        elements: vec![ExternalPanelElement::TextInput {
+        elements: vec![FormElement::TextInput {
             id: id.into(),
             label: "Name".into(),
             value: value.into(),

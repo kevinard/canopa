@@ -7,48 +7,13 @@ rust-version.workspace = true
 license = "MIT"
 
 [features]
-default = ["desktop", "accessibility-testing"]
-# Native AT-SPI acceptance helpers for the bin tests. A dev-dependency would
-# pull Iced into the headless provider (--no-default-features) test profile.
-accessibility-testing = ["desktop", "canopa-ui/accessibility-testing"]
-desktop = [
-    "dep:canopa-apps",
-    "dep:canopa-launcher",
-    "dep:gio",
-    "dep:canopa-assets",
-    "dep:canopa-file",
-    "dep:canopa-clipboard",
-    "dep:base64",
-    "canopa-services/recording",
-    "dep:canopa-notify-client",
-    "dep:canopa-config",
-    "dep:canopa-theme",
-    "dep:canopa-ui",
-    "canopa-ui/icons",
-    "canopa-ui/accessibility",
-    "dep:accesskit",
-    "dep:accesskit_unix",
-    "dep:image",
-    "dep:rustix",
-    "dep:resvg",
-    "dep:iced_exwlshell",
-    "dep:iced",
-    "dep:kdl",
-    "dep:miette",
-    "dep:chrono",
-    "dep:unicode-segmentation",
-    "dep:sha2",
-    "dep:tempfile",
-    "dep:wayland-client",
-    "dep:wayland-protocols",
-    "dep:wayland-protocols-wlr",
-    "dep:canopa-niri-protocol",
-]
+default = ["accessibility-testing"]
+# Native AT-SPI acceptance helpers for the bin tests.
+accessibility-testing = ["canopa-ui/accessibility-testing"]
 
 [[bin]]
 name = "canopa-shell"
 path = "src/main.rs"
-required-features = ["desktop"]
 
 [[test]]
 name = "integration"
@@ -56,49 +21,49 @@ path = "tests/integration.rs"
 
 [dependencies]
 canopa-i18n.workspace = true
-canopa-apps = { workspace = true, optional = true }
-canopa-launcher = { workspace = true, optional = true }
-gio = { workspace = true, optional = true }
+canopa-apps.workspace = true
+canopa-launcher.workspace = true
+gio.workspace = true
 canopa-widgets.workspace = true
 futures-util.workspace = true
-canopa-assets = { workspace = true, optional = true, features = ["remote"] }
-base64 = { workspace = true, optional = true }
-canopa-clipboard = { workspace = true, optional = true }
-canopa-file = { workspace = true, optional = true }
-canopa-notify-client = { workspace = true, optional = true }
-canopa-config = { workspace = true, optional = true }
-canopa-theme = { workspace = true, optional = true }
-canopa-ui = { workspace = true, optional = true }
-accesskit = { workspace = true, optional = true }
-accesskit_unix = { workspace = true, optional = true }
+canopa-assets = { workspace = true, features = ["remote"] }
+base64.workspace = true
+canopa-clipboard.workspace = true
+canopa-file.workspace = true
+canopa-notify-client.workspace = true
+canopa-config.workspace = true
+canopa-theme.workspace = true
+canopa-ui = { workspace = true, features = ["icons", "accessibility"] }
+accesskit.workspace = true
+accesskit_unix.workspace = true
 canopa-panel-protocol = { workspace = true, features = ["tokio"] }
-canopa-services = { workspace = true, features = ["audio"] }
-image = { workspace = true, optional = true, features = ["gif", "webp"] }
-rustix = { workspace = true, optional = true }
-resvg = { workspace = true, optional = true }
-iced_exwlshell = { workspace = true, optional = true, features = ["linux-theme-detection"] }
-iced = { workspace = true, optional = true, features = ["svg", "canvas", "tokio", "tiny-skia"] }
+canopa-services = { workspace = true, features = ["audio", "recording"] }
+image = { workspace = true, features = ["gif", "webp"] }
+rustix.workspace = true
+resvg.workspace = true
+iced_exwlshell = { workspace = true, features = ["linux-theme-detection"] }
+iced = { workspace = true, features = ["svg", "canvas", "tokio", "tiny-skia"] }
 zbus.workspace = true
-kdl = { workspace = true, optional = true }
-miette = { workspace = true, optional = true }
+kdl.workspace = true
+miette.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["full"] }
 anyhow.workspace = true
-chrono = { workspace = true, optional = true }
-# The Wi-Fi provider hands the programs it opens to Niri.
+chrono.workspace = true
+# Applications are handed to Niri (`src/app_launch.rs`).
 niri-ipc.workspace = true
 # Workspaces and windows on compositors without Niri's IPC (`src/wayland_windows.rs`).
-wayland-client = { workspace = true, optional = true }
-wayland-protocols = { workspace = true, optional = true, features = ["unstable"] }
-canopa-niri-protocol = { workspace = true, optional = true }
-wayland-protocols-wlr = { workspace = true, optional = true }
+wayland-client.workspace = true
+wayland-protocols = { workspace = true, features = ["unstable"] }
+canopa-niri-protocol.workspace = true
+wayland-protocols-wlr.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-unicode-segmentation = { workspace = true, optional = true }
-sha2 = { workspace = true, optional = true }
-tempfile = { workspace = true, optional = true }
+unicode-segmentation.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 canopa-services = { workspace = true, features = ["audio", "test-support"] }

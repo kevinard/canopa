@@ -89,7 +89,7 @@ a module or menu replaces the default with the same name, and the others stay.
 | `media` | The selected media player; hidden when none is open (see [Media](#media)). |
 | `idle-inhibitor` | **Keep awake**: prevents idle actions while on, even with no display connected. Starts off at every login. |
 | `keyboard-layout` | The active keyboard layout as its code (`FR`), with the full name in the tooltip. Click or scroll down for the next layout, scroll up for the previous one. Hidden with a single layout, and on compositors other than Niri. Not on the default bar: add it to a zone when you type with several layouts. |
-| `script` | The output of a command, rerun every `interval` seconds. |
+| `script` | The output of a command, rerun every `interval` seconds, or what a program that keeps running sends, with a panel of its own if it wants one (see [Your own modules and panels](#your-own-modules-and-panels)). |
 | `button` | A label or icon with your own actions. |
 
 The default network, volume and battery icons form one status group that opens
@@ -266,21 +266,18 @@ the panel.
 ## Panels
 
 Panels are opened by modules, Quick settings, the launcher, or any action with
-`open-provider "NAME"`. A provider you configure with the same name replaces the
-built-in one.
+`open-provider "NAME"`. A module or panel program of yours with the same name
+replaces the built-in panel.
 
-| Provider | Opened by | Program |
-| --- | --- | --- |
-| `wifi` | network module, Wi-Fi tile | `canopa-wifi-provider` |
-| `audio` | volume module, Sound card | `canopa-audio-provider` |
-| `media` | media module | `canopa-media-provider` |
-| `bluetooth` | Bluetooth tile | `canopa-shell --hardware-panel bluetooth` |
-| `power` | Power & display card | `canopa-shell --hardware-panel power` |
-| `privacy` | privacy module | `canopa-shell --hardware-panel privacy` |
-| `notifications` | notifications module | `canopa-notify panel-provider` |
-
-The provider programs must be installed beside `canopa-shell` or on `PATH`; the
-packages and the updater install them together.
+| Panel | Opened by |
+| --- | --- |
+| `wifi` | network module, Wi-Fi tile |
+| `audio` | volume module, Sound card |
+| `media` | media module |
+| `bluetooth` | Bluetooth tile |
+| `power` | Power & display card |
+| `privacy` | privacy module |
+| `notifications` | notifications module |
 
 ### Wi-Fi
 
@@ -599,12 +596,13 @@ choice. Exit status:
 printf 'First\nSecond\n' | canopa-shell --dmenu --prompt 'Choose' --no-custom
 ```
 
-## External providers
+## Your own modules and panels
 
-Any program can supply a panel through the panel protocol. Declare it in
-`panel-providers` and open it with `open-provider "NAME"`. See
-[external panel providers](shell/external-panel-providers.md) for the protocol and
-[configuration](configuration.md#panel-providers) for the declaration.
+A `script` module with `stream #true` keeps one program running, which writes its
+text, icon, tooltip and state as they change. The same program can supply a panel,
+and a program declared in `panel-providers` supplies one without a module. See
+[external modules and panels](shell/external-panel-providers.md) for how to write
+one and [configuration](configuration.md#panel-providers) for the keys.
 
 ## Files
 

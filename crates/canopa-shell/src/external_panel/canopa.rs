@@ -1,5 +1,5 @@
-//! Canopa JSON-lines transport and generation-scoped host interactions.
-//! The provider's domain keys remain opaque to Canopa Shell.
+//! Rich content as the Shell shows it, and its generation-scoped interactions.
+//! The owner's domain keys remain opaque to Canopa Shell.
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use canopa_panel_protocol::{
     InteractionEvent, InteractionTarget, PanelAction, PanelContent, PanelInput, PanelItem,
 };
-use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt};
 
+use super::canopa_images::{PreparedAssets, References};
 use canopa_panel_protocol::ProtocolError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -910,28 +910,22 @@ pub struct CanopaSession {
 }
 
 impl CanopaSession {
-    pub async fn read_content<R: AsyncBufRead + Unpin>(
-        &self,
-        reader: &mut R,
-    ) -> Result<CanopaSnapshot, ProtocolError> {
-        let content = canopa_panel_protocol::v4::Frame::read_async(reader)
-            .await?
-            .ok_or(ProtocolError::FrameTooShort)?
-            .into_content();
-        self.prepare(content).await
-    }
-
+    /// Decode the pictures of `content` and show it at once.
     pub async fn prepare(&self, content: PanelContent) -> Result<CanopaSnapshot, ProtocolError> {
-        let snapshot = Self::prepare_snapshot(content).await?;
+        let assets = References::of(&content).decode().await;
+        let snapshot = Self::snapshot(content, assets)?;
         self.observe(&snapshot);
         Ok(snapshot)
     }
 
-    pub async fn prepare_snapshot(content: PanelContent) -> Result<CanopaSnapshot, ProtocolError> {
+    /// `content` with its pictures, as a new generation.
+    pub fn snapshot(
+        content: PanelContent,
+        assets: PreparedAssets,
+    ) -> Result<CanopaSnapshot, ProtocolError> {
         content
             .validate()
             .map_err(|_| ProtocolError::InvalidContent("invalid Canopa content".into()))?;
-        let assets = super::canopa_images::prepare(&content).await;
         // Unique across sessions as well as replacements: late clicks from a closed panel stay stale.
         static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
         let generation = NEXT_GENERATION
@@ -1000,27 +994,8 @@ impl CanopaSession {
             .then_some(event)
     }
 
-    /// Ignore stale/unknown affordances instead of dispatching them against new content.
-    pub async fn write_interaction<W: AsyncWrite + Unpin>(
-        &self,
-        writer: &mut W,
-        action_id: &str,
-    ) -> Result<bool, ProtocolError> {
-        let Some(event) = self.interaction(action_id) else {
-            return Ok(false);
-        };
-        let mut bytes = serde_json::to_vec(&event).map_err(|_| ProtocolError::UnexpectedMessage)?;
-        bytes.push(b'\n');
-        writer
-            .write_all(&bytes)
-            .await
-            .map_err(|error| ProtocolError::Io(error.to_string()))?;
-        writer
-            .flush()
-            .await
-            .map_err(|error| ProtocolError::Io(error.to_string()))?;
-        Ok(true)
-    }
+    /// The event behind an action of the current content; `None` for a stale or
+    /// unknown one.
     pub fn interaction(&self, action_id: &str) -> Option<InteractionEvent> {
         let (generation, event): (u64, InteractionEvent) = serde_json::from_str(action_id).ok()?;
         let state = self.state.lock().unwrap();
@@ -1054,7 +1029,7 @@ impl CanopaSession {
 #[cfg(test)]
 mod input_tests {
     use super::*;
-    use canopa_panel_protocol::{PanelSection, v4::MAX_INPUT_BYTES};
+    use canopa_panel_protocol::{MAX_INPUT_BYTES, PanelSection};
 
     /// A list row with a password field, as the Wi-Fi panel shows it.
     fn content(error: Option<&str>) -> PanelContent {

@@ -56,10 +56,7 @@ notify-center-group-by-app = Regrouper par application
 notify-center-timeline = Afficher la chronologie
 notify-center-action-too-large = Une action de notification enregistrée dépasse la taille d’affichage autorisée.
 notify-center-item-too-large = Une notification enregistrée dépasse la taille d’affichage autorisée.
-notify-center-daemon-unavailable = Le service Canopa Notify est indisponible à l’adresse { $socket } : { $error }
-notify-center-stream-invalid = Le flux du centre de notifications s’est terminé par une trame invalide ou incomplète ; rouvrez le panneau.
 notify-center-too-many-subscriptions = Trop d’abonnements au centre de notifications ; fermez un panneau et réessayez.
-notify-center-too-large = Le centre de notifications dépasse la limite d’affichage de 1 Mio ; utilisez les commandes de l’historique des notifications.
 
 ## Choix de distribution
 

@@ -1,4 +1,4 @@
-//! Bounded JSON-line framing shared by the versioned contracts.
+//! Bounded JSON-line framing.
 use crate::ProtocolError;
 use std::io::{BufRead, Read, Write};
 

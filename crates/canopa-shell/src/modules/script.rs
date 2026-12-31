@@ -1,15 +1,15 @@
-/// Runtime state for the script module.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ScriptState {
-    pub output: String,
-}
+//! The module of an external command: polled for its output, or streaming its
+//! own text, icon, value, tooltip and state from one long-running process,
+//! which `crate::app::panels` runs.
+use crate::config::ScriptMode;
 
-/// Events emitted by the script subscription.
+pub use canopa_panel_protocol::v5::ModuleState as ScriptState;
+
+/// What the command says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScriptEvent {
-    /// Command exited 0; stdout (trimmed) is the new output.
-    Output(String),
-    /// Command exited non-zero or failed to spawn.
+    Updated(ScriptState),
+    /// It exited non-zero, failed to start, or stopped streaming.
     Failed,
 }
 
@@ -19,7 +19,10 @@ async fn run_script_command(command: &crate::config::ConfiguredCommand) -> Scrip
     match crate::command::run_configured_command_capture_stdout(command, MAX_SCRIPT_OUTPUT_BYTES)
         .await
     {
-        Ok(crate::command::CaptureResult::Success(out)) => ScriptEvent::Output(out),
+        Ok(crate::command::CaptureResult::Success(text)) => ScriptEvent::Updated(ScriptState {
+            text,
+            ..Default::default()
+        }),
         _ => ScriptEvent::Failed,
     }
 }
@@ -27,7 +30,7 @@ async fn run_script_command(command: &crate::config::ConfiguredCommand) -> Scrip
 pub(super) struct ScriptModule {
     id: crate::modules::ModuleId,
     command: crate::config::ConfiguredCommand,
-    interval: u64,
+    mode: ScriptMode,
     format: crate::config::FormatConfig,
     content_rotation: crate::config::ContentRotation,
 }
@@ -37,13 +40,13 @@ impl ScriptModule {
     pub(super) fn new(
         id: crate::modules::ModuleId,
         command: crate::config::ConfiguredCommand,
-        interval: u64,
+        mode: ScriptMode,
         format: crate::config::FormatConfig,
     ) -> Self {
         Self::new_with_content_rotation(
             id,
             command,
-            interval,
+            mode,
             format,
             crate::config::ContentRotation::None,
         )
@@ -52,17 +55,31 @@ impl ScriptModule {
     pub(super) fn new_with_content_rotation(
         id: crate::modules::ModuleId,
         command: crate::config::ConfiguredCommand,
-        interval: u64,
+        mode: ScriptMode,
         format: crate::config::FormatConfig,
         content_rotation: crate::config::ContentRotation,
     ) -> Self {
         ScriptModule {
             id,
             command,
-            interval,
+            mode,
             format,
             content_rotation,
         }
+    }
+
+    /// The icon, value and text. A polled command has only its output, which
+    /// is its value too.
+    fn parts<'a>(&self, state: &'a ScriptState) -> [&'a str; 3] {
+        let (icon, value) = match self.mode {
+            ScriptMode::Polled { .. } => (">_", state.text.as_str()),
+            ScriptMode::Streaming => ("", ""),
+        };
+        [
+            state.icon.as_deref().unwrap_or(icon),
+            state.value.as_deref().unwrap_or(value),
+            &state.text,
+        ]
     }
 
     fn styled_segments_with_default(
@@ -71,19 +88,22 @@ impl ScriptModule {
         mode: crate::config::FormatMode,
         default_style: &crate::config::Style,
     ) -> Option<Vec<(String, crate::config::ResolvedStyle)>> {
-        use std::borrow::Cow;
-
-        crate::modules::view::render_format_segments(
+        let [icon, value, text] = self.parts(state).map(std::borrow::Cow::Borrowed);
+        let mut segments = crate::modules::view::render_format_segments(
             &self.format,
             mode,
             &[
-                ("icon", Cow::Borrowed(">_")),
-                ("value", Cow::Borrowed(state.output.as_str())),
-                ("output", Cow::Borrowed(state.output.as_str())),
+                ("icon", icon),
+                ("value", value),
+                ("text", text.clone()),
+                ("output", text),
             ],
-            None,
+            state.state.as_deref(),
             default_style,
-        )
+        )?;
+        // An icon or value that was not sent leaves no gap.
+        segments.retain(|(text, _)| !text.is_empty());
+        Some(segments)
     }
 }
 
@@ -99,9 +119,12 @@ impl crate::modules::Module for ScriptModule {
     fn subscription(&self) -> iced::Subscription<crate::app::Message> {
         use iced::futures::stream;
 
+        let ScriptMode::Polled { interval } = self.mode else {
+            return iced::Subscription::none();
+        };
         // The id is included in the key tuple so multiple script instances subscribe independently.
         iced::Subscription::run_with(
-            (self.id.clone(), self.command.clone(), self.interval),
+            (self.id.clone(), self.command.clone(), interval),
             |(id, cmd, interval)| {
                 let id = id.clone();
                 let cmd = cmd.clone();
@@ -145,18 +168,22 @@ impl crate::modules::render::ModuleRender for ScriptModule {
         };
         self.styled_segments_with_default(state, mode, &crate::config::Style::default())
             .map_or_else(
-                || !state.output.trim().is_empty(),
+                || !state.text.trim().is_empty(),
                 |segments| segments.iter().any(|(text, _)| !text.trim().is_empty()),
             )
     }
 
     fn tooltip_values(&self, state: &crate::modules::ModuleState) -> Vec<(&'static str, String)> {
         if let crate::modules::ModuleState::Script(s) = state {
-            vec![
-                ("icon", ">_".into()),
-                ("value", s.output.clone()),
-                ("output", s.output.clone()),
-            ]
+            let [icon, value, text] = self.parts(s).map(str::to_owned);
+            let mut values = vec![
+                ("icon", icon),
+                ("value", value),
+                ("text", text.clone()),
+                ("output", text),
+            ];
+            values.extend(s.tooltip.clone().map(|tooltip| ("tooltip", tooltip)));
+            values
         } else {
             Vec::new()
         }
@@ -170,12 +197,16 @@ impl crate::modules::view::IconLabel for ScriptModule {
     fn accepts_state(&self, state: &crate::modules::ModuleState) -> bool {
         matches!(state, crate::modules::ModuleState::Script(_))
     }
-    fn icon(&self, _state: &crate::modules::ModuleState) -> String {
-        ">_".into()
+    fn icon(&self, state: &crate::modules::ModuleState) -> String {
+        if let crate::modules::ModuleState::Script(s) = state {
+            self.parts(s)[0].to_owned()
+        } else {
+            String::new()
+        }
     }
     fn label(&self, state: &crate::modules::ModuleState) -> String {
         if let crate::modules::ModuleState::Script(s) = state {
-            s.output.clone()
+            s.text.clone()
         } else {
             String::new()
         }
@@ -261,7 +292,7 @@ mod tests {
         let m = ScriptModule::new(
             crate::modules::ModuleId::new("script"),
             crate::config::ConfiguredCommand::shell_for_test("echo hi"),
-            5,
+            ScriptMode::Polled { interval: 5 },
             crate::config::FormatConfig::default(),
         );
         assert_eq!(m.id().display_name(), "script");
@@ -273,7 +304,7 @@ mod tests {
         let m = ScriptModule::new(
             crate::modules::ModuleId::new("status"),
             crate::config::ConfiguredCommand::shell_for_test("date"),
-            5,
+            ScriptMode::Polled { interval: 5 },
             crate::config::FormatConfig::default(),
         );
         assert_eq!(m.id().display_name(), "status");
@@ -281,29 +312,16 @@ mod tests {
     }
 
     #[test]
-    fn script_state_stores_output() {
-        let s = ScriptState {
-            output: "hello".into(),
-        };
-        assert_eq!(s.output, "hello");
-    }
-
-    #[test]
-    fn script_event_failed_variant() {
-        // Ensure the Failed variant constructs without issue.
-        let _ev = ScriptEvent::Failed;
-    }
-
-    #[test]
     fn script_styled_segments_resolve_inline_style() {
         let m = ScriptModule::new(
             crate::modules::ModuleId::new("script"),
             crate::config::ConfiguredCommand::shell_for_test("echo hi"),
-            5,
+            ScriptMode::Polled { interval: 5 },
             styled_format_config(),
         );
         let state = ScriptState {
-            output: "ok".into(),
+            text: "ok".into(),
+            ..Default::default()
         };
         let segment = &m
             .styled_segments_with_default(
@@ -343,7 +361,10 @@ mod tests {
         );
         let event = run_script_command(&command).await;
 
-        assert_eq!(event, ScriptEvent::Output("script-ok".to_string()));
+        let ScriptEvent::Updated(state) = event else {
+            panic!("the output")
+        };
+        assert_eq!(state.text, "script-ok");
     }
 
     #[tokio::test]
@@ -352,5 +373,56 @@ mod tests {
         let event = run_script_command(&command).await;
 
         assert_eq!(event, ScriptEvent::Failed);
+    }
+
+    #[test]
+    fn a_streaming_state_picks_its_style_and_leaves_no_gap_for_what_it_omits() {
+        let mut format = crate::config::FormatTemplate::parse(
+            &["{icon}", "{text}", "{value}"],
+            crate::config::ScriptConfig::PLACEHOLDERS,
+            "test.format",
+        )
+        .unwrap();
+        let color = |token| Style {
+            color: Some(ColorValue::Token(token)),
+            ..Default::default()
+        };
+        format.set_segment_styles(
+            1,
+            SegmentStyles::Stateful {
+                default: Some(color(ThemeToken::Accent)),
+                by_state: vec![("late".into(), color(ThemeToken::Critical))],
+            },
+        );
+        let module = ScriptModule::new(
+            crate::modules::ModuleId::new("train"),
+            crate::config::ConfiguredCommand::shell_for_test("trains"),
+            ScriptMode::Streaming,
+            crate::config::FormatConfig {
+                collapsed: Some(format),
+                ..Default::default()
+            },
+        );
+        let shown = |state: Option<&str>| {
+            let state = ScriptState {
+                text: "12:05".into(),
+                state: state.map(Into::into),
+                tooltip: Some("Platform 3".into()),
+                ..Default::default()
+            };
+            let segments = module
+                .styled_segments_with_default(
+                    &state,
+                    crate::config::FormatMode::Collapsed,
+                    &Style::default(),
+                )
+                .unwrap();
+            assert_eq!(segments.len(), 1, "no icon and no value");
+            segments[0].1.color
+        };
+        let palette = crate::theme::palette();
+        assert_eq!(shown(Some("late")), Some(palette.danger));
+        assert_eq!(shown(Some("unstyled")), Some(palette.accent));
+        assert_eq!(shown(None), Some(palette.accent));
     }
 }

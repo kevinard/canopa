@@ -970,7 +970,16 @@ impl App {
             ModuleParams::FocusedWindow(c) => (&c.tooltip, td::focused_window_default()),
             ModuleParams::Workspaces(c) => (&c.tooltip, td::workspaces_default()),
             ModuleParams::Button(c) => (&c.tooltip, td::button_default()),
-            ModuleParams::Script(c) => (&c.tooltip, td::script_default()),
+            ModuleParams::Script(c) => {
+                let sent = matches!(
+                    self.modules.state(module),
+                    Some(crate::modules::ModuleState::Script(state)) if state.tooltip.is_some()
+                );
+                if sent && c.tooltip != crate::config::TooltipSetting::Disabled {
+                    return td::sent_script();
+                }
+                (&c.tooltip, td::script_default())
+            }
             ModuleParams::Tray(c) => (&c.tooltip, td::tray_default()),
             ModuleParams::Taskbar(c) => (&c.tooltip, td::taskbar_default()),
             // Each window on the strip is its own target; the strip has no tooltip.

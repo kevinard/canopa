@@ -13,8 +13,8 @@ documents go into each part:
 | Document | Covers |
 | --- | --- |
 | [foundations.md](foundations.md) | Shared crates: configuration, appearance, Iced controls and window conventions, assets, MIME, i18n, accessibility, system-service clients |
-| [panel-protocol.md](panel-protocol.md) | The Shell/provider panel protocol (`niribar-v1`, `canopa-v4`, `canopa-v5`) |
-| [shell.md](shell.md) | Canopa Shell: bars, panels, launcher, taskbar, OSD, built-in providers |
+| [panel-protocol.md](panel-protocol.md) | Panel content and the protocol of external modules (`canopa-v5`) |
+| [shell.md](shell.md) | Canopa Shell: bars, panels, launcher, taskbar, OSD, external modules |
 | [notify.md](notify.md) | Canopa Notify: receipt, policy, history, banners, the Center, the Notification portal |
 | [files.md](files.md) | Canopa Files: resident owner, operations, Undo, previews, FileManager1 |
 | [portals.md](portals.md) | The portal backend and its dialog interfaces |
@@ -46,8 +46,8 @@ Every member of the root `Cargo.toml` workspace:
 
 | Crate | Kind | Role |
 | --- | --- | --- |
-| [`canopa-shell`](../../crates/canopa-shell/) | application | Canopa Shell: layer-shell bars, panels, menus, launcher, taskbar, tray host, OSD, wallpaper selection, media selection; also the Wi-Fi, audio and media provider binaries |
-| [`canopa-notify`](../../crates/canopa-notify/) | application | Canopa Notify: `org.freedesktop.Notifications`, policy, SQLite history, sound, banners, the Center provider and the Notification portal backend |
+| [`canopa-shell`](../../crates/canopa-shell/) | application | Canopa Shell: layer-shell bars, panels, menus, launcher, taskbar, tray host, OSD, wallpaper selection, media selection |
+| [`canopa-notify`](../../crates/canopa-notify/) | application | Canopa Notify: `org.freedesktop.Notifications`, policy, SQLite history, sound, banners, the Center's content and the Notification portal backend |
 | [`canopa-files`](../../crates/canopa-files/) | application | Canopa Files: browser windows, file operations and Undo, Quick Look, Trash, devices, `org.freedesktop.FileManager1` |
 | [`canopa-settings`](../../crates/canopa-settings/) | application | Canopa Settings (`org.canopa.Settings`) and session helpers such as `init-session` |
 | [`canopa-portal`](../../crates/canopa-portal/) | application | `xdg-desktop-portal-canopa`, the portal backend |
@@ -67,8 +67,8 @@ Every member of the root `Cargo.toml` workspace:
 | [`canopa-file`](../../crates/canopa-file/) | library | Bounded descriptor-checked reads, shared-mime-info detection, icon-theme selection, GTK bookmarks, XDG user folders, private state files, path watching, upgrade-safe executable paths |
 | [`canopa-apps`](../../crates/canopa-apps/) | library | Desktop-entry discovery and metadata, launch checks, MIME application associations |
 | [`canopa-services`](../../crates/canopa-services/) | library | Clients for NetworkManager, BlueZ, audio, UPower, logind and other system services |
-| [`canopa-panel-protocol`](../../crates/canopa-panel-protocol/) | library | Panel provider wire contracts |
-| [`canopa-notify-client`](../../crates/canopa-notify-client/) | library | Bounded clients for Notify's control socket: summary, lock-screen feed, preferences |
+| [`canopa-panel-protocol`](../../crates/canopa-panel-protocol/) | library | Panel content types and the external module protocol |
+| [`canopa-notify-client`](../../crates/canopa-notify-client/) | library | Bounded clients for Notify's control socket: summary, Center, lock-screen feed, preferences |
 | [`canopa-widgets`](../../crates/canopa-widgets/) | library | Passive widget data (battery, media, idle, script, weather) |
 | [`canopa-launcher`](../../crates/canopa-launcher/) | library | Launcher preferences and extension discovery shared by Shell and Settings |
 | [`canopa-session-ui`](../../crates/canopa-session-ui/) | library | Iced session presentation for lock, greeter, polkit and pinentry |
@@ -78,7 +78,6 @@ Every member of the root `Cargo.toml` workspace:
 | Binary | Built by | Started by |
 | --- | --- | --- |
 | `canopa-shell` | canopa-shell | `canopa-shell.service` |
-| `canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider` | canopa-shell (`src/bin/`) | The Shell, when a panel opens |
 | `canopa-notify` | canopa-notify | `canopa-notify.service`, or D-Bus activation of the Notification portal name |
 | `canopa-files` | canopa-files | The user, the Shell, or `org.freedesktop.FileManager1` activation when installed |
 | `canopa-settings` | canopa-settings | The user, `org.canopa.Settings` activation, `canopa-session` (`init-session`), `canopa-setup.service`, `canopa-display-profiles.service` |
@@ -103,11 +102,9 @@ see [Dependency forks](#dependency-forks).
 
 Applications depend on libraries, never on each other, with one exception: the
 portal links `canopa-files` for its FileChooser. The headless profiles keep GUI
-crates out: `canopa-notify --no-default-features`, `canopa-panel-protocol` and the
-Shell's providers (`canopa-shell --no-default-features`) build without Iced,
-Wayland or AccessKit. `scripts/check-core-dependencies.sh`,
-`scripts/check-provider-dependencies.sh` and `scripts/check-panel-protocol.sh`
-enforce this.
+crates out: `canopa-notify --no-default-features` and `canopa-panel-protocol` build
+without Iced, Wayland or AccessKit. `scripts/check-core-dependencies.sh` and
+`scripts/check-panel-protocol.sh` enforce this.
 
 ```mermaid
 flowchart TB
@@ -210,7 +207,6 @@ Session-bus names Canopa processes own:
 | `org.freedesktop.impl.portal.desktop.canopa` | xdg-desktop-portal-canopa | All other portal backend interfaces, at `/org/freedesktop/portal/desktop` |
 | `org.canopa.Shell.Wallpaper` | canopa-shell | Durable wallpaper selection (`org.canopa.Shell.Wallpaper1`) |
 | `org.canopa.Shell.Media` | canopa-shell | The selected MPRIS player, read by media keys and the lock screen |
-| `org.canopa.Shell.Privacy` | canopa-shell | Who records the screen, a camera or the microphone, read by the indicators' panel |
 | `org.kde.StatusNotifierWatcher` | canopa-shell | Tray host, while a tray module is placed |
 | `org.canopa.Settings` | canopa-settings | Single Settings window: `Activate`, `OpenPage` |
 | `org.freedesktop.FileManager1` | canopa-files | File manager interface (activation file installed opt-in on Arch) |
@@ -225,7 +221,7 @@ implementation, and its `org.gnome.Shell` accelerators for global shortcuts.
 | Path | Owner | Clients |
 | --- | --- | --- |
 | `$XDG_RUNTIME_DIR/canopa-shell.sock` | canopa-shell | `canopa-shell reload`, `--toggle-menu`, `--dmenu`, device keys |
-| `$XDG_RUNTIME_DIR/canopa-notify/control.sock` | canopa-notify | `canopa-notify ctl`, the Center provider, the Shell's summary, the lock screen, Settings |
+| `$XDG_RUNTIME_DIR/canopa-notify/control.sock` | canopa-notify | `canopa-notify ctl`, the Shell's summary and Center, the lock screen, Settings |
 | `$XDG_RUNTIME_DIR/canopa-files-<key>.sock` | canopa-files | Later `canopa-files` launches, which hand their request to the resident owner; the key comes from the state directory |
 | `$XDG_RUNTIME_DIR/canopa-wallpaper-<key>.sock` | canopa-wallpaper | `canopa-wallpaper` control commands; the key comes from `WAYLAND_DISPLAY` |
 | `$XDG_RUNTIME_DIR/canopa-lock-control-<key>.sock` | canopa-lock | `canopa-lock` control commands; the key comes from `WAYLAND_DISPLAY` |
@@ -234,22 +230,19 @@ All of them require `XDG_RUNTIME_DIR`; none falls back to a shared temporary
 directory. Files and the session tools also refuse a runtime directory that is not
 owner-only.
 
-### Shell, providers and Notify
+### Shell, external modules and Notify
 
-The Shell draws everything in a panel, but domain logic for rich panels lives in
-separate **provider** processes that the Shell starts when a panel opens and
-closes when it closes. They speak the panel protocol over stdin/stdout; see
-[panel-protocol.md](panel-protocol.md). Built-in providers are
-`canopa-wifi-provider`, `canopa-audio-provider`, `canopa-media-provider`,
-`canopa-shell --hardware-panel bluetooth|power|privacy`, and
-`canopa-notify panel-provider` for the Notification Center. The Shell looks for
-each beside its own executable first, then on `PATH`.
+The Shell runs its panels itself, from the same data as its bar modules. A user's
+own module or panel is a separate process that writes JSON lines on its standard
+output, with a bar module's text, a panel's content or both; see
+[panel-protocol.md](panel-protocol.md).
 
 The Shell's notification module never reads notification history. It subscribes
 to Notify's bounded summary (`summary-subscribe-v1` on the control socket:
-attention count, Do Not Disturb, suppression) through `canopa-notify-client`, and
-opens the Center provider for content. Notify keeps delivering banners while the
-Shell is stopped, and the Shell reconnects when Notify restarts.
+attention count, Do Not Disturb, suppression) through `canopa-notify-client`. The
+Notifications panel draws the content Notify sends over `center-session-v1` and
+sends actions back. Notify keeps delivering banners while the Shell is stopped, and
+the Shell reconnects when Notify restarts.
 
 ### Portals
 
@@ -332,7 +325,7 @@ originals are in the git history at commit `cb300936` under `docs/adr/`.
   and the session tools share libraries, not processes or stores. Each can be
   restarted on its own, and shared crates carry no notification policy, file
   operation policy or shell actions. This is why the Shell sees only Notify's
-  bounded summary and renders the Center as a generic provider.
+  bounded summary and draws the Center from generic panel content.
 - **System services own state and policy.** Canopa presents NetworkManager,
   BlueZ, logind, UPower, polkit, PAM, greetd and GnuPG; it does not put a daemon
   of its own between them and the desktop.
@@ -340,9 +333,8 @@ originals are in the git history at commit `cb300936` under `docs/adr/`.
   panics with `catch_unwind` and report a failed job instead of losing the
   process; `panic = "abort"` would disable that recovery only in shipped builds.
 - **Renames keep wire literals.** The shell was previously called Niribar.
-  Protocol and compatibility literals keep their old values: the `niribar-v1`
-  protocol and its frame magic, the `NIRIBAR_*` environment fallbacks, and
-  `~/.config/niribar/config.kdl` as a legacy source when `canopa/config.kdl` is
+  Compatibility literals keep their old values: the `NIRIBAR_*` environment
+  fallbacks, and `~/.config/niribar/config.kdl` as a legacy source when `canopa/config.kdl` is
   absent. Nothing moves or rewrites a user's configuration automatically.
 - **Few integration-test executables.** Packages disable automatic test
   discovery and declare one `integration` target that includes each case as a

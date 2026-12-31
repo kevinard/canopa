@@ -269,7 +269,7 @@ fn script_config() -> Config {
         actions: Default::default(),
         params: crate::config::ModuleParams::Script(crate::config::ScriptConfig {
             command: crate::config::ConfiguredCommand::argv_for_test("true", vec![]),
-            interval: 10,
+            mode: crate::config::ScriptMode::Polled { interval: 10 },
             format: Default::default(),
             content_rotation: Default::default(),
             tooltip: Default::default(),
@@ -285,7 +285,10 @@ fn script_event(generation: u64, text: &str) -> Message {
         generation,
         message: Box::new(Message::Modules(ModuleRuntimeEvent::Module(
             id,
-            ModuleEvent::Script(ScriptEvent::Output(text.into())),
+            ModuleEvent::Script(ScriptEvent::Updated(crate::modules::script::ScriptState {
+                text: text.into(),
+                ..Default::default()
+            })),
         ))),
     }
 }
@@ -301,7 +304,8 @@ fn unchanged_modules_keep_state_and_subscriptions_changed_modules_reject_old_emi
     assert_eq!(
         app.modules.state(&ModuleId::new("script")),
         Some(&ModuleState::Script(ScriptState {
-            output: "still running".into()
+            text: "still running".into(),
+            ..Default::default()
         }))
     );
     let mut config = app.config.clone();
@@ -316,7 +320,8 @@ fn unchanged_modules_keep_state_and_subscriptions_changed_modules_reject_old_emi
     assert_eq!(
         app.modules.state(&ModuleId::new("script")),
         Some(&ModuleState::Script(ScriptState {
-            output: "new".into()
+            text: "new".into(),
+            ..Default::default()
         }))
     );
 }
