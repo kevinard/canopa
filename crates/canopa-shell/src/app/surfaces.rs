@@ -536,13 +536,16 @@ impl App {
                 let effects = self
                     .foreground
                     .handle(super::foreground::ForegroundIntent::PanelWindowClosed { window });
+                // The launcher's index and a panel's pictures end with it.
                 Task::batch(self.apply_foreground_effects(effects))
+                    .chain(Task::future(canopa_ui::resident::reclaim()).discard())
             }
             SurfaceInputEffect::MenuWindowClosed(window) => {
                 let effects = self
                     .foreground
                     .handle(super::foreground::ForegroundIntent::MenuWindowClosed { window });
                 Task::batch(self.apply_foreground_effects(effects))
+                    .chain(Task::future(canopa_ui::resident::reclaim()).discard())
             }
             SurfaceInputEffect::RegistryWindowClosed(window) => {
                 let effects = self.surfaces.window_closed(window);

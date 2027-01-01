@@ -91,6 +91,10 @@ deadlines.
 | `compositor_suppression.rs` | Fullscreen and screencast state from Niri |
 | `configuration.rs` | `notifications` namespace parser and reload |
 
+Banners use Iced's software renderer unless `ICED_BACKEND` names another
+([ADR 0190](../adr/0190-draw-resident-surfaces-in-software.md)). The daemon runs on
+two Tokio workers and two heap arenas (`canopa_ui::resident`).
+
 ## Request flow
 
 1. **Receipt.** `Notify` (D-Bus) or `AddNotification` (portal) is decoded into

@@ -127,7 +127,7 @@ wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 # Built from the compositor pin, like niri-ipc: the Shell speaks the protocol of the compositor it ships with.
-canopa-niri-protocol = { git = "https://github.com/kevinard/niri", rev = "f1a11e6fa47915500f985f52f614e9dd255abf44", features = ["client"] }
+canopa-niri-protocol = { git = "https://github.com/kevinard/niri", rev = "8fec58454f851ddebfccd50772c76f06af6ad272", features = ["client"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 url = "2.5"
 base64 = "0.22"
@@ -145,26 +145,26 @@ unic-langid = "0.9"
 # two incompatible copies of their shared types. See
 # docs/vendor-maintenance.md and docs/fork-inventory.md.
 winit = { git = "https://github.com/kevinard/winit", rev = "35125e8b470afafcb2b6d1b0033f154af5e310ca" }
-iced = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_core = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_debug = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_devtools = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_futures = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_graphics = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_program = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_renderer = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_runtime = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_tiny_skia = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_wgpu = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_widget = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-iced_winit = { git = "https://github.com/kevinard/iced", rev = "f9f6ed022aa06c8dfc0f4cd618620fec6d7b11a2" }
-exwlshellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
-iced_exwlshell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
-iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
-iced_wayland_subscriber = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
-waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "2f210388567d3e9614217df3c19a330b4878bb21" }
+iced = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_core = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_debug = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_devtools = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_futures = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_graphics = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_program = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_renderer = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_runtime = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_tiny_skia = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_wgpu = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_widget = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+iced_winit = { git = "https://github.com/kevinard/iced", rev = "ecf57fb9813d4ef9c08a5401076146e7e05f53de" }
+exwlshellev = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "c2e412f8397a15304c2ec877474bd9743446ca7a" }
+iced_exwlshell = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "c2e412f8397a15304c2ec877474bd9743446ca7a" }
+iced_exdevtools = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "c2e412f8397a15304c2ec877474bd9743446ca7a" }
+iced_wayland_subscriber = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "c2e412f8397a15304c2ec877474bd9743446ca7a" }
+waycrate_xkbkeycode = { git = "https://github.com/kevinard/exwlshelleventloop", rev = "c2e412f8397a15304c2ec877474bd9743446ca7a" }
 reis = { git = "https://github.com/kevinard/reis", rev = "c99f5a7195977bec7e4cc06861b7b3b447c75625" }
-niri-ipc = { git = "https://github.com/kevinard/niri", rev = "f1a11e6fa47915500f985f52f614e9dd255abf44" }
+niri-ipc = { git = "https://github.com/kevinard/niri", rev = "8fec58454f851ddebfccd50772c76f06af6ad272" }
 
 # Keep file/line panic backtraces without duplicating full debugger data in
 # every integration-test executable. The test profile inherits these settings.

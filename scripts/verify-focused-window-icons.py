@@ -57,7 +57,6 @@ def capture(session, name, scale):
 
 def verify(binary, output, session, scale):
     runtime = session.runtime
-    session.env["ICED_BACKEND"] = "wgpu"
     session.start_niri(
         "prefer-no-csd\nanimations { off; }\nxwayland-satellite { off; }\n"
         "hotkey-overlay { skip-at-startup; }\n", scale=scale,

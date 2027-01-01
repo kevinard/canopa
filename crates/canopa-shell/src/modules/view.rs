@@ -711,8 +711,8 @@ impl<Message> canvas::Program<Message> for RotatedVisualSegments {
             for segment in &self.segments {
                 let (segment_width, segment_height) =
                     visual_segment_canvas_metrics(segment, self.fallback_size);
-                // WGPU text is rendered by the physical-pixel glyph layer.
-                // Keep canvas text as a fallback for the test-only tiny-skia renderer.
+                // tiny-skia fills glyph outlines smoothly, and skips shader widgets.
+                // wgpu tessellates them, so its text comes from the glyph layer above.
                 let is_image =
                     matches!(segment, FormattedSegmentVisual::Image { path, .. } if path.exists());
                 if is_image || iced::advanced::renderer::Headless::name(renderer) != "wgpu" {

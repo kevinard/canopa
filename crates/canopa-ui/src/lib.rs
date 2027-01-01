@@ -13,6 +13,8 @@ pub mod icons;
 mod monitor;
 pub mod network_glyphs;
 pub mod panel;
+#[cfg(feature = "resident")]
+pub mod resident;
 mod scroll_speed;
 pub use canopa_theme::metrics;
 use canopa_theme::{Appearance, ColorScheme, Rgb};

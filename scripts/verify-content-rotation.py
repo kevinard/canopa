@@ -63,9 +63,11 @@ def capture_title_pixels(session, output, scale, name, *, thickness=48, require_
     return results
 
 
-def verify(binary, output, session, scales):
+def verify(binary, output, session, scales, renderer):
     runtime = session.runtime
-    session.env["ICED_BACKEND"] = "wgpu"
+    session.env.pop("ICED_BACKEND", None)
+    if renderer:
+        session.env["ICED_BACKEND"] = renderer
     output_name = session.start_niri(
         "prefer-no-csd\nanimations { off; }\nxwayland-satellite { off; }\n"
         "hotkey-overlay { skip-at-startup; }\n"
@@ -219,6 +221,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scale", nargs="+", type=float, choices=[1.0, 1.25, 1.5, 2.0],
                         default=[1.0, 1.25])
+    parser.add_argument("--renderer", choices=["tiny-skia", "wgpu"],
+                        help="instead of the Shell's own choice; each draws rotated text its own way")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     output = args.output.resolve()
@@ -226,7 +230,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="canopa-content-rotation-") as directory:
         session = desktop.Session(Path(directory), output)
         try:
-            verify(binary, output, session, args.scale)
+            verify(binary, output, session, args.scale, args.renderer)
         finally:
             session.close()
 

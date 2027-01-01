@@ -132,6 +132,7 @@ fn main() {
         }
         cli::Command::CheckConfig(options) => std::process::exit(check_config(options)),
         cli::Command::Run(options) => {
+            canopa_ui::resident::limit_arenas();
             if let Err(e) = try_main(&options.request) {
                 match e {
                     AppError::Config(config_error) => {
@@ -555,6 +556,9 @@ fn try_main(request: &canopa_config::Request) -> Result<(), AppError> {
             start_mode: StartMode::Background,
             ..Default::default()
         },
+        // Bars are small and still; a GPU device costs more memory than the
+        // rest of the Shell (ADR 0190).
+        renderer_backend: Some("tiny-skia"),
         shell_broadcast,
         ..Default::default()
     })
@@ -562,6 +566,7 @@ fn try_main(request: &canopa_config::Request) -> Result<(), AppError> {
     .style(App::style)
     .subscription(App::subscription)
     .redraw_scope(app::Message::redraw_scope)
+    .executor::<canopa_ui::resident::Executor>()
     .run()
     .map_err(|e| AppError::Other(anyhow::Error::from(e)))
 }

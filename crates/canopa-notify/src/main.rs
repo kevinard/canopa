@@ -239,9 +239,12 @@ fn check_config(args: CheckConfigArgs) -> anyhow::Result<()> {
 }
 
 fn main() {
+    #[cfg(feature = "gui")]
+    canopa_ui::resident::limit_arenas();
     startup_trace::process_started();
     canopa_i18n::init();
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
         .enable_all()
         .build()
         .expect("could not start notification runtime");

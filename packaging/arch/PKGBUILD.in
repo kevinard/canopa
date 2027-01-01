@@ -14,7 +14,7 @@ makedepends=(rust git pkgconf python clang cmake wayland-protocols meson ninja
 options=(!lto !debug !strip)
 # Separately built programs come from Canopa's GitHub forks, pinned by commit
 # with the archive checksums recorded in packaging/forks.json.
-_niri_commit=f1a11e6fa47915500f985f52f614e9dd255abf44
+_niri_commit=8fec58454f851ddebfccd50772c76f06af6ad272
 _portal_commit=5272cf5b3e0ad62a0f71213f4c87c728bd142720
 _portal_release=1.22.1
 _cups_commit=f72f6fe2734f737e2da0ac78e062d14501a767eb
@@ -28,7 +28,7 @@ noextract=("niri-$_niri_commit.tar.gz"
     "xdg-desktop-portal-$_portal_release.tar.xz"
     "cups-$_cups_commit.tar.gz")
 sha256sums=('@SOURCE_SHA256@'
-    'd0b04a0a829633abe615458e3295e51dcd7afeeeaddfdfdbf9221e1856c401be'
+    '3ee5b4732c593e89dbdebb240b9ccc716927f4216c0ba68222f169380e713337'
     '4c12e31e8201706365fb0b84df9e4799ce99b228d06832a7db76030d8ac4f0ce'
     'd4879ddb3d65ff1a8f19187497e6f13dc5d267bcac404a5d501218be355753d3'
     'e477160cce7df31487cbe1fef2726bbdd41d2f869cce652cd99cb8b60dee757a')

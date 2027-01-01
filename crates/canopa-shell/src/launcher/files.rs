@@ -2,14 +2,51 @@ use super::{Action, Batch, Cancellation, Config, NamedAction, RESULT_LIMIT, Resu
 use crate::app::panel_search::{SearchField, SearchMatch, SearchText, best_match, rank_matches};
 use std::{
     collections::HashSet,
-    path::PathBuf,
+    ffi::OsStr,
+    os::unix::ffi::OsStrExt,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
+/// Up to `max-paths` names, kept while the Shell runs. One buffer that spells
+/// each folder once takes a third of the memory of separate paths.
 #[derive(Debug, Clone, Default)]
 pub struct FileIndex {
-    paths: Vec<(PathBuf, bool)>,
+    /// Records that each end with a NUL: a folder's absolute path, then the
+    /// names in it, with a `/` after those of directories.
+    records: Vec<u8>,
     pub status: String,
+}
+
+impl FileIndex {
+    /// The names added next are in `folder`, an absolute path.
+    fn add_folder(&mut self, folder: &Path) {
+        self.records.extend(folder.as_os_str().as_bytes());
+        self.records.push(0);
+    }
+
+    fn add(&mut self, name: &OsStr, is_dir: bool) {
+        self.records.extend(name.as_bytes());
+        self.records.extend(is_dir.then_some(b'/'));
+        self.records.push(0);
+    }
+
+    /// Each entry's folder and name, and whether it is a directory.
+    fn entries(&self) -> impl Iterator<Item = (&Path, &OsStr, bool)> {
+        let mut folder = Path::new("");
+        self.records
+            .split(|byte| *byte == 0)
+            .filter_map(move |record| {
+                if record.starts_with(b"/") {
+                    folder = Path::new(OsStr::from_bytes(record));
+                    return None;
+                }
+                let name = record.strip_suffix(b"/");
+                let is_dir = name.is_some();
+                let name = name.unwrap_or(record);
+                (!name.is_empty()).then(|| (folder, OsStr::from_bytes(name), is_dir))
+            })
+    }
 }
 
 /// A session-local name cache, refreshed independently of typing. Never follows
@@ -17,7 +54,8 @@ pub struct FileIndex {
 pub(crate) fn build_index(config: &Config, cancel: &Cancellation) -> FileIndex {
     use std::os::unix::fs::MetadataExt;
     let started = Instant::now();
-    let mut index = FileIndex::default();
+    let mut folders = Vec::new();
+    let mut found = 0;
     let mut visited = HashSet::new();
     let mut skipped = false;
     let mut limited = false;
@@ -43,10 +81,9 @@ pub(crate) fn build_index(config: &Config, cancel: &Cancellation) -> FileIndex {
         let mut pending = vec![(root, 0)];
         while let Some((directory, depth)) = pending.pop() {
             if cancel.cancelled() {
-                return index;
+                return FileIndex::default();
             }
-            if index.paths.len() >= config.max_paths || started.elapsed() > Duration::from_secs(10)
-            {
+            if found >= config.max_paths || started.elapsed() > Duration::from_secs(10) {
                 limited = true;
                 break;
             }
@@ -57,13 +94,12 @@ pub(crate) fn build_index(config: &Config, cancel: &Cancellation) -> FileIndex {
                 skipped = true;
                 continue;
             };
+            let mut names = Vec::new();
             for entry in entries {
                 if cancel.cancelled() {
-                    return index;
+                    return FileIndex::default();
                 }
-                if index.paths.len() >= config.max_paths
-                    || started.elapsed() > Duration::from_secs(10)
-                {
+                if found >= config.max_paths || started.elapsed() > Duration::from_secs(10) {
                     limited = true;
                     break;
                 }
@@ -72,7 +108,6 @@ pub(crate) fn build_index(config: &Config, cancel: &Cancellation) -> FileIndex {
                     continue;
                 };
                 let name = entry.file_name();
-                use std::os::unix::ffi::OsStrExt;
                 if name.as_bytes().starts_with(b".")
                     || config
                         .excludes
@@ -92,7 +127,6 @@ pub(crate) fn build_index(config: &Config, cancel: &Cancellation) -> FileIndex {
                 if !is_dir && !kind.is_file() {
                     continue;
                 }
-                let path = entry.path();
                 if is_dir {
                     let Ok(metadata) = entry.metadata() else {
                         skipped = true;
@@ -102,20 +136,30 @@ pub(crate) fn build_index(config: &Config, cancel: &Cancellation) -> FileIndex {
                         continue;
                     }
                     if depth < 32 {
-                        pending.push((path.clone(), depth + 1));
+                        pending.push((entry.path(), depth + 1));
                     } else {
                         limited = true;
                     }
                 }
-                index.paths.push((path, is_dir));
+                names.push((name, is_dir));
+                found += 1;
             }
+            names.sort();
+            folders.push((directory, names));
         }
         if limited {
             break;
         }
     }
-    index.paths.sort_by(|left, right| left.0.cmp(&right.0));
-    index.paths.dedup_by(|left, right| left.0 == right.0);
+    folders.sort();
+    let mut index = FileIndex::default();
+    for (folder, names) in &folders {
+        index.add_folder(folder);
+        for (name, is_dir) in names {
+            index.add(name, *is_dir);
+        }
+    }
+    index.records.shrink_to_fit();
     index.status = match (limited, skipped) {
         (true, _) => fl!("shell-files-index-partial"),
         (_, true) => fl!("shell-files-locations-unreadable"),
@@ -135,20 +179,18 @@ pub(crate) fn search_files(index: &FileIndex, query: &str, cancel: &Cancellation
         return Batch::default();
     }
     let query = query.to_lowercase();
-    for (source_index, (path, _is_dir)) in index.paths.iter().enumerate() {
+    let mut current = Path::new("");
+    let mut parent = String::new();
+    for (source_index, entry) in index.entries().enumerate() {
         if cancel.cancelled() {
             return Batch::default();
         }
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_lowercase();
-        let parent = path
-            .parent()
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_lowercase();
+        let (folder, name, _) = entry;
+        if folder != current {
+            current = folder;
+            parent = folder.to_string_lossy().to_lowercase();
+        }
+        let name = name.to_string_lossy().to_lowercase();
         let fields = [
             SearchText {
                 field: SearchField::Label,
@@ -161,7 +203,7 @@ pub(crate) fn search_files(index: &FileIndex, query: &str, cancel: &Cancellation
         ];
         if let Some(score) = best_match(&fields, &query) {
             matches.push(SearchMatch {
-                item: source_index,
+                item: entry,
                 score,
                 source_index,
             });
@@ -171,10 +213,7 @@ pub(crate) fn search_files(index: &FileIndex, query: &str, cancel: &Cancellation
     let results = rank_matches(matches)
         .into_iter()
         .take(RESULT_LIMIT)
-        .map(|position| {
-            let (path, is_dir) = &index.paths[position];
-            result(path, *is_dir)
-        })
+        .map(|(folder, name, is_dir)| result(&folder.join(name), is_dir))
         .collect();
     Batch {
         results,
@@ -189,21 +228,21 @@ pub(crate) fn search_files(index: &FileIndex, query: &str, cancel: &Cancellation
 /// The files in the desktop's recently-used `list` that still exist and match:
 /// the best matches first, or the most recent ones for an empty query.
 pub(crate) fn search_recent(list: &std::path::Path, query: &str, cancel: &Cancellation) -> Batch {
-    use std::os::unix::ffi::OsStrExt;
     let mut index = FileIndex::default();
     for (path, _) in canopa_file::recent::read(list) {
         if cancel.cancelled() {
             return Batch::default();
         }
         // Hidden names stay out, as in the file index.
-        if path
-            .file_name()
-            .is_none_or(|name| name.as_bytes().starts_with(b"."))
-        {
+        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
+            continue;
+        };
+        if name.as_bytes().starts_with(b".") {
             continue;
         }
         if let Ok(metadata) = path.metadata() {
-            index.paths.push((path, metadata.is_dir()));
+            index.add_folder(folder);
+            index.add(name, metadata.is_dir());
         }
     }
     if !query.is_empty() {
@@ -211,10 +250,9 @@ pub(crate) fn search_recent(list: &std::path::Path, query: &str, cancel: &Cancel
     }
     Batch {
         results: index
-            .paths
-            .iter()
+            .entries()
             .take(RESULT_LIMIT)
-            .map(|(path, is_dir)| result(path, *is_dir))
+            .map(|(folder, name, is_dir)| result(&folder.join(name), is_dir))
             .collect(),
         status: String::new(),
     }
@@ -336,7 +374,8 @@ mod tests {
         };
         let cancel = Cancellation::default();
         let index = build_index(&config, &cancel);
-        assert_eq!(index.paths.len(), 3);
+        assert_eq!(index.entries().count(), 3);
+        assert_eq!(index.entries().filter(|(_, _, is_dir)| *is_dir).count(), 1);
         assert_eq!(
             search_files(&index, "ÉTÉ", &cancel).results[0].label,
             "Été.txt"
@@ -426,7 +465,7 @@ mod tests {
         );
         let cancel = Cancellation::default();
         cancel.cancel();
-        assert!(build_index(&config, &cancel).paths.is_empty());
+        assert_eq!(build_index(&config, &cancel).entries().count(), 0);
         let missing = Config {
             roots: vec![temp.path().join("absent")],
             ..config

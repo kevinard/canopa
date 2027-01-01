@@ -33,7 +33,7 @@ canopa-file.workspace = true
 canopa-notify-client.workspace = true
 canopa-config.workspace = true
 canopa-theme.workspace = true
-canopa-ui = { workspace = true, features = ["icons", "accessibility"] }
+canopa-ui = { workspace = true, features = ["icons", "accessibility", "resident"] }
 accesskit.workspace = true
 accesskit_unix.workspace = true
 canopa-panel-protocol = { workspace = true, features = ["tokio"] }

@@ -50,7 +50,7 @@ pub async fn read(conn: &zbus::Connection) -> Result<ServiceState<NetworkStatus>
             .cache_properties(zbus::proxy::CacheProperties::No)
             .build()
             .await?;
-        read_nm_state(&proxy, conn).await?
+        read_nm_state(&proxy, conn).await?.0
     } else {
         let proxy = NetworkdManagerProxy::builder(conn)
             .destination(owner.unique.as_str())?
@@ -226,40 +226,88 @@ pub async fn observe(conn: zbus::Connection, tx: Sender) -> zbus::Error {
 
 /// Send a reading first and again after each burst of `changes`, and every
 /// `refresh` when a daemon does not signal everything the reading shows,
-/// skipping unchanged readings. Ends when `tx` or `changes` closes.
-async fn follow<Read, Reading>(
+/// skipping unchanged readings. `apply` may bring a reading, with whatever
+/// `read` found next to it, up to date from a change alone; when it returns
+/// `false`, everything is read again. Ends when `tx` or `changes` closes.
+async fn follow<Read, Reading, Source>(
     changes: &mut (impl Stream<Item = zbus::Result<zbus::Message>> + Unpin),
     tx: &Sender,
     refresh: Option<std::time::Duration>,
     mut read: Read,
+    apply: impl Fn(&zbus::Message, &Source, &mut NetworkStatus) -> bool,
 ) -> zbus::Result<()>
 where
     Read: FnMut() -> Reading,
-    Reading: Future<Output = zbus::Result<NetworkStatus>>,
+    Reading: Future<Output = zbus::Result<(NetworkStatus, Source)>>,
 {
+    let (mut reading, mut source) = read().await?;
     let mut last = None;
     loop {
-        let reading = read().await?;
         if last.as_ref() != Some(&reading) {
             if tx.send(Ok(reading.clone())).is_err() {
                 return Ok(());
             }
-            last = Some(reading);
+            last = Some(reading.clone());
         }
         let next = changes.next();
         let change = match refresh {
             Some(period) => match tokio::time::timeout(period, next).await {
                 Ok(change) => change,
-                Err(_) => continue,
+                Err(_) => {
+                    (reading, source) = read().await?;
+                    continue;
+                }
             },
             None => next.await,
         };
-        if change.transpose()?.is_none() {
+        let Some(change) = change.transpose()? else {
             return Ok(());
+        };
+        let mut current = apply(&change, &source, &mut reading);
+        // Read at most once per burst.
+        while let Some(Some(Ok(change))) = changes.next().now_or_never() {
+            current &= apply(&change, &source, &mut reading);
         }
-        // Access points report their strength often; read once per burst.
-        while let Some(Some(Ok(_))) = changes.next().now_or_never() {}
+        if !current {
+            (reading, source) = read().await?;
+        }
     }
+}
+
+/// Access points report their strength every few seconds, which is not worth
+/// reading everything again: apply it when `change` says nothing else. Only
+/// the one in use, `active`, is part of `status`.
+fn apply_strength(
+    change: &zbus::Message,
+    active: &Option<zbus::zvariant::OwnedObjectPath>,
+    status: &mut NetworkStatus,
+) -> bool {
+    let body = change.body();
+    let Ok((interface, changed, invalidated)) = body.deserialize::<(
+        &str,
+        std::collections::HashMap<&str, zbus::zvariant::Value<'_>>,
+        Vec<&str>,
+    )>() else {
+        return false;
+    };
+    if interface != "org.freedesktop.NetworkManager.AccessPoint"
+        || !invalidated.is_empty()
+        || changed
+            .keys()
+            .any(|name| !matches!(*name, "Strength" | "LastSeen"))
+    {
+        return false;
+    }
+    let header = change.header();
+    if header.path().map(|path| path.as_str()) != active.as_ref().map(|path| path.as_str()) {
+        return true;
+    }
+    if let Some(zbus::zvariant::Value::U8(strength)) = changed.get("Strength")
+        && let Some(link) = status.wifi.as_mut().and_then(|wifi| wifi.network.as_mut())
+    {
+        link.strength = (*strength).min(100);
+    }
+    true
 }
 
 async fn network_signals(
@@ -282,7 +330,14 @@ async fn run_nm_task(conn: zbus::Connection, owner: String, tx: Sender) -> zbus:
             .cache_properties(zbus::proxy::CacheProperties::No)
             .build()
             .await?;
-        follow(&mut changes, &tx, None, || read_nm_state(&proxy, &conn)).await
+        follow(
+            &mut changes,
+            &tx,
+            None,
+            || read_nm_state(&proxy, &conn),
+            apply_strength,
+        )
+        .await
     }
     .await;
     let _ = tx.send(Err(()));
@@ -291,10 +346,11 @@ async fn run_nm_task(conn: zbus::Connection, owner: String, tx: Sender) -> zbus:
         .unwrap_or_else(|| zbus::Error::Failure("NM stream ended".into()))
 }
 
+/// The whole status, and the access point its Wi-Fi network comes from.
 async fn read_nm_state(
     proxy: &NetworkManagerProxy<'_>,
     conn: &zbus::Connection,
-) -> zbus::Result<NetworkStatus> {
+) -> zbus::Result<(NetworkStatus, Option<zbus::zvariant::OwnedObjectPath>)> {
     let connectivity = Connectivity::from_nm(proxy.connectivity().await?);
     let label = read_nm_label(proxy, conn).await;
     // Older daemons and fakes may not have these; they only add detail.
@@ -339,21 +395,26 @@ async fn read_nm_state(
         _ => None,
     };
     let (wifi_device, wired) = read_nm_devices(proxy, conn).await;
+    let mut access_point = None;
     let wifi = match wifi_device {
         Some((path, state)) => {
             let reach = read_nm_device_connectivity(proxy, conn, &path).await;
+            let link = read_nm_link(proxy, conn, path).await.map(|(link, path)| {
+                access_point = Some(path);
+                link
+            });
             let mut wifi = nm_wifi(
                 software.unwrap_or(false),
                 hardware.unwrap_or(true),
                 state,
-                read_nm_link(proxy, conn, path).await,
+                link,
             );
             wifi.connectivity = reach.filter(|_| wifi.network.is_some() && !wifi.connecting);
             Some(wifi)
         }
         None => None,
     };
-    Ok(NetworkStatus {
+    let status = NetworkStatus {
         connectivity,
         label,
         kind,
@@ -361,7 +422,8 @@ async fn read_nm_state(
         wireless,
         wifi,
         wired,
-    })
+    };
+    Ok((status, access_point))
 }
 
 /// The Wi-Fi device to report (with its state), preferring one in use, and
@@ -435,12 +497,12 @@ async fn read_nm_device_connectivity(
     }
 }
 
-/// The access point a Wi-Fi device uses or joins.
+/// The access point a Wi-Fi device uses or joins, and its path.
 async fn read_nm_link(
     proxy: &NetworkManagerProxy<'_>,
     conn: &zbus::Connection,
     device: zbus::zvariant::OwnedObjectPath,
-) -> Option<WifiLink> {
+) -> Option<(WifiLink, zbus::zvariant::OwnedObjectPath)> {
     let destination = proxy.inner().destination().to_owned();
     let wireless = NMWirelessProxy::builder(conn)
         .destination(destination.clone())
@@ -451,24 +513,25 @@ async fn read_nm_link(
         .build()
         .await
         .ok()?;
-    let ap = wireless.active_access_point().await.ok()?;
-    if ap.as_str() == "/" {
+    let path = wireless.active_access_point().await.ok()?;
+    if path.as_str() == "/" {
         return None;
     }
     let ap = NMAccessPointProxy::builder(conn)
         .destination(destination)
         .ok()?
-        .path(ap)
+        .path(path.clone())
         .ok()?
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await
         .ok()?;
     let ssid = ap.ssid().await.ok()?;
-    Some(WifiLink {
+    let link = WifiLink {
         ssid: String::from_utf8_lossy(&ssid[..ssid.len().min(32)]).into_owned(),
         strength: ap.strength().await.unwrap_or(0).min(100),
-    })
+    };
+    Some((link, path))
 }
 
 /// NetworkManager's Wi-Fi device as status: `state` is the device state
@@ -526,9 +589,16 @@ async fn run_networkd_task(
             .await?;
         // iwd signals no change in the connected network's strength.
         let refresh = iwd.is_some().then_some(std::time::Duration::from_secs(30));
-        follow(&mut changes, &tx, refresh, || {
-            read_networkd_state(&proxy, &conn, iwd.as_deref())
-        })
+        follow(
+            &mut changes,
+            &tx,
+            refresh,
+            || async {
+                let status = read_networkd_state(&proxy, &conn, iwd.as_deref()).await?;
+                Ok((status, ()))
+            },
+            |_, (), _| false,
+        )
         .await
     }
     .await;
