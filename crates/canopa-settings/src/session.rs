@@ -27,9 +27,6 @@ impl Paths {
     pub fn common(&self) -> PathBuf {
         self.directory.join("config.kdl")
     }
-    pub fn idle(&self) -> PathBuf {
-        self.directory.join("stasis.rune")
-    }
     /// The lid-close choice the Canopa session follows.
     pub fn power(&self) -> PathBuf {
         self.directory.join("power.kdl")
@@ -96,10 +93,6 @@ impl Paths {
                         .ok_or_else(|| anyhow::anyhow!("session path must be UTF-8"))?
                 )
             ),
-        )?;
-        create(
-            &self.idle(),
-            include_str!("../../../packaging/stasis/stasis.rune"),
         )?;
         Ok(())
     }

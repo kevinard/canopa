@@ -380,17 +380,10 @@ settings-personal-lock-widgets-hint = Choisissez ce que l’écran de verrouilla
 settings-wallpaper-stopped = Le sélecteur de fond d’écran s’est arrêté de façon inattendue.
 settings-alert-sounds-updated = Sons de notification mis à jour.
 
-## Power: idle manager
+## Power: idle service
 
-settings-idle-connecting = Connexion au gestionnaire d’inactivité…
-settings-idle-status = État : { $state }    Profil : { $profile }    En pause manuelle : { $paused ->
-    [yes] oui
-   *[no] non
-}
-settings-idle-unavailable = Gestionnaire d’inactivité indisponible : { $error }
-settings-idle-policy-updated = Politique d’inactivité mise à jour.
-settings-idle-profile-selected = Profil d’inactivité sélectionné.
-settings-saved-idle-not-running = Paramètres enregistrés. Aucun gestionnaire d’inactivité n’est en cours d’exécution ; Stasis utilisera ces délais à son démarrage.
+settings-idle-connecting = Connexion au service d’inactivité…
+settings-saved-idle-not-running = Paramètres enregistrés. Le service d’inactivité ne fonctionne pas ; ces délais s’appliqueront à son démarrage.
 settings-lid-saved-idle-failed = Le choix pour le capot a été enregistré, mais pas les délais d’inactivité : { $error }
 
 ## Launcher and shortcuts notices
@@ -794,16 +787,15 @@ settings-idle-displays-after-hint = Compté à partir du verrouillage de l’éc
 settings-idle-suspend-after-hint = Compté à partir de l’extinction des écrans.
 settings-idle-total = Au total, l’ordinateur se met en veille après { $time } sans utilisation.
 settings-idle-total-pending = Une fois les actions d’inactivité lancées, l’ordinateur se mettra en veille après { $time } sans utilisation.
-settings-idle-running = Gestionnaire d’inactivité : en fonctionnement. { $status }
+settings-idle-on = Les actions d’inactivité sont actives.
+settings-idle-paused = Les actions d’inactivité sont suspendues.
+settings-idle-inhibited = Une application retient les actions d’inactivité.
 settings-idle-not-running = Les actions d’inactivité ne fonctionnent pas.
-settings-idle-optional = Vos délais sont enregistrés maintenant et s’appliquent quand le service d’inactivité, Stasis, démarre avec votre session.
+settings-idle-optional = Vos délais sont enregistrés maintenant et s’appliquent quand le service d’inactivité démarre avec votre session.
 settings-idle-pause = Suspendre les actions d’inactivité
 settings-idle-resume = Reprendre
-settings-idle-profile = Profil Stasis
-settings-idle-use-profile = Utiliser le profil
 settings-idle-ac = Sur secteur
 settings-idle-battery = Sur batterie
-settings-idle-custom-hint = Les réglages d’inactivité écrits à la main sont conservés.
 
 ## Users
 
@@ -1307,8 +1299,6 @@ settings-error-bar-no-monitor = Choisissez au moins un écran pour la barre « 
 settings-error-motion-edited = Le réglage d’animation du compositeur a été modifié en dehors des Paramètres.
 settings-error-window-layout-edited = Les lignes de disposition des fenêtres ajoutées par Paramètres dans niri.kdl ont été modifiées à la main. Supprimez-les ou rétablissez-les pour modifier la disposition ici.
 settings-error-motion-session = Connectez-vous à la session Canopa pour modifier les animations du compositeur.
-settings-error-idle-no-ack = Stasis n’a pas confirmé l’opération : { $reply }
-settings-error-idle-reload = Stasis a refusé le rechargement ; le fichier précédent a été restauré.
 
 ## Shortcuts
 

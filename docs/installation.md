@@ -27,7 +27,7 @@ before switching to the packages, and do it while logged out of Canopa.
 
 `canopa` depends on the matching `canopa-compositor`; Canopa talks to it over its IPC
 socket and never needs the distribution's `niri` package. Optional dependencies add
-features: `niri` (a separate stock Niri session for recovery), `stasis` (automatic idle policy),
+features: `niri` (a separate stock Niri session for recovery),
 `networkmanager` or `iwd` (Wi-Fi), `bluez`, `power-profiles-daemon`,
 `xwayland-satellite`, `gnome-keyring`,
 `geoclue`, `accountsservice`, `cups-pk-helper`, `avahi`, `fwupd` (firmware updates),
@@ -126,7 +126,6 @@ and custom compositor configuration are preserved.
 | `niri-input.kdl` | Keyboard, pointer, cursor and zoom settings written by Settings. |
 | `niri-displays.kdl` | Display layout written by Settings. |
 | `niri-custom.kdl` | Your own compositor options and key bindings. |
-| `stasis.rune` | Idle policy for `canopa-idle` (lock, displays off, suspend). |
 
 After you change a shortcut in Settings, `niri.kdl` includes the generated
 `niri-shortcuts.kdl` instead of the shipped bindings, and your changes are stored
@@ -157,8 +156,7 @@ Useful default keys:
 
 The Settings **Shortcuts** page lists and changes all of them.
 
-Stasis is optional. Without `/usr/bin/stasis`, `canopa-idle.service` stays inactive
-and the screen still locks on demand. Wi-Fi needs NetworkManager, or iwd with
+Wi-Fi needs NetworkManager, or iwd with
 systemd-networkd; Bluetooth needs BlueZ; power profiles need power-profiles-daemon.
 
 ## Desktop portals
@@ -280,7 +278,7 @@ workspace binaries) produces `dist/canopa-x86_64-unknown-linux-gnu.tar.gz`:
 | `share/applications/` | Files and Settings desktop entries. |
 | `share/metainfo/` | Descriptions of Files and Settings for software centers. |
 | `share/wayland-sessions/canopa.desktop` | A session entry that runs `niri-session`. |
-| `share/canopa/` | User guides, `canopa.kdl`, examples, `stasis/stasis.rune`, `pam/canopa-lock.{arch,debian}` and `greetd/` samples. |
+| `share/canopa/` | User guides, `canopa.kdl`, examples, `pam/canopa-lock.{arch,debian}` and `greetd/` samples. |
 | `share/man/man1/canopa-notify.1` | Notify manual. |
 
 The archive has no compositor, Niri defaults, `canopa-session` or portal routing
@@ -309,9 +307,7 @@ systemctl --user enable canopa-session.target
 ```
 
 Use `canopa-lock.debian` on Debian-based systems. `canopa-lock.service` and
-`canopa-idle.service` do not start without `/etc/pam.d/canopa-lock`; `canopa idle
-init` writes `~/.config/canopa/stasis.rune`, which `canopa-idle.service` needs, and
-never overwrites it. Make sure `~/.local/bin` is on your `PATH`.
+`canopa-idle.service` do not start without `/etc/pam.d/canopa-lock`. Make sure `~/.local/bin` is on your `PATH`.
 
 `canopa-session.target` is wanted by `graphical-session.target` and starts the
 Shell, Notify, Wallpaper, Lock, Polkit and Idle units. The session launcher must

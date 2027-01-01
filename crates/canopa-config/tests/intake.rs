@@ -21,6 +21,7 @@ fn appearance_is_shared_even_when_feature_namespaces_default() {
         Component::Polkit,
         Component::Pinentry,
         Component::NightLight,
+        Component::Idle,
     ] {
         let document = Document::parse(
             source.into(),
@@ -69,6 +70,7 @@ fn invalid_appearance_rejects_both_consumers_with_original_safe_location() {
             Component::Polkit,
             Component::Pinentry,
             Component::NightLight,
+            Component::Idle,
         ] {
             let error =
                 Document::parse(source.clone(), None, Format::CanopaV1, component, "").unwrap_err();

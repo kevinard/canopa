@@ -171,7 +171,7 @@ A bar has `start`, `center` and `end` zones of module names. Module kinds
 named after a kind infers that kind.
 
 - **Module Data Sources** own one subscription per source (Niri's keyboard
-  layouts, UPower, Pulse, MPRIS, Notify summary, Stasis, ...) shared by every
+  layouts, UPower, Pulse, MPRIS, Notify summary, ...) shared by every
   instance of that kind.
 - **Dynamic modules** (workspace buttons, tray items) are children with a
   structural identity separate from configured names
@@ -511,7 +511,7 @@ reported through the notice service.
 | Volume | `volume` module | Pulse protocol, event-driven ([Shell ADR 0022](../shell/adr/0022-event-driven-volume-observation.md)) |
 | Media | `src/media.rs` exports `org.canopa.Shell.Media` at `/org/canopa/Shell/Media` | MPRIS 2 players |
 | Recording indicators | `src/privacy.rs`; `src/niri_events.rs` | PipeWire and `/dev/video*` through `canopa_services::recording`; Niri's screen recordings ([Shell ADR 0034](../shell/adr/0034-show-who-records.md)) |
-| Idle inhibitor | `idle-inhibitor` module | `org.freedesktop.ScreenSaver.Inhibit` and `zwp_idle_inhibit_manager_v1` per bar surface, or `canopa-idle toggle` with `backend "stasis"` ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
+| Idle inhibitor | `idle-inhibitor` module | `org.freedesktop.ScreenSaver.Inhibit` and `zwp_idle_inhibit_manager_v1` per bar surface ([Shell ADR 0017](../shell/adr/0017-manual-idle-inhibitor.md)) |
 | Night light | `night-light` module | `canopa-night-light` ([session.md](session.md#night-light)) |
 | Lock | Quick settings `session-lock` and `canopa-shell lock` run `canopa-lock`; `canopa-shell lock --swaylock` execs Swaylock | See [session.md](session.md) |
 

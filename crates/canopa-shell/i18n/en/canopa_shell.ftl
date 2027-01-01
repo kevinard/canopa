@@ -162,24 +162,15 @@ shell-idle-help-off = Idle inhibitor off · Click to keep awake
 shell-idle-help-on = Idle inhibitor on · Click to allow idle
 shell-idle-help-pending = Updating idle inhibitor…
 shell-idle-help-unavailable = Idle inhibition unavailable · Requires compositor support
-# Stasis paused the session idle on its own (for example for media).
-shell-idle-inhibited = Inhibited
 shell-idle-keep-awake = Keep awake
 shell-night-light = Night light
 shell-night-light-until = Until { $time }
 shell-idle-paused = Screen idle is paused
 shell-idle-automatic = Screen can idle automatically
 shell-idle-updating = Updating…
-shell-idle-stasis-unavailable = Stasis unavailable
 shell-idle-compositor-unavailable = Unavailable on this compositor
 # Shown while the inhibitor is changing.
 shell-idle-wait = Wait
-# $state and $profile come from the Stasis daemon; $hold is "on" or "off".
-shell-idle-stasis-help = Stasis: { $state } · Profile: { $profile } · Manual hold: { $hold ->
-        [on] on
-       *[off] off
-    } · Click to toggle manual hold
-shell-idle-stasis-help-unavailable = Stasis unavailable · Start canopa-idle and install its backend
 
 ## Network, sound and media cards
 

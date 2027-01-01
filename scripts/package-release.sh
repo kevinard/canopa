@@ -80,8 +80,7 @@ install -m644 packaging/applications/org.canopa.Files.desktop "$dest/share/appli
 install -m644 packaging/applications/org.canopa.Settings.desktop "$dest/share/applications/"
 install -m644 packaging/applications/org.canopa.Screenshot.desktop "$dest/share/applications/"
 install -m644 packaging/metainfo/*.metainfo.xml "$dest/share/metainfo/"
-mkdir -p "$dest/share/canopa/pam" "$dest/share/canopa/stasis"
-install -m644 packaging/stasis/stasis.rune "$dest/share/canopa/stasis/"
+mkdir -p "$dest/share/canopa/pam"
 mkdir -p "$dest/share/canopa/greetd" "$dest/share/wayland-sessions"
 install -m644 packaging/greetd/* "$dest/share/canopa/greetd/"
 install -m644 packaging/wayland-sessions/canopa.desktop "$dest/share/wayland-sessions/"
@@ -98,6 +97,7 @@ python3 scripts/dependency-attributions.py \
 "$dest/bin/canopa-files" --internal-check-copy
 "$dest/bin/canopa-wallpaper" check-config --defaults > /dev/null
 "$dest/bin/canopa-night-light" check-config --defaults > /dev/null
+"$dest/bin/canopa-idle" check-config --defaults > /dev/null
 "$dest/bin/canopa-lock" --defaults check-config > /dev/null
 "$dest/bin/canopa-greeter" --defaults check-config > /dev/null
 "$dest/bin/canopa-pinentry" --defaults check-config > /dev/null

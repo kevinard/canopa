@@ -68,7 +68,7 @@ and GlobalShortcuts topics that those harnesses need. Build it with
 ```sh
 python3 scripts/run-desktop-acceptance.py --list
 python3 scripts/run-desktop-acceptance.py --niri target/niri-fork/debug/niri \
-  --niri-sha256 HEX --stasis /usr/bin/stasis --output /tmp/canopa-acceptance
+  --niri-sha256 HEX --output /tmp/canopa-acceptance
 python3 scripts/run-desktop-acceptance.py --niri PATH --niri-sha256 HEX \
   --case drawer-modes --case panel-motion --output NEW_DIR
 ```
@@ -83,7 +83,6 @@ python3 scripts/run-desktop-acceptance.py --niri PATH --niri-sha256 HEX \
 | `--niri-sha256 HEX` | | Refuse to start unless the selected Niri has this checksum |
 | `--shell`, `--notify`, `--files`, `--greeter`, `--polkit`, `--pinentry` | `target/debug/canopa-*` | Binaries under test |
 | `--session-bin-dir` | `target/debug` | Directory for the session-tool binaries |
-| `--stasis` | `target/debug/stasis` | External Stasis 1.7 executable for idle cases |
 
 The runner adds only the frozen Niri's directory to `PATH`, so every Niri server
 and `niri msg` call in the batch uses the same bytes. Each case runs with the
@@ -109,7 +108,6 @@ in CI, the runner refuses to start instead.
 | `swayidle` | `idle-inhibitor-*` | Install swayidle |
 | `wayland-info` | `files-clipboard-protocol` | Install wayland-utils |
 | `cage`, `weston` | `greeter-cage`, `greeter-weston` | Install the compositor |
-| `stasis` | `session-stasis` | Pass `--stasis PATH` |
 | `gvfsd` | `files-iced-network-*` | Install GVFS with its WebDAV backend |
 | `bwrap` | `files-iced-thumbnails-*` | Install bubblewrap |
 | `drag_transport` | `files-dnd-transport`, `files-dnd-cancel-control`, `files-dnd-cancel-after-drop` | `bash scripts/cargo.sh build -p canopa-files --example drag_transport`, beside the `--files` binary |
@@ -121,10 +119,10 @@ Manifest rules, checked on every invocation (including `--list`, which runs in
 - `id` is unique and matches `[a-z0-9-]+`;
 - `script` is a file directly in `scripts/`;
 - `args` is a list of strings containing `{artifacts}`; the other placeholders
-  are `{shell}`, `{notify}`, `{files}`, `{session}`, `{greeter}`, `{polkit}`,
-  `{pinentry}` and `{stasis}`;
+  are `{shell}`, `{notify}`, `{files}`, `{session}`, `{greeter}`, `{polkit}`
+  and `{pinentry}`;
 - `requires` lists command names looked up on `PATH`, or `drag_transport`,
-  `gvfsd`, `niri-fork` and `stasis`;
+  `gvfsd` and `niri-fork`;
 - every `scripts/verify-*.py`, plus `test-desktop.py` and `test-fork-desktop.py`,
   is used by at least one case. Add a manifest entry when you add a verifier.
 
@@ -160,7 +158,7 @@ skipped without one. It runs in the workspace gate.
 | `verify-drawer-modes.py`, `verify-panel-motion.py`, `verify-menu-scrolling.py`, `verify-overlay-placement.py` | Drawers, transitions and idle CPU, menu scrolling, two-bar placement |
 | `verify-content-rotation.py`, `verify-focused-window-icons.py`, `verify-shell-launcher.py`, `verify-launch-feedback.py` | Rotated text, focused-window icons, launcher, starting applications |
 | `verify-idle-inhibitor.py` | Manual idle inhibition (`--compositor sway` or `niri`) |
-| `verify-session-tools.py`, `verify-wallpaper-followups.py`, `verify-lockscreen-integration.py`, `verify-stasis.py` | Wallpaper, lock screen with logind and PAM fixtures, real Stasis |
+| `verify-session-tools.py`, `verify-wallpaper-followups.py`, `verify-lockscreen-integration.py`, `verify-idle.py` | Wallpaper, lock screen and idle actions with logind and PAM fixtures |
 | `verify-greeter.py`, `verify-greeter-followups.py` | Greeter against `greetd.py` (`--compositor direct`, `niri`, `cage` or `weston`) |
 | `verify-screenshot.py` | Screenshot tool: cancel, save, clipboard after the overlay has left |
 | `verify-polkit.py`, `verify-pinentry.py`, `verify-settings.py` | Polkit agent, pinentry with real GnuPG in a temporary `GNUPGHOME`, Settings |
@@ -360,7 +358,7 @@ code with `wayland-scanner`, then `cc ... -lwayland-client`).
 | --- | --- | --- |
 | `greetd.py` | greetd IPC peer; never authenticates host accounts or runs sessions | `verify-greeter*.py` |
 | `accounts.py` | Read-only AccountsService on the private bus | greeter, polkit |
-| `lock-logind.py` | logind protocol fixture on the private bus | lock, Stasis, polkit, greeter follow-ups |
+| `lock-logind.py` | logind protocol fixture on the private bus | lock, idle, polkit, greeter follow-ups |
 | `lock-pam.c`, `lock-pam-interactive.c` | Isolated PAM modules; never install in host PAM | lock, session tools, `test-greetd-transport.py`, `test-polkit-helper.py` |
 | `polkit.py`, `polkit-session.c` | Private polkit authority and native-session test double | `verify-polkit.py` |
 | `nss.c` | Synthetic NSS enumeration, active only in the isolated helper | `verify-greeter.py`, `test-nss-discovery.py` |
@@ -403,8 +401,8 @@ Protocol files, copied unchanged with their MIT notices:
 ## Requirements
 
 A Linux machine with software Mesa and the tools `check-desktop-runner.py`
-checks (the list is in [CI](../../docs/ci.md), "Provisioning the runner"), the
-pinned Niri fork and, for idle cases, an external Stasis 1.7. Sharing harnesses
+checks (the list is in [CI](../../docs/ci.md), "Provisioning the runner") and the
+pinned Niri fork. Sharing harnesses
 also need the pinned portal frontend; the Qt, Flatpak, UMockdev and CUPS
 harnesses need those toolkits or prepared stores. Builds go through
 `bash scripts/cargo.sh` (see [building](../../docs/building.md) for the disk guard).

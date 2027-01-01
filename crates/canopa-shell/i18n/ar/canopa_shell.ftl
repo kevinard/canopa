@@ -158,21 +158,14 @@ shell-idle-help-off = منع الخمول متوقف · انقر لإبقاء ا
 shell-idle-help-on = منع الخمول مفعّل · انقر للسماح بالخمول
 shell-idle-help-pending = جارٍ تحديث منع الخمول…
 shell-idle-help-unavailable = منع الخمول غير متاح · يتطلب دعم مدير النوافذ
-shell-idle-inhibited = الخمول ممنوع
 shell-idle-keep-awake = إبقاء الشاشة مضاءة
 shell-night-light = الإضاءة الليلية
 shell-night-light-until = حتى { $time }
 shell-idle-paused = خمول الشاشة موقوف مؤقتًا
 shell-idle-automatic = يمكن أن تدخل الشاشة في الخمول تلقائيًا
 shell-idle-updating = جارٍ التحديث…
-shell-idle-stasis-unavailable = Stasis غير متاح
 shell-idle-compositor-unavailable = غير متاح مع مدير النوافذ هذا
 shell-idle-wait = انتظر
-shell-idle-stasis-help = Stasis: { $state } · ملف التعريف: { $profile } · الإبقاء اليدوي: { $hold ->
-        [on] مفعّل
-       *[off] متوقف
-    } · انقر لتبديل الإبقاء اليدوي
-shell-idle-stasis-help-unavailable = Stasis غير متاح · ابدأ canopa-idle وثبّت الخدمة التي يعتمد عليها
 
 ## Network, sound and media cards
 

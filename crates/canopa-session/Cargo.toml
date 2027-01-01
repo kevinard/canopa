@@ -51,6 +51,7 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 wayland-client.workspace = true
+wayland-protocols.workspace = true
 wayland-protocols-wlr.workspace = true
 smithay-client-toolkit = "=0.20.0"
 calloop = "0.14.4"
@@ -62,6 +63,7 @@ xkbcommon = "0.8"
 canopa-services = { workspace = true, features = ["test-support"] }
 assert_cmd.workspace = true
 predicates.workspace = true
+wayland-protocols = { workspace = true, features = ["server"] }
 wayland-protocols-wlr = { workspace = true, features = ["server"] }
 wayland-server = "0.31"
 

@@ -1355,6 +1355,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
  "wayland-server",
  "xkbcommon",

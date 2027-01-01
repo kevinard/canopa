@@ -78,7 +78,6 @@ class SystemInstallTests(unittest.TestCase):
             self.assertEqual('[Install]' in text, 'canopa-screen-' in path.name)
         self.assertEqual(list(destination.rglob('*.wants')), [])
         self.assertIn('CANOPA_SESSION=1', (units / 'canopa-session.target').read_text())
-        self.assertIn('/usr/bin/stasis', (units / 'canopa-idle.service').read_text())
         service = 'org.freedesktop.FileManager1.service'
         self.assertFalse((destination / 'usr/share/dbus-1/services' / service).exists())
         activation = (destination / 'usr/share/canopa/dbus-1/services' / service).read_text()

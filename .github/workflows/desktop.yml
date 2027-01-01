@@ -12,11 +12,6 @@ on:
         required: false
         default: ''
         type: string
-      stasis:
-        description: Absolute path to the external Stasis 1.7 executable
-        required: true
-        default: /usr/bin/stasis
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -28,7 +23,6 @@ jobs:
     timeout-minutes: 720
     env:
       CARGO_INCREMENTAL: '0'
-      ACCEPTANCE_STASIS: ${{ inputs.stasis }}
     steps:
       - uses: actions/checkout@v4
       # Test the compositor Canopa ships: the pinned kevinard/niri fork, built
@@ -54,9 +48,6 @@ jobs:
           PY
       - name: Check runner prerequisites
         run: |
-          test "${ACCEPTANCE_STASIS:0:1}" = /
-          test -x "$ACCEPTANCE_STASIS"
-          "$ACCEPTANCE_STASIS" --version
           dbus-run-session -- python3 scripts/check-desktop-runner.py --niri "$ACCEPTANCE_NIRI" --niri-sha256 "$ACCEPTANCE_NIRI_SHA256"
       - name: Verify common protocol
         run: bash scripts/check-panel-protocol.sh
@@ -69,7 +60,7 @@ jobs:
         run: |
           CANOPA_NIRI_BIN="$ACCEPTANCE_NIRI" bash scripts/cargo.sh test --locked -p canopa-settings --test integration backend:: -- --ignored
       - name: Run the maintained desktop acceptance matrix
-        run: python3 scripts/run-desktop-acceptance.py --require-all --shell target/debug/canopa-shell --notify target/debug/canopa-notify --niri "$ACCEPTANCE_NIRI" --niri-sha256 "$ACCEPTANCE_NIRI_SHA256" --stasis "$ACCEPTANCE_STASIS" --output desktop-artifacts
+        run: python3 scripts/run-desktop-acceptance.py --require-all --shell target/debug/canopa-shell --notify target/debug/canopa-notify --niri "$ACCEPTANCE_NIRI" --niri-sha256 "$ACCEPTANCE_NIRI_SHA256" --output desktop-artifacts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

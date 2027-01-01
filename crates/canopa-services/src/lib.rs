@@ -25,6 +25,7 @@
 //! | [`file_chooser`] | the desktop portal (session bus) | – | – | [`file_chooser::open`] |
 //! | [`cups_pk_helper`] | cups-pk-helper (CUPS administration through polkit) | – | – | add, remove, default printer, cancel any job |
 //! | [`geoclue`] | GeoClue | [`geoclue::Place`] | – | [`geoclue::locate`] (once, city accuracy) |
+//! | [`idle`] | `canopa-idle` (session bus) | [`idle::State`] | [`idle::watch`] | [`idle::pause`], [`idle::resume`] |
 //! | [`night_light`] | `canopa-night-light` (session bus) | [`night_light::NightLight`] | [`night_light::watch`] | [`night_light::set_active`], [`night_light::preview`] |
 //! | [`mpris`] | MPRIS 2 players | [`mpris::Player`] | [`mpris::Registry`] building blocks | [`mpris::control`] |
 //! | `recording` (feature `recording`) | PipeWire's graph, `/dev/video*` | `recording::Recording` (microphone, camera, screen) | `recording::watch`, `recording::watch_camera_devices` | – |
@@ -50,6 +51,7 @@ mod error;
 pub mod file_chooser;
 pub mod geoclue;
 pub mod hostname;
+pub mod idle;
 pub mod locale;
 pub mod lockdown;
 pub mod logind;

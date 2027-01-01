@@ -123,7 +123,6 @@ reading the snapshot, and only while the page is shown.
 | `Niri` | `niri.kdl` (motion override, window layout, application window rules, shortcut include) | `niri validate` | Niri `LoadConfigFile` |
 | `Common` → generated `niri-appearance.kdl` | titlebars, window outlines, workspace tint and overview backdrop from `appearance` | `niri validate` | Niri `LoadConfigFile` |
 | `Displays` | `niri-displays.kdl`, `display-profiles.kdl` | `niri validate`, profile schema | display trial helper; profile watcher |
-| `Idle` | `stasis.rune` | Settings' Rune token editor | `canopa-idle reload` (previous file restored on refusal) |
 | `Power` | `power.kdl` (`lid-close`) | Settings | profile watcher holding logind's lid inhibitor |
 | `Launcher` | `launcher.json`; `~/.local/state/canopa/shell/clipboard.json` | `canopa-launcher` schemas | Shell (rereads preferences) |
 | `Shortcuts` | `shortcuts.kdl` → generated `niri-shortcuts.kdl` | `niri validate` | Niri `LoadConfigFile` |
@@ -204,8 +203,7 @@ other's saves.
 see [session architecture](session.md)) creates missing files with mode 0600:
 `niri.kdl`, which includes the shipped defaults (or the generated
 `niri-shortcuts.kdl`), `niri-input.kdl`, `niri-displays.kdl`, `niri-appearance.kdl`
-and `niri-custom.kdl`, plus those includes and `stasis.rune` (an embedded copy of
-`packaging/stasis/stasis.rune`). It then regenerates `niri-shortcuts.kdl`, migrates a
+and `niri-custom.kdl`, plus those includes. It then regenerates `niri-shortcuts.kdl`, migrates a
 copied shortcut block if one is found, regenerates the compositor appearance in
 `niri-appearance.kdl` from `appearance` in `config.kdl` (adding its include before
 `niri-custom.kdl` to sessions created earlier), validates with Niri and prints the
@@ -363,10 +361,10 @@ the way GLib does (`[Default Applications]`, `[Added Associations]`, removing a
 matching `[Removed Associations]` entry, keeping every other line), so other toolkits
 and `xdg-open` agree.
 
-**Idle and lockscreen preferences delegate to their owners.** The Power page edits
-only numeric timeout tokens in Stasis's own Rune file and asks `canopa-idle` to
-reload; ambiguous plans are read-only. The wallpaper button runs the wallpaper picker.
-Native Rune and the owners' schemas remain the sources of truth.
+**Idle and lockscreen preferences delegate to their owners.** The Power page edits the
+`idle` block of `config.kdl`, which `canopa-idle` follows, and pauses or resumes that
+service over the session bus. The wallpaper button runs the wallpaper picker. The
+owners' schemas remain the sources of truth.
 
 ## Network stack ownership
 

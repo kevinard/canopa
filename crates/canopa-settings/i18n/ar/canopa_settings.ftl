@@ -390,17 +390,10 @@ settings-personal-lock-widgets-hint = اختر ما تعرضه شاشة القف
 settings-wallpaper-stopped = توقف مشغّل خلفية الشاشة على نحو غير متوقع.
 settings-alert-sounds-updated = حُدّثت أصوات الإشعارات.
 
-## Power: idle manager
+## Power: idle service
 
-settings-idle-connecting = جارٍ الاتصال بمدير الخمول…
-settings-idle-status = الحالة: { $state }    ملف التعريف: { $profile }    إيقاف مؤقت يدوي: { $paused ->
-    [yes] نعم
-   *[no] لا
-}
-settings-idle-unavailable = مدير الخمول غير متاح: { $error }
-settings-idle-policy-updated = حُدّثت سياسة الخمول.
-settings-idle-profile-selected = حُدّد ملف تعريف الخمول.
-settings-saved-idle-not-running = حُفظت الإعدادات. لا توجد خدمة خمول قيد التشغيل؛ سيستخدم Stasis هذه المهلات عند بدئه.
+settings-idle-connecting = جارٍ الاتصال بخدمة الخمول…
+settings-saved-idle-not-running = حُفظت الإعدادات. خدمة الخمول لا تعمل؛ ستُطبّق هذه المهلات عند بدئها.
 settings-lid-saved-idle-failed = حُفظ خيار الغطاء، لكن لم تُحفظ مهلات الخمول: { $error }
 
 ## Launcher and shortcuts notices
@@ -828,16 +821,15 @@ settings-idle-displays-after-hint = تُحسب من لحظة قفل الشاشة
 settings-idle-suspend-after-hint = تُحسب من لحظة إطفاء الشاشات.
 settings-idle-total = إجمالًا، يُعلَّق الحاسوب بعد { $time } من عدم الاستخدام.
 settings-idle-total-pending = عندما تعمل إجراءات الخمول، سيُعلَّق الحاسوب بعد { $time } من عدم الاستخدام.
-settings-idle-running = خدمة الخمول: قيد التشغيل. { $status }
+settings-idle-on = إجراءات الخمول مفعّلة.
+settings-idle-paused = إجراءات الخمول متوقفة مؤقتًا.
+settings-idle-inhibited = يمنع أحد التطبيقات إجراءات الخمول.
 settings-idle-not-running = إجراءات الخمول لا تعمل.
-settings-idle-optional = تُحفظ المهلات الآن وتُطبّق عندما تبدأ خدمة الخمول Stasis مع جلستك.
+settings-idle-optional = تُحفظ المهلات الآن وتُطبّق عندما تبدأ خدمة الخمول مع جلستك.
 settings-idle-pause = إيقاف إجراءات الخمول مؤقتًا
 settings-idle-resume = استئناف
-settings-idle-profile = ملف تعريف Stasis
-settings-idle-use-profile = استخدام ملف التعريف
 settings-idle-ac = على التيار الكهربائي
 settings-idle-battery = على البطارية
-settings-idle-custom-hint = يُحتفظ بإعدادات الخمول التي كتبتها يدويًا.
 
 ## Users
 
@@ -1345,8 +1337,6 @@ settings-error-bar-no-monitor = اختر شاشة واحدة على الأقل �
 settings-error-motion-edited = عُدّل تجاوز حركة مدير النوافذ خارج الإعدادات.
 settings-error-window-layout-edited = عُدّلت يدويًا أسطر تخطيط النوافذ التي أضافتها الإعدادات إلى niri.kdl. أزلها أو استعدها لتغيير التخطيط هنا.
 settings-error-motion-session = سجّل الدخول إلى جلسة Canopa لتغيير حركة مدير النوافذ.
-settings-error-idle-no-ack = لم يؤكد Stasis العملية: { $reply }
-settings-error-idle-reload = رفض Stasis إعادة التحميل؛ واستُعيد الملف السابق.
 
 ## Shortcuts: the names of the shipped keyboard actions
 

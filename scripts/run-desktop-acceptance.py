@@ -17,18 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "scripts/desktop-fixture/acceptance.json"
 
 # Prerequisites that are not commands on PATH; every other `requires` name is.
-SPECIAL = {"drag_transport", "gvfsd", "niri-fork", "stasis"}
+SPECIAL = {"drag_transport", "gvfsd", "niri-fork"}
 
 
-def missing(requires, files, stasis, niri):
+def missing(requires, files, niri):
     """The prerequisites of a case that this machine lacks."""
     def available(name):
         if name == "drag_transport":
             return (files.resolve().parent / "examples/drag_transport").is_file()
         if name == "gvfsd":
             return helper_program(name) is not None
-        if name == "stasis":
-            return os.access(stasis, os.X_OK)
         if name == "niri-fork":
             # build-niri.py stamps the full commit; distributions a short one.
             return bool(niri and re.search(r"\([0-9a-f]{40}\)", niri["version"]))
@@ -55,7 +53,7 @@ def scenarios():
                 isinstance(need, str) and (need in SPECIAL or re.fullmatch(r"[a-z0-9-]+", need)) for need in requires):
             raise ValueError(f"Invalid scenario prerequisites: {name}")
         for arg in args:
-            arg.format(shell="shell", notify="notify", files="files", session="session", greeter="greeter", polkit="polkit", pinentry="pinentry", stasis="stasis", artifacts="artifacts")
+            arg.format(shell="shell", notify="notify", files="files", session="session", greeter="greeter", polkit="polkit", pinentry="pinentry", artifacts="artifacts")
         ids.add(name)
         covered.add(script)
     required = {p.name for p in (ROOT / "scripts").glob("verify-*.py")}
@@ -75,8 +73,6 @@ def main():
     parser.add_argument("--polkit", type=Path, default=ROOT / "target/debug/canopa-polkit")
     parser.add_argument("--greeter", type=Path, default=ROOT / "target/debug/canopa-greeter")
     parser.add_argument("--session-bin-dir", type=Path, default=ROOT / "target/debug")
-    parser.add_argument("--stasis", type=Path, default=ROOT / "target/debug/stasis",
-                        help="External Stasis 1.7 executable for idle/sleep acceptance")
     parser.add_argument("--niri", type=Path, help="Niri executable for private sessions; default: resolve PATH")
     parser.add_argument("--niri-sha256", help="Require this exact Niri executable SHA-256")
     parser.add_argument("--output", type=Path)
@@ -98,7 +94,7 @@ def main():
         parser.error(str(error))
     selected = [case for case in cases if not args.case or case["id"] in args.case]
     skipped = {case["id"]: absent for case in selected
-               if (absent := missing(case.get("requires", []), args.files, args.stasis, niri))}
+               if (absent := missing(case.get("requires", []), args.files, niri))}
     if skipped and args.require_all:
         parser.error("missing prerequisites: " + "; ".join(
             f"{name} needs {', '.join(absent)}" for name, absent in skipped.items()))
@@ -124,7 +120,7 @@ def main():
                 continue
             paths = {"shell": str(args.shell.resolve()), "notify": str(args.notify.resolve()),
                      "files": str(args.files.resolve()), "greeter": str(args.greeter.resolve()), "polkit": str(args.polkit.resolve()), "pinentry": str(args.pinentry.resolve()), "session": str(args.session_bin_dir.resolve()),
-                     "stasis": str(args.stasis.resolve()), "artifacts": str(output / case["id"])}
+                     "artifacts": str(output / case["id"])}
             command = [sys.executable, str(ROOT / "scripts" / case["script"])]
             command.extend(arg.format(**paths) for arg in case["args"])
             result = {"id": case["id"], "command": command, "status": "interrupted"}

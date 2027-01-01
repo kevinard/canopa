@@ -2098,10 +2098,9 @@
       "args": ["--binary", "{files}", "--case", "offline-recovery", "--scheme", "light", "--scale", "1.25", "--output", "{artifacts}"]
     },
     {
-      "id": "session-stasis",
-      "script": "verify-stasis.py",
-      "requires": ["stasis"],
-      "args": ["--bin-dir", "{session}", "--shell", "{shell}", "--stasis", "{stasis}", "--output", "{artifacts}"]
+      "id": "session-idle",
+      "script": "verify-idle.py",
+      "args": ["--bin-dir", "{session}", "--output", "{artifacts}"]
     },
     {
       "id": "wallpaper-followups",
@@ -2179,7 +2178,7 @@
       "id": "settings-desktop",
       "script": "verify-settings.py",
       "args": ["--binary", "{session}/canopa-settings", "--tools-dir", "{session}",
-        "--stasis", "{stasis}", "--output", "{artifacts}"]
+        "--output", "{artifacts}"]
     },
     {
       "id": "pinentry-dialog",

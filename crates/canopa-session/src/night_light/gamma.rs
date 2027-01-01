@@ -3,21 +3,18 @@
 //! The compositor restores a display's own colors when its control goes away,
 //! so nothing stays warm after this program ends. One program at a time can
 //! hold a display.
-use anyhow::{Context, Result};
-use rustix::{
-    event::{PollFd, PollFlags, Timespec, poll},
-    fs::{MemfdFlags, memfd_create},
-};
+use crate::event_queue::Client;
+use anyhow::Result;
+use rustix::fs::{MemfdFlags, memfd_create};
 use std::{
     collections::BTreeMap,
     fs::File,
     io::{self, Seek, Write},
     os::fd::{AsFd, OwnedFd},
 };
+use tokio::io::unix::AsyncFd;
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle,
-    backend::WaylandError,
-    delegate_noop,
+    Connection, Dispatch, Proxy, QueueHandle, delegate_noop,
     protocol::{wl_output::WlOutput, wl_registry},
 };
 use wayland_protocols_wlr::gamma_control::v1::client::{
@@ -47,96 +44,62 @@ struct State {
     kelvin: Option<u16>,
 }
 
-pub struct Displays {
-    connection: Connection,
-    queue: EventQueue<State>,
-    state: State,
-}
+pub struct Displays(Client<State>);
 
 impl Displays {
-    /// Connect to `WAYLAND_DISPLAY` and learn its displays.
+    /// Connect to `WAYLAND_DISPLAY` and learn its displays, then which of them
+    /// can change their colors.
     pub fn connect() -> Result<Self> {
-        let connection = Connection::connect_to_env().context("no Wayland compositor")?;
-        let mut queue = connection.new_event_queue();
-        connection.display().get_registry(&queue.handle(), ());
-        let mut state = State::default();
-        // The displays, then which of them can change their colors.
-        queue.roundtrip(&mut state)?;
-        queue.roundtrip(&mut state)?;
-        Ok(Self {
-            connection,
-            queue,
-            state,
-        })
+        Client::connect(State::default()).map(Self)
+    }
+
+    /// Readable when [`Self::dispatch`] has something to do.
+    pub fn socket(&self) -> io::Result<AsyncFd<OwnedFd>> {
+        self.0.socket()
+    }
+
+    /// Handle everything the compositor sent.
+    pub fn dispatch(&mut self) -> Result<()> {
+        self.0.dispatch()
     }
 
     /// Whether a display lets this program change its colors.
     pub fn supported(&self) -> bool {
-        let outputs = &self.state.outputs;
-        self.state.manager.is_some()
-            && (outputs.is_empty() || outputs.values().any(|output| !output.refused))
+        let State {
+            manager, outputs, ..
+        } = &self.0.state;
+        manager.is_some() && (outputs.is_empty() || outputs.values().any(|output| !output.refused))
     }
 
     /// Ask again for the displays that refused.
     pub fn retry(&mut self) -> Result<()> {
-        let handle = self.queue.handle();
-        for (id, output) in &mut self.state.outputs {
+        let handle = self.0.handle();
+        let State {
+            manager, outputs, ..
+        } = &mut self.0.state;
+        for (id, output) in outputs {
             if output.refused
-                && let Some(manager) = &self.state.manager
+                && let Some(manager) = manager
             {
                 output.ask(*id, manager, &handle);
             }
         }
-        self.flush()
-    }
-
-    /// The descriptor to wait on before [`Self::dispatch`].
-    pub fn descriptor(&self) -> io::Result<OwnedFd> {
-        self.connection.as_fd().try_clone_to_owned()
+        self.0.flush()
     }
 
     /// Show a temperature on every display, also on those connected later;
     /// `None` gives them their own colors back.
     pub fn set(&mut self, kelvin: Option<u16>) -> Result<()> {
-        if self.state.kelvin == kelvin {
+        let handle = self.0.handle();
+        let state = &mut self.0.state;
+        if state.kelvin == kelvin {
             return Ok(());
         }
-        self.state.kelvin = kelvin;
-        let handle = self.queue.handle();
-        for id in self.state.outputs.keys().copied().collect::<Vec<_>>() {
-            self.state.apply(id, &handle);
+        state.kelvin = kelvin;
+        for id in state.outputs.keys().copied().collect::<Vec<_>>() {
+            state.apply(id, &handle);
         }
-        self.flush()
-    }
-
-    /// Handle everything the compositor sent.
-    pub fn dispatch(&mut self) -> Result<()> {
-        loop {
-            self.queue.dispatch_pending(&mut self.state)?;
-            let Some(guard) = self.queue.prepare_read() else {
-                continue;
-            };
-            // A read with nothing to read may count as success.
-            let descriptor = guard.connection_fd();
-            let mut ready = [PollFd::new(&descriptor, PollFlags::IN)];
-            if poll(&mut ready, Some(&Timespec::default()))? == 0 {
-                break;
-            }
-            match guard.read() {
-                Ok(_) => {}
-                Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => {}
-                Err(error) => return Err(error).context("the compositor went away"),
-            }
-        }
-        self.flush()
-    }
-
-    fn flush(&self) -> Result<()> {
-        match self.connection.flush() {
-            // The rest goes out with the next request or event.
-            Err(WaylandError::Io(error)) if error.kind() == io::ErrorKind::WouldBlock => Ok(()),
-            result => result.context("the compositor went away"),
-        }
+        self.0.flush()
     }
 }
 

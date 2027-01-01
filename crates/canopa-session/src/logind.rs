@@ -1,5 +1,6 @@
 //! Session-specific logind requests and compositor-confirmed locked hints.
 use anyhow::{Context, Result, bail, ensure};
+use canopa_services::bus::{StateStream, properties, watch_service};
 use futures_util::StreamExt;
 use std::{
     os::unix::{fs::OpenOptionsExt, process::CommandExt},
@@ -14,7 +15,7 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 const DEADLINE: Duration = Duration::from_secs(2);
 #[derive(Clone)]
 pub struct Target {
-    connection: Connection,
+    pub connection: Connection,
     pub path: OwnedObjectPath,
     pub id: String,
 }
@@ -113,6 +114,46 @@ pub async fn manager(target: &Target) -> Result<Proxy<'_>> {
         .cache_properties(zbus::proxy::CacheProperties::No)
         .build()
         .await?)
+}
+/// What logind says about idle actions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holds {
+    /// The session is locked.
+    pub locked: bool,
+    /// A program blocks every idle action.
+    pub idle: bool,
+    /// A program blocks suspend.
+    pub sleep: bool,
+}
+/// The selected session's [`Holds`], now and after each change.
+pub fn watch_holds(target: &Target) -> StateStream<Holds> {
+    let path = target.path.clone();
+    watch_service(target.connection.clone(), SERVICE, move |connection| {
+        let path = path.clone();
+        async move {
+            let session = properties(&connection, SERVICE, &path, SESSION).await?;
+            let manager = properties(
+                &connection,
+                SERVICE,
+                MANAGER,
+                "org.freedesktop.login1.Manager",
+            )
+            .await?;
+            let blocked = manager
+                .get("BlockInhibited")
+                .and_then(|value| <&str>::try_from(value).ok())
+                .unwrap_or_default();
+            let blocks = |what| blocked.split(':').any(|blocked| blocked == what);
+            Ok(Holds {
+                locked: session
+                    .get("LockedHint")
+                    .and_then(|value| bool::try_from(value).ok())
+                    .unwrap_or_default(),
+                idle: blocks("idle"),
+                sleep: blocks("sleep"),
+            })
+        }
+    })
 }
 pub async fn selected(selected: Option<&str>) -> Result<Target> {
     connect(selected).await

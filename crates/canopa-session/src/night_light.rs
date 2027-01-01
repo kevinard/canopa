@@ -388,9 +388,7 @@ pub async fn run(request: Request) -> Result<()> {
             NightLight::default()
         });
     let displays = Displays::connect()?;
-    // SAFETY: the OwnedFd keeps the connection's descriptor open.
-    let socket =
-        unsafe { AsyncFd::register_with_interest(displays.descriptor()?, Interest::READABLE) }?;
+    let socket = displays.socket()?;
     let path = Saved::path();
     let status = Arc::new(Mutex::new(Status::default()));
     let mut service = Service {

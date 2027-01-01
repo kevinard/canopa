@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Real Stasis with private Wayland, logind FD inhibitors and isolated PAM policies."""
+"""canopa-idle with private Niri, logind FD inhibitors and isolated PAM policies."""
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
@@ -19,7 +18,7 @@ desktop = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(desktop)
 
 
-def verify(binaries, stasis, shell_binary, session):
+def verify(binaries, session):
     root = session.runtime
     session.start_niri('prefer-no-csd\nanimations { off; }\nxwayland-satellite { off; }\nhotkey-overlay { skip-at-startup; }\n')
     niri = next(p for p in session.processes if p.args[0] == 'niri')
@@ -37,11 +36,9 @@ def verify(binaries, stasis, shell_binary, session):
     config_home = Path(session.env['XDG_CONFIG_HOME'])/'canopa'
     config_home.mkdir(parents=True)
     config = config_home/'config.kdl'
+    # The shortest delays; logind's fixture suspends only its own records.
     config.write_text('schema-version 1\nlockscreen { auth-timeout 20; widgets "keyboard"; }\n'
-                      'shell { bar "top" { output "all"; edge "top"; collapsed-width 44; '
-                      'modules { start "awake"; }; }; '
-                      'modules { module "awake" { type "idle-inhibitor"; backend "stasis"; }; }; }\n')
-    session.env['PATH'] = str(stasis.parent)+os.pathsep+session.env.get('PATH', os.defpath)
+                      'idle { ac { lock 5; displays-off 5; suspend 600; }; }\n')
     locker = binaries/'canopa-lock'
     idle = binaries/'canopa-idle'
     jobs = []
@@ -91,50 +88,26 @@ def verify(binaries, stasis, shell_binary, session):
         initial = status()
         assert initial['sleep_coordinator'] and not initial['ready'] and initial['session'] == 'canopa-fixture'
         assert any(e.get('inhibitor') == 'acquired' for e in events()['events'])
-        rune = config_home/'stasis.rune'
-        run(idle, 'init', '--output', rune)
-        # Exercise automatic idle locking promptly, without automatic host actions.
-        rune.write_text(rune.read_text().replace('timeout 300', 'timeout 2').replace('timeout 120', 'timeout 2').replace('timeout 60\n', 'timeout 10000\n').replace('timeout 30\n', 'timeout 10000\n').replace('timeout 600', 'timeout 10000').replace('debounce_seconds 5', 'debounce_seconds 1'))
-        supervisor = notify_start([idle, '--stasis', stasis, 'run', '--config', rune], 'supervisor')
-        watch = start([idle, '--stasis', stasis, 'watch'], 'watch.jsonl')
-        def snapshots():
-            values = []
-            for line in (session.output/'watch.jsonl').read_text().splitlines():
-                try:
-                    value = json.loads(line)
-                except ValueError:
-                    continue
-                if 'state' in value:
-                    values.append(value)
-            return values
-        session.wait_for(snapshots, 'Stasis streaming state')
+        supervisor = notify_start([idle, 'run'], 'idle')
+        def idle_state():
+            return run(idle, 'status').strip()
+        assert idle_state() == 'active'
         locked()
         session.capture('automatic-lock.png')
         assert status()['ready']
-        assert any(v['state'] == 'locked' for v in snapshots())
-        run(idle, '--stasis', stasis, 'pause')
-        session.wait_for(lambda: snapshots()[-1]['manually_paused'], 'manual Stasis pause')
+        # Niri answers the request to turn the displays off; a refusal is logged.
+        time.sleep(6)
+        assert 'DisplaysOff' not in (session.output/'idle.log').read_text()
+        assert run(idle, 'pause').strip() == 'paused' == idle_state()
         unlock()
-        run(idle, '--stasis', stasis, 'toggle')
-        session.wait_for(lambda: not snapshots()[-1]['manually_paused'], 'Stasis toggle')
-        run(idle, '--stasis', stasis, 'pause')
-        session.wait_for(lambda: snapshots()[-1]['manually_paused'], 'pause before sleep tests')
-        # A shell module controls the same Stasis manual hold and reads its
-        # streamed state. It must not create a second Wayland inhibitor.
-        pointer = session.build_pointer()
-        session.env['WAYLAND_DEBUG'] = 'client'
-        shell = session.start([str(shell_binary)], 'shell.log')
-        session.env.pop('WAYLAND_DEBUG')
-        session.wait_for_layers(1)
-        time.sleep(.6)
-        session.capture('shell-paused.png')
-        session.run([str(pointer), '18', '20'])
-        session.wait_for(lambda: not snapshots()[-1]['manually_paused'], 'shell click resumes Stasis')
-        session.run([str(pointer), '18', '20'])
-        session.wait_for(lambda: snapshots()[-1]['manually_paused'], 'shell click pauses Stasis')
-        assert 'create_inhibitor(' not in (session.output/'shell.log').read_text()
-        session.retire(shell)
-        assert snapshots()[-1]['manually_paused'], 'shell lifetime must not own the manual hold'
+        assert run(idle, 'toggle').strip() == 'active'
+        # An application's inhibitor holds the actions off without a pause.
+        (root/'logind-control.json').write_text(json.dumps({'blocked': 'idle', 'power-revision': 1}))
+        session.wait_for(lambda: idle_state() == 'inhibited', 'logind idle inhibitor')
+        before = len(events()['events'])
+        time.sleep(7)
+        assert not any('locked' in e and e['locked'] for e in events()['events'][before:]), 'locked while inhibited'
+        assert run(idle, 'pause').strip() == 'paused'
         # A stalled compositor must not produce a readiness acknowledgement or
         # allow Canopa's own suspend command to request system sleep.
         niri.send_signal(signal.SIGSTOP)
@@ -185,8 +158,8 @@ def verify(binaries, stasis, shell_binary, session):
         assert status()['generation'] == current['generation']
         unlock()
         assert first.wait(timeout=5) == 0 and second.wait(timeout=5) == 0
-        # Losing the lock coordinator ends the idle backend but preserves an
-        # already active locker. This prevents an unattended idle policy backend.
+        # Losing the lock coordinator ends the idle service but preserves an
+        # already active locker: nothing may suspend an unlocked session.
         first = start([locker], 'foreground-preserved.log')
         locked()
         listener.send_signal(signal.SIGTERM)
@@ -198,17 +171,14 @@ def verify(binaries, stasis, shell_binary, session):
         unlock()
         assert first.wait(timeout=5) != 0
         result = {'status': 'passed', 'checks': ['inhibitor before listener readiness',
-            'real Stasis startup and watch readiness', 'automatic idle locking',
-            'foreground locker lifetime and LockedHint integration', 'streamed pause/toggle state',
-            'shell click controls real Stasis manual hold', 'Stasis module creates no Wayland inhibitor',
-            'manual hold survives shell exit',
+            'automatic idle locking', 'displays off after the lock',
+            'foreground locker lifetime and LockedHint integration', 'pause and toggle',
+            'logind idle inhibitor holds the lock off',
             'own suspend refused before compositor readiness', 'ensure timeout cannot acknowledge stalled compositor',
             'external sleep holds real inhibitor FD', 'sleep follows compositor acknowledgement',
             'resume reacquires inhibitor', 'explicit suspend locks first', 'concurrent requests share one locker',
-            'foreground clients wait for authenticated unlock', 'coordinator loss stops Stasis',
-            'listener stop preserves active lock'],
-            'stasis': {'version': subprocess.check_output([str(stasis), '--version'], text=True).strip(),
-                       'sha256': hashlib.sha256(stasis.read_bytes()).hexdigest()}}
+            'foreground clients wait for authenticated unlock', 'coordinator loss stops the idle service',
+            'listener stop preserves active lock']}
         (session.output/'summary.json').write_text(json.dumps(result, indent=2)+'\n')
         print(json.dumps(result, indent=2))
     finally:
@@ -223,17 +193,15 @@ def verify(binaries, stasis, shell_binary, session):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bin-dir', type=Path, default=ROOT/'target/debug')
-    parser.add_argument('--stasis', type=Path, default=ROOT/'target/debug/stasis')
-    parser.add_argument('--shell', type=Path, default=ROOT/'target/debug/canopa-shell')
-    parser.add_argument('--output', type=Path, default=ROOT/'target/native-runs/verify-stasis')
+    parser.add_argument('--output', type=Path, default=ROOT/'target/native-runs/verify-idle')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='canopa-stasis-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='canopa-idle-') as temporary:
         root = Path(temporary)
         root.chmod(0o700)
         session = desktop.Session(root, args.output.resolve())
         try:
-            verify(args.bin_dir.resolve(), args.stasis.resolve(), args.shell.resolve(), session)
+            verify(args.bin_dir.resolve(), session)
         finally:
             session.close()
 
