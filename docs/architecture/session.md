@@ -13,6 +13,7 @@ the git history at commit cb300936 under docs/adr/.
 
 | Crate | Binary | Surface | Lifetime |
 | --- | --- | --- | --- |
+| `canopa-session` | `canopa-session` | none | the whole session; started by the login manager |
 | `canopa-session` | `canopa-wallpaper` | wlr-layer-shell background per output; picker is an xdg toplevel `org.canopa.WallpaperPicker` | user service `canopa-wallpaper.service` |
 | `canopa-session` | `canopa-lock` | ext-session-lock-v1 surface per output | on demand; listener `canopa-lock.service` |
 | `canopa-session` | `canopa-idle` | none | user service `canopa-idle.service`, supervises Stasis |
@@ -103,7 +104,7 @@ setup:
 1. The display manager runs `/usr/share/wayland-sessions/canopa.desktop`
    (`Exec=/usr/bin/canopa-session`, `TryExec=/usr/lib/canopa/niri`,
    `DesktopNames=canopa;niri`).
-2. `canopa-session` ([`scripts/canopa-session.py`](../../scripts/canopa-session.py))
+2. `canopa-session` ([`login.rs`](../../crates/canopa-session/src/login.rs))
    refuses to start when `canopa-compositor.service`, `niri.service` or
    `graphical-session.target` is already active. It sets `CANOPA_SESSION=1`,
    `NIRI_CONFIG=$XDG_CONFIG_HOME/canopa/niri.kdl`, `XDG_CURRENT_DESKTOP=canopa:niri`,

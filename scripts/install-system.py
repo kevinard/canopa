@@ -19,7 +19,7 @@ def script(name):
 
 desktop_sharing = script("package-desktop-sharing")
 print_runtime = script("package-print-runtime")
-PROGRAMS = ("canopa", "canopa-shell", "canopa-notify", "canopa-files", "canopa-settings",
+PROGRAMS = ("canopa", "canopa-shell", "canopa-notify", "canopa-files", "canopa-settings", "canopa-session",
             "canopa-wallpaper", "canopa-lock", "canopa-idle", "canopa-night-light", "canopa-greeter",
             "canopa-polkit", "canopa-pinentry", "canopa-screenshot", "xdg-desktop-portal-canopa")
 
@@ -109,7 +109,6 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
             "usr/share/wireplumber/wireplumber.conf.d/90-canopa-screencast.conf")
     for name in PROGRAMS:
         install(binaries / name, f"usr/bin/{name}", True)
-    install(ROOT / "scripts/canopa-session.py", "usr/bin/canopa-session", True)
     for source in (ROOT / "packaging/systemd").glob("*.service"):
         target = destination / "usr/lib/systemd/user" / source.name
         target.parent.mkdir(parents=True, exist_ok=True)
