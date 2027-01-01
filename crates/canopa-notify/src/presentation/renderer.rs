@@ -569,6 +569,14 @@ fn run_banner_ui(
         banner_ui_view,
     )
     .subscription(banner_ui_subscription)
+    // Every frame sends these. Drawing for them would send more, nonstop for
+    // as long as a banner shows.
+    .redraw_scope(|message| match message {
+        BannerUiMessage::WindowFrame(_) | BannerUiMessage::AccessibilityBounds { .. } => {
+            iced_exwlshell::redraw::Scope::None
+        }
+        _ => iced_exwlshell::redraw::Scope::All,
+    })
     .theme(|state: &BannerUiState, _| state.theme.clone())
     .style(banner_ui_style)
     .settings(iced::Settings {

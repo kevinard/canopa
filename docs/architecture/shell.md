@@ -136,6 +136,10 @@ hides it 500 ms after the last of these ends. `--toggle-bar` flips each bar's mo
 at runtime and sends `ExclusiveZoneChange`; a configuration install restores the
 configured mode ([Shell ADR 0028](../shell/adr/0028-auto-hiding-bars-and-hover-cards.md)).
 
+A message redraws every surface unless `Message::redraw_scope` (`src/app.rs`)
+narrows it. Messages that a frame itself sends (accessibility bounds, blur regions)
+must redraw nothing, or drawing never stops.
+
 Bar Surfaces open only after Wayland reports named outputs. The runtime starts
 without a surface and reports output added, updated and removed events on its
 shell broadcast; `app/wayland_outputs.rs` keeps the connector name of each output

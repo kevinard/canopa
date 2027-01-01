@@ -189,10 +189,12 @@ impl PanelAccessibility {
         iced::Subscription::batch([
             iced::Subscription::run_with(self.events.clone(), events),
             iced::event::listen_raw(|event, _, window| match event {
-                iced::Event::Window(iced::window::Event::RedrawRequested(_)) => {
-                    Some(Message::CanopaAccessibilityFrame(window))
-                }
+                iced::Event::Window(iced::window::Event::RedrawRequested(_)) => Some(window),
                 _ => None,
+            })
+            .with(self.window)
+            .filter_map(|(panel, window)| {
+                (window == panel).then_some(Message::CanopaAccessibilityFrame(window))
             }),
         ])
     }
