@@ -4,7 +4,6 @@ use super::ModuleState;
 pub enum ModuleDataSourceIdentity {
     Media,
     IdleInhibitor,
-    Stasis,
     Battery,
     Network,
     Notifications,
@@ -21,10 +20,9 @@ pub trait ModuleDataSourceMapper: Send + Sync {
 }
 
 impl ModuleDataSourceIdentity {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 9] = [
         Self::Media,
         Self::IdleInhibitor,
-        Self::Stasis,
         Self::Battery,
         Self::Network,
         Self::Volume,
@@ -54,7 +52,6 @@ pub enum ModuleDataSourceState {
         Option<iced::widget::image::Handle>,
     ),
     IdleInhibitor(super::idle_inhibitor::IdleInhibitorState),
-    Stasis(canopa_widgets::idle::Snapshot),
     Battery(BatteryReading),
     Network(NetworkReading),
     Notifications(canopa_notify_client::Summary),
@@ -67,7 +64,6 @@ pub enum ModuleDataSourceState {
 impl ModuleDataSourceState {
     pub fn identity(&self) -> ModuleDataSourceIdentity {
         match self {
-            Self::Stasis(_) => ModuleDataSourceIdentity::Stasis,
             Self::IdleInhibitor(_) => ModuleDataSourceIdentity::IdleInhibitor,
             Self::Battery(_) => ModuleDataSourceIdentity::Battery,
             Self::Media(..) => ModuleDataSourceIdentity::Media,

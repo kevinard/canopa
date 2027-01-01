@@ -4,6 +4,7 @@ pub mod i18n;
 pub mod auth;
 pub mod background;
 pub mod control;
+mod event_queue;
 mod fade;
 mod file_watch;
 pub mod idle;

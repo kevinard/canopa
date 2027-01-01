@@ -154,8 +154,8 @@ whose `Exec` is `/usr/bin/canopa-session`. That launcher:
 2. Sets `CANOPA_SESSION=1`, `NIRI_CONFIG=$XDG_CONFIG_HOME/canopa/niri.kdl`,
    `XDG_CURRENT_DESKTOP=canopa:niri`, `XDG_SESSION_DESKTOP=canopa`,
    `XDG_SESSION_TYPE=wayland` and `CANOPA_SESSION_PID`.
-3. Runs `canopa-settings init-session`, which creates any missing `niri.kdl`,
-   its include files and `stasis.rune` under `~/.config/canopa/`.
+3. Runs `canopa-settings init-session`, which creates any missing `niri.kdl`
+   and its include files under `~/.config/canopa/`.
 4. Imports the environment into the systemd user manager, stops any running
    portal frontend and backend so they restart with it, and runs
    `systemctl --user --wait start canopa-compositor.service`.
@@ -188,7 +188,7 @@ package with `/usr/bin` paths, `niri.service` replaced by
 | `canopa-notify.service` | `canopa-notify daemon --service --socket %t/canopa-notify/control.sock` | Also the activation unit for `org.freedesktop.Notifications` and the Notification portal name |
 | `canopa-wallpaper.service` | `canopa-wallpaper daemon` | |
 | `canopa-lock.service` | `canopa-lock daemon` | Needs `/etc/pam.d/canopa-lock`; `KillMode=process` so an active lock survives a listener restart |
-| `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service`; needs `~/.config/canopa/stasis.rune` (and, on Arch, `/usr/bin/stasis`) |
+| `canopa-idle.service` | `canopa-idle run` | Binds to `canopa-lock.service` |
 | `canopa-night-light.service` | `canopa-night-light run` | Starts after the compositor |
 | `canopa-polkit.service` | `canopa-polkit` | `Type=notify` |
 | `canopa-screen-reader.service`, `canopa-screen-keyboard.service` | `orca`, `squeekboard` | Off until the Accessibility page enables them |

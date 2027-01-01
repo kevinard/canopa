@@ -146,21 +146,14 @@ shell-idle-help-off = Maintien de l’éveil désactivé · Cliquer pour garder 
 shell-idle-help-on = Maintien de l’éveil activé · Cliquer pour autoriser la mise en veille
 shell-idle-help-pending = Mise à jour du maintien de l’éveil…
 shell-idle-help-unavailable = Maintien de l’éveil indisponible · Nécessite la prise en charge par le compositeur
-shell-idle-inhibited = Veille bloquée
 shell-idle-keep-awake = Maintenir éveillé
 shell-night-light = Éclairage nocturne
 shell-night-light-until = Jusqu’à { $time }
 shell-idle-paused = La mise en veille de l’écran est suspendue
 shell-idle-automatic = L’écran peut se mettre en veille automatiquement
 shell-idle-updating = Mise à jour…
-shell-idle-stasis-unavailable = Stasis indisponible
 shell-idle-compositor-unavailable = Indisponible avec ce compositeur
 shell-idle-wait = Patienter
-shell-idle-stasis-help = Stasis : { $state } · Profil : { $profile } · Maintien manuel : { $hold ->
-        [on] activé
-       *[off] désactivé
-    } · Cliquer pour activer ou désactiver le maintien manuel
-shell-idle-stasis-help-unavailable = Stasis indisponible · Démarrez canopa-idle et installez son service
 
 ## Network, sound and media cards
 

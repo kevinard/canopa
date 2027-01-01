@@ -24,7 +24,7 @@ pub(crate) use module::streaming_module_for_test;
 pub use module::{
     ActionBinding, ActionTrigger, ActionsConfig, BatteryConfig, ButtonConfig, ClockConfig,
     CommandPolicy, CompositorAction, ConfiguredCommand, FocusedWindowConfig, IconRulesConfig,
-    IconThreshold, IdleBackend, IdleInhibitorConfig, KeyboardLayoutConfig, MediaConfig, MenuConfig,
+    IconThreshold, IdleInhibitorConfig, KeyboardLayoutConfig, MediaConfig, MenuConfig,
     MenuItemConfig, MenuSourceConfig, MenuSourceKind, MinimapConfig, ModuleActionsConfig,
     ModuleConfig, ModuleParams, NetworkConfig, NotificationsConfig, PanelAction,
     PanelProviderConfig, ScriptConfig, ScriptMode, StateRule, StatesConfig, TaskbarConfig,

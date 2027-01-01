@@ -54,12 +54,7 @@ session-already-running = توجد جلسة رسومية قيد التشغيل �
 session-not-installed = ثبّت أولًا حزمتي سطح مكتب Canopa والمركّب الخاص به
 
 ## canopa-idle
-idle-not-installed = { $program } غير مثبّت في PATH
-idle-already-running = مشرف الخمول في Canopa يعمل بالفعل على شاشة العرض هذه
-idle-locker-missing = ثبّت canopa-lock بجانب canopa-idle
+idle-already-running = تعمل خدمة خمول أخرى من Canopa في هذه الجلسة
 idle-coordinator-unavailable = خدمة القفل ومراقبة السكون في Canopa لا تعمل في الجلسة المحددة؛ ابدأ canopa-lock.service أولًا
 idle-suspend-timeout = انتهت مهلة طلب التعليق
-idle-config-missing = لا توجد إعدادات لـ Stasis؛ أنشئها بالأمر canopa idle init
-idle-config-invalid = يجب أن تكون إعدادات Stasis ملفًا عاديًا لا يتجاوز 1 MiB
-idle-stasis-exited = توقّف Stasis: { $status }
 idle-coordinator-stopped = توقّفت خدمة القفل ومراقبة السكون في Canopa

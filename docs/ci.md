@@ -40,7 +40,6 @@ with pacman and checks that every library they link comes from a dependency.
 | --- | --- | --- |
 | `niri` | empty | Absolute path of a Canopa compositor build to test with; empty builds the pinned fork |
 | `niri_sha256` | empty | SHA-256 of that executable (required with `niri`); the run refuses a mismatch |
-| `stasis` | `/usr/bin/stasis` | Stasis idle daemon used by the idle cases |
 
 Jobs are serialized (concurrency group `canopa-desktop`) and have a 12-hour
 budget. Each scenario starts its own D-Bus session, XDG directories, Sway and

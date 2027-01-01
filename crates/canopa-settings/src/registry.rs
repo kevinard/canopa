@@ -84,8 +84,6 @@ pub enum Document {
     Niri,
     /// The managed Niri display include and the display profiles.
     Displays,
-    /// The Stasis idle policy.
-    Idle,
     /// The session's lid-close choice.
     Power,
     /// Launcher preferences and clipboard history settings.
@@ -397,12 +395,11 @@ pub static PAGES: &[Entry] = &[
             "lock",
             "screen off",
             "timeout",
-            "stasis",
         ],
         // Battery, power mode and brightness apply at once; the lid choice
-        // and idle timeouts are saved.
+        // and idle delays are saved.
         kind: Kind::File {
-            documents: &[Document::Idle, Document::Power],
+            documents: &[Document::Common, Document::Power],
             apply: Apply::Save,
         },
         hidden: false,

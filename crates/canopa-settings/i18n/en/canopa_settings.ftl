@@ -63,7 +63,7 @@ settings-page-accessibility-keywords = a11y, contrast, high contrast, text size,
 
 settings-page-power-title = Power
 settings-page-power-description = Battery, power mode, brightness, the lid and idle timeouts.
-settings-page-power-keywords = battery, health, charge, power mode, power profile, power saver, performance, brightness, backlight, lid, power button, idle, sleep, suspend, hibernate, lock, screen off, timeout, stasis
+settings-page-power-keywords = battery, health, charge, power mode, power profile, power saver, performance, brightness, backlight, lid, power button, idle, sleep, suspend, hibernate, lock, screen off, timeout
 
 settings-page-date-time-title = Date & time
 settings-page-date-time-description = Set the time zone, network time and the 12- or 24-hour clock.
@@ -404,18 +404,10 @@ settings-personal-lock-widgets-hint = Choose what the lock screen shows and wher
 settings-wallpaper-stopped = Wallpaper launcher stopped unexpectedly.
 settings-alert-sounds-updated = Notification sounds updated.
 
-## Power: idle manager
+## Power: idle service
 
-settings-idle-connecting = Connecting to the idle manager…
-# $state and $profile are the idle manager's own names. $paused is yes or no.
-settings-idle-status = State: { $state }    Profile: { $profile }    Paused manually: { $paused ->
-    [yes] yes
-   *[no] no
-}
-settings-idle-unavailable = Idle manager unavailable: { $error }
-settings-idle-policy-updated = Idle policy updated.
-settings-idle-profile-selected = Idle profile selected.
-settings-saved-idle-not-running = Settings saved. No idle daemon is running; Stasis uses these timeouts when it starts.
+settings-idle-connecting = Connecting to the idle service…
+settings-saved-idle-not-running = Settings saved. The idle service isn’t running; these delays apply when it starts.
 settings-lid-saved-idle-failed = The lid choice was saved, but the idle timeouts were not: { $error }
 
 ## Launcher and shortcuts notices
@@ -849,17 +841,16 @@ settings-idle-displays-after-hint = Counted from when the screen locks.
 settings-idle-suspend-after-hint = Counted from when the displays turn off.
 settings-idle-total = In all, the computer suspends after { $time } without use.
 settings-idle-total-pending = Once idle actions run, the computer will suspend after { $time } without use.
-# $status is settings-idle-status.
-settings-idle-running = Idle daemon: running. { $status }
+settings-idle-on = Idle actions are on.
+settings-idle-paused = Idle actions are paused.
+# An application asked the system not to go idle.
+settings-idle-inhibited = An app is holding off idle actions.
 settings-idle-not-running = Idle actions aren’t running.
-settings-idle-optional = Your delays are saved now and apply when the idle service, Stasis, starts with your session.
+settings-idle-optional = Your delays are saved now and apply when the idle service starts with your session.
 settings-idle-pause = Pause idle actions
 settings-idle-resume = Resume
-settings-idle-profile = Stasis profile
-settings-idle-use-profile = Use profile
 settings-idle-ac = On AC power
 settings-idle-battery = On battery
-settings-idle-custom-hint = Idle settings you wrote by hand are kept.
 
 ## Users
 
@@ -1400,9 +1391,6 @@ settings-error-bar-no-monitor = Choose at least one monitor for the bar “{ $ba
 settings-error-motion-edited = The compositor motion override was edited outside Settings.
 settings-error-window-layout-edited = The window layout lines Settings added to niri.kdl were edited by hand. Remove them or restore them to change the layout here.
 settings-error-motion-session = Log into the Canopa session to change compositor motion.
-# $reply is the idle manager's answer.
-settings-error-idle-no-ack = Stasis did not acknowledge the operation: { $reply }
-settings-error-idle-reload = Stasis rejected the reload; the previous file was restored.
 
 ## Shortcuts: the names of the shipped keyboard actions
 

@@ -44,7 +44,7 @@ Preferences window writes `files`. Hand edits and graphical edits can be mixed.
 - `schema-version 1` is required. The other top-level nodes are optional
   blocks, each at most once, with no arguments: `appearance`, `shell`,
   `notifications`, `files`, `wallpaper`, `lockscreen`, `greeter`, `polkit`,
-  `pinentry`, `night-light`. Any other top-level node is an error.
+  `pinentry`, `night-light`, `idle`. Any other top-level node is an error.
 - A missing block means that application uses its embedded defaults. It still
   receives the shared `appearance`.
 - Syntax errors, envelope errors and `appearance` errors affect every application.
@@ -64,6 +64,7 @@ Preferences window writes `files`. Hand edits and graphical edits can be mixed.
 | `polkit` | `canopa-polkit` | `canopa-polkit check-config` | [Polkit](polkit.md) |
 | `pinentry` | `canopa-pinentry` | `canopa-pinentry check-config` | [Pinentry](pinentry.md) |
 | `night-light` | `canopa-night-light` | `canopa-night-light check-config` | [Night light](session-tools.md#night-light) |
+| `idle` | `canopa-idle` | `canopa-idle check-config` | [Idle](session-tools.md#idle) |
 
 The greeter does not read your file. It reads `/etc/canopa/greeter.kdl`, which uses
 the same format with an `appearance` and a `greeter` block.
@@ -136,7 +137,7 @@ made in Settings.
 | Lock screen | At the next lock. Each lock reads the file again. |
 | Greeter | When the greeter starts. |
 | Polkit | When the agent starts: `systemctl --user restart canopa-polkit.service`. |
-| Night light | Automatically after a save. |
+| Night light, Idle | Automatically after a save. |
 | Pinentry | Each time a pinentry process starts (normally once per prompt). |
 | Settings portal (appearance) | On SIGHUP: `systemctl --user reload xdg-desktop-portal-canopa.service`. |
 
@@ -165,7 +166,7 @@ of discovery:
 | `canopa-notify daemon` | `--canopa-config PATH`, `--config PATH` (legacy format) |
 | `canopa-files` | `--config PATH` (alias `--canopa-config`), `--defaults` |
 | `canopa-wallpaper daemon`, `canopa-lock`, `canopa-greeter`, `canopa-polkit`, `canopa-pinentry` | `--canopa-config PATH`, `--defaults` |
-| `canopa-night-light run` | `--canopa-config PATH` |
+| `canopa-night-light run`, `canopa-idle run` | `--canopa-config PATH` |
 
 Each validator accepts the same options together with `--show-source`.
 
@@ -387,7 +388,7 @@ the text size (12). Every module has `{icon}` and `{value}`.
 | `button` | `label` / `label-id`; `icon` (text, or a `canopa:` embedded icon) | `{label}` | |
 | `clock` | `time-format`, `date-format` (see [clock formats](#clock-formats)) | `{time}`, `{date}` | |
 | `focused-window` | `fallback-icon`; `max-length` (50; 0 disables) | `{title}`, `{app-id}` | |
-| `idle-inhibitor` | `backend "wayland"` (default) or `"stasis"`; `icons` | `{state}`, `{label}` | `active`, `inactive`, `pending`, `unavailable` |
+| `idle-inhibitor` | `icons` | `{state}`, `{label}` | `active`, `inactive`, `pending`, `unavailable` |
 | `keyboard-layout` | | `{value}` (`FR`), `{label}` (`French`) | |
 | `media` | | `{label}`, `{title}`, `{artist}`, `{player}`, `{state}` | `playing`, `paused`, `stopped` |
 | `minimap` | `size` 8–64 (18); `max-length` (240; 0 is unlimited) | | |
@@ -638,6 +639,18 @@ night-light {
 `"times"` hours (`"21:00"`, `"07:00"`); `temperature` is 1000 to 6500 kelvin (3500).
 See [Night light](session-tools.md#night-light).
 
+## idle
+
+```kdl
+idle {
+    ac { lock 300; displays-off 60; suspend 600; }
+    battery { lock 120; displays-off 30; suspend 300; }
+}
+```
+
+Delays in seconds, 5 to 86400; these are the defaults. `displays-off` counts from the
+lock and `suspend` from the displays going off. See [Idle](session-tools.md#idle).
+
 ## Other files
 
 Canopa keeps some settings outside `config.kdl`. Settings is the usual editor.
@@ -647,7 +660,6 @@ Canopa keeps some settings outside `config.kdl`. Settings is the usual editor.
 | `~/.config/canopa/niri.kdl`, `niri-input.kdl`, `niri-displays.kdl`, `niri-custom.kdl`, `niri-shortcuts.kdl`, `shortcuts.kdl` | Compositor configuration (see [installation](installation.md#first-login)) |
 | `~/.config/canopa/display-profiles.kdl` | Saved display layouts |
 | `~/.config/canopa/power.kdl` | Lid-close action |
-| `~/.config/canopa/stasis.rune` | Idle policy ([session tools](session-tools.md)) |
 | `~/.config/canopa/launcher.json` | Launcher extensions, keywords, search shortcuts, pins and aliases ([launcher](launcher.md)) |
 | `~/.local/state/canopa/shell/clipboard.json` | Clipboard history options and snippets |
 | `~/.local/state/canopa/shell/clipboard-history/` | Recent copies, when clipboard history is kept after restarts |

@@ -1,12 +1,15 @@
 //! The Power page: live battery, power mode and brightness sections, then the
-//! saved lid choice and idle timeouts, and the power button (applied at once).
+//! saved lid choice and idle delays, and the power button (applied at once).
 use super::{Message, State, adjust, kit, live_page::LivePage, pick, settings_group};
 use crate::{
-    live::Event,
+    idle::{Action as IdleAction, IdleService},
+    live::{Event, Status},
     power::{DURATIONS, PowerAction, PowerService, PowerState, duration_label, lid_label},
-    preferences::IdleDraft,
 };
-use canopa_services::{power_switches::LidAction, upower::PowerState as Charge};
+use canopa_config::idle::{Idle, Stage};
+use canopa_services::{
+    idle::State as IdleState, power_switches::LidAction, upower::PowerState as Charge,
+};
 use canopa_ui::direction;
 use iced::{
     Alignment, Element,
@@ -17,6 +20,12 @@ pub(super) type PowerPage = LivePage<PowerService>;
 
 pub(super) fn message(event: Event<PowerService>) -> Message {
     Message::Power(event)
+}
+
+pub(super) type IdlePage = LivePage<IdleService>;
+
+pub(super) fn idle_message(event: Event<IdleService>) -> Message {
+    Message::Idle(event)
 }
 
 /// The power-button choices, by whether the button is left to logind: Niri
@@ -56,15 +65,6 @@ fn muted<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
 }
 
 impl State {
-    /// Whether the idle draft differs from the saved timeouts.
-    pub(super) fn idle_dirty(&self) -> bool {
-        use crate::file_page::FileModel;
-        self.idle
-            .source()
-            .and_then(|source| IdleDraft::read(source).ok())
-            .is_some_and(|saved| saved != self.idle.value)
-    }
-
     /// What the power supply says about the computer: `None` reads "no battery".
     fn hardware(&self) -> Option<&crate::power::PowerState> {
         match self.power.live.status() {
@@ -295,23 +295,46 @@ impl State {
         )
     }
 
+    /// Whether the idle actions apply, with a way to pause them; `None` while
+    /// the service is not running.
+    fn idle_state(&self) -> Option<Element<'_, Message>> {
+        let (status, action) = match self.idle_service.live.status() {
+            Status::Loading => return Some(kit::loading(fl!("settings-idle-connecting"))),
+            Status::Ready(IdleState::Active) => (fl!("settings-idle-on"), IdleAction::Pause),
+            Status::Ready(IdleState::Inhibited) => {
+                (fl!("settings-idle-inhibited"), IdleAction::Pause)
+            }
+            Status::Ready(IdleState::Paused) => (fl!("settings-idle-paused"), IdleAction::Resume),
+            _ => return None,
+        };
+        let (id, label) = match action {
+            IdleAction::Pause => (
+                "settings-button-pause-idle-actions",
+                fl!("settings-idle-pause"),
+            ),
+            IdleAction::Resume => ("settings-button-resume", fl!("settings-idle-resume")),
+        };
+        Some(
+            column![
+                direction::row([
+                    text(status).width(iced::Length::Fill).into(),
+                    self.action(id, label, Some(idle_message(Event::Apply(action))), false),
+                ])
+                .spacing(8)
+                .align_y(Alignment::Center),
+                self.idle_service.control_status("pause", idle_message),
+            ]
+            .spacing(6)
+            .into(),
+        )
+    }
+
     fn idle_section(&self) -> Element<'_, Message> {
-        let stages = [
-            fl!("settings-idle-lock-after"),
-            fl!("settings-idle-displays-after"),
-            fl!("settings-idle-suspend-after"),
-        ];
-        let picker = |battery: bool, index: usize| {
-            let values = if battery {
-                &self.idle.value.battery
-            } else {
-                &self.idle.value.ac
-            };
-            let current = values[index].parse::<u32>().ok();
-            let mut seconds: Vec<u32> = DURATIONS.to_vec();
-            if let Some(current) = current
-                && !seconds.contains(&current)
-            {
+        let idle = self.idle.value;
+        let picker = |battery: bool, stage: Stage| {
+            let current = if battery { idle.battery } else { idle.ac }[stage];
+            let mut seconds = DURATIONS.to_vec();
+            if !seconds.contains(&current) {
                 seconds.push(current);
                 seconds.sort_unstable();
             }
@@ -320,138 +343,94 @@ impl State {
                 .map(|value| (*value, duration_label(*value)))
                 .collect();
             pick(
-                format!("idle-{}-{index}", if battery { "battery" } else { "ac" }),
+                format!(
+                    "idle-{}-{}",
+                    if battery { "battery" } else { "ac" },
+                    stage as usize
+                ),
                 options,
-                current,
-                move |value| Message::IdleTime(battery, index, value.to_string()),
+                Some(current),
+                move |value| {
+                    let mut idle: Idle = idle;
+                    let delays = if battery {
+                        &mut idle.battery
+                    } else {
+                        &mut idle.ac
+                    };
+                    delays[stage] = value;
+                    Message::IdleDelays(idle)
+                },
             )
         };
         let has_battery = self.has_battery();
-        // One row per stage; on a laptop, a column for each power source.
-        let mut timeouts: Vec<Element<'_, Message>> = Vec::new();
-        if has_battery {
-            timeouts.push(
-                direction::row([
-                    iced::widget::space().width(iced::Length::Fill).into(),
-                    container(muted(fl!("settings-idle-ac")))
-                        .width(kit::PICK_WIDTH)
-                        .into(),
-                    container(muted(fl!("settings-idle-battery")))
-                        .width(kit::PICK_WIDTH)
-                        .into(),
-                ])
-                .spacing(12)
-                .into(),
-            );
-        }
-        let readable = self.idle.problem().is_none();
+        let state = self.idle_state();
+        let running = state.is_some();
+        let mut rows: Vec<Element<'_, Message>> = state.into_iter().collect();
         if let Some(problem) = self.idle.problem() {
-            timeouts = vec![kit::row(
+            rows.push(kit::row(
                 fl!("settings-read-only"),
                 Some(problem.to_owned()),
                 iced::widget::space(),
-            )];
-        }
-        for (index, stage) in stages.iter().enumerate().filter(|_| readable) {
-            let mut controls = vec![picker(false, index)];
-            if has_battery {
-                controls.push(picker(true, index));
-            }
-            timeouts.push(kit::row(
-                stage.clone(),
-                match index {
-                    1 => Some(fl!("settings-idle-displays-after-hint")),
-                    2 => Some(fl!("settings-idle-suspend-after-hint")),
-                    _ => None,
-                },
-                direction::row(controls).spacing(12),
             ));
-        }
-        // The stages add up; the total answers "when does it suspend?".
-        let total: u32 = self
-            .idle
-            .value
-            .ac
-            .iter()
-            .filter_map(|value| value.parse::<u32>().ok())
-            .sum();
-        if readable && total > 0 {
+        } else {
+            // One row per stage; on a laptop, a column for each power source.
+            if has_battery {
+                rows.push(
+                    direction::row([
+                        iced::widget::space().width(iced::Length::Fill).into(),
+                        container(muted(fl!("settings-idle-ac")))
+                            .width(kit::PICK_WIDTH)
+                            .into(),
+                        container(muted(fl!("settings-idle-battery")))
+                            .width(kit::PICK_WIDTH)
+                            .into(),
+                    ])
+                    .spacing(12)
+                    .into(),
+                );
+            }
+            for stage in Stage::ALL {
+                let (label, hint) = match stage {
+                    Stage::Lock => (fl!("settings-idle-lock-after"), None),
+                    Stage::DisplaysOff => (
+                        fl!("settings-idle-displays-after"),
+                        Some(fl!("settings-idle-displays-after-hint")),
+                    ),
+                    Stage::Suspend => (
+                        fl!("settings-idle-suspend-after"),
+                        Some(fl!("settings-idle-suspend-after-hint")),
+                    ),
+                };
+                let mut controls = vec![picker(false, stage)];
+                if has_battery {
+                    controls.push(picker(true, stage));
+                }
+                rows.push(kit::row(label, hint, direction::row(controls).spacing(12)));
+            }
+            // The stages add up; the total answers "when does it suspend?".
+            let time = duration_label(Stage::ALL.map(|stage| idle.ac[stage]).iter().sum());
             // Said as what will happen while idle actions are not running.
-            let time = crate::power::duration_label(total);
-            timeouts.push(muted(if self.idle_available {
+            rows.push(muted(if running {
                 fl!("settings-idle-total", time = time)
             } else {
                 fl!("settings-idle-total-pending", time = time)
             }));
         }
-        let daemon: Element<'_, Message> = if self.idle_available {
-            column![
-                direction::row([
-                    text(fl!(
-                        "settings-idle-running",
-                        status = self.idle_status.as_str()
-                    ))
-                    .width(iced::Length::Fill)
-                    .into(),
-                    self.action(
-                        "settings-button-pause-idle-actions",
-                        fl!("settings-idle-pause"),
-                        (!self.busy).then_some(Message::IdleAction("pause")),
-                        false,
-                    ),
-                    self.action(
-                        "settings-button-resume",
-                        fl!("settings-idle-resume"),
-                        (!self.busy).then_some(Message::IdleAction("resume")),
-                        false,
-                    ),
-                ])
-                .spacing(8)
-                .align_y(Alignment::Center),
-                direction::row([
-                    super::field(
-                        "settings-field-stasis-profile",
-                        fl!("settings-idle-profile"),
-                        &self.profile,
-                        Message::Profile,
-                    ),
-                    self.action(
-                        "settings-button-use-profile",
-                        fl!("settings-idle-use-profile"),
-                        (!self.busy && !self.profile.trim().is_empty())
-                            .then_some(Message::UseProfile),
-                        false,
-                    ),
-                ])
-                .spacing(12)
-                .align_y(Alignment::End),
-            ]
-            .spacing(12)
-            .into()
-        } else {
-            // A stopped service is said above the card, as on every page.
-            return column![
-                kit::section_heading(fl!("settings-idle")),
-                kit::status_card(
-                    kit::Notice::Warning,
-                    fl!("settings-idle-not-running"),
-                    Some(fl!("settings-idle-optional")),
-                ),
-                container(kit::rows(timeouts))
-                    .padding(kit::ROW_PADDING)
-                    .width(iced::Length::Fill)
-                    .style(kit::card),
-                kit::footnote(fl!("settings-idle-custom-hint")),
-            ]
-            .spacing(10)
-            .into();
-        };
+        if running {
+            return settings_group(fl!("settings-idle"), kit::rows(rows));
+        }
+        // A stopped service is said above the card, as on every page.
         column![
-            settings_group(
-                fl!("settings-idle"),
-                kit::rows(std::iter::once(daemon).chain(timeouts)),
+            kit::section_heading(fl!("settings-idle")),
+            kit::status_card(
+                kit::Notice::Warning,
+                fl!("settings-idle-not-running"),
+                Some(fl!("settings-idle-optional")),
             ),
-            kit::footnote(fl!("settings-idle-custom-hint")),
+            container(kit::rows(rows))
+                .padding(kit::ROW_PADDING)
+                .width(iced::Length::Fill)
+                .style(kit::card),
         ]
         .spacing(10)
         .into()

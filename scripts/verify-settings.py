@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Accept Settings against private Niri, native input and optional real Stasis."""
+"""Accept Settings against private Niri and native input."""
 import argparse
 import hashlib
 import importlib.util
@@ -27,7 +27,7 @@ def verify(args):
         runtime=Path(temporary);runtime.chmod(0o700)
         session=desktop.Session(runtime,output)
         for variable in list(session.env):
-            if variable.startswith(('CANOPA_', 'NIRIBAR_', 'STASIS_')):
+            if variable.startswith(('CANOPA_', 'NIRIBAR_')):
                 session.env.pop(variable)
         home=runtime/'home';home.mkdir()
         private_bin=runtime/'bin';private_bin.mkdir()
@@ -44,9 +44,6 @@ def verify(args):
             raise ValueError('Settings executable changed while taking its snapshot')
         session.env['CANOPA_NIRI_BIN']=str(private_bin/'niri')
         session.env.update(HOME=str(home),PATH=str(private_bin)+os.pathsep+str(args.tools_dir)+os.pathsep+session.env['PATH'],ICED_BACKEND='tiny-skia')
-        if args.stasis:
-            shutil.copy2(args.stasis,private_bin/'stasis')
-            result['stasis_sha256']=hashlib.sha256(args.stasis.read_bytes()).hexdigest()
         profile=runtime/'config/canopa/niri.kdl'
         config=runtime/'config/canopa/config.kdl'
         displays=runtime/'config/canopa/niri-displays.kdl'
@@ -144,44 +141,6 @@ def verify(args):
             key(*tabs(4),'-k','Return');time.sleep(2.2)
             session.screenshot('power.png')
             check('power page and explicit unavailable backend presentation')
-            if args.stasis:
-                close(app)
-                session.env.update(CANOPA_LOCK='/usr/bin/true',CANOPA_IDLE='/usr/bin/true',CANOPA_NIRI=str(private_bin/'niri'))
-                idle=runtime/'config/canopa/stasis.rune'
-                text=idle.read_text().replace('enable_loginctl_integration true','enable_loginctl_integration false').replace('enable_dbus_inhibit true','enable_dbus_inhibit false')
-                text+='\npresentation:\n  mode "overlay"\n  debounce_seconds 10\nend\n'
-                idle.write_text(text)
-                policy=session.start([str(private_bin/'stasis'),'--config',str(idle)],'stasis.log')
-                def info():
-                    process=subprocess.run([str(private_bin/'stasis'),'info','--json'],env=session.env,capture_output=True,text=True,timeout=5)
-                    return json.loads(process.stdout) if process.returncode==0 and json.loads(process.stdout).get('alt')!='not_running' else None
-                session.wait_for(info,'real Stasis policy')
-                app=launch();key('-M','ctrl','4','-m','ctrl');time.sleep(1)
-                session.screenshot('power-stasis-before-pause.png')
-                key(*tabs(4),'-k','Return')
-                session.wait_for(lambda:info() and info().get('alt')=='manually_inhibited','native idle pause')
-                close(app);app=launch()
-                key('-M','ctrl','4','-m','ctrl');time.sleep(1)
-                key(*tabs(5),'-k','Return')
-                session.wait_for(lambda:info() and info().get('alt')!='manually_inhibited','native idle resume')
-                close(app);app=launch()
-                key('-M','ctrl','4','-m','ctrl');time.sleep(1)
-                key(*tabs(6),'-M','ctrl','-k','a','-m','ctrl','presentation','-k','Tab','-k','Return')
-                session.wait_for(lambda:info() and info().get('profile')=='presentation','native idle profile selection')
-                time.sleep(.3)
-                key('-M','shift','-k','Tab','-m','shift','-M','ctrl','-k','a','-m','ctrl','none','-k','Tab','-k','Return')
-                session.wait_for(lambda:info() and info().get('profile')=='default','native idle default profile restoration')
-                check('native Stasis profile selection and default restoration')
-                close(app);app=launch()
-                key('-M','ctrl','4','-m','ctrl');time.sleep(1);key(*tabs(8),'-M','ctrl','-k','a','-m','ctrl','720','-M','ctrl','-k','s','-m','ctrl')
-                session.wait_for(lambda:'timeout 720' in idle.read_text(),'native idle timeout save')
-                assert '  lock_screen:\n    timeout 720' in idle.read_text()
-                assert '    lock_screen:\n      timeout 120' in idle.read_text()
-                assert policy.poll() is None
-                assert 'CANOPA_LOCK' in idle.read_text()
-                assert 'presentation:\n  mode "overlay"\n  debounce_seconds 10\nend\n' in idle.read_text()
-                session.screenshot('power-stasis.png')
-                check('real Stasis pause/resume and native timeout reload preserve commands')
             close(app);app=launch()
             key('-M','ctrl','6','-m','ctrl');time.sleep(.4)
             key(*tabs(2));time.sleep(.2)
@@ -242,7 +201,6 @@ def main():
     parser.add_argument('--tools-dir',type=Path,default=ROOT/'target/release')
     parser.add_argument('--niri',type=Path)
     parser.add_argument('--niri-sha256',help='require the exact selected compositor')
-    parser.add_argument('--stasis',type=Path)
     parser.add_argument('--output',type=Path,required=True)
     verify(parser.parse_args())
 

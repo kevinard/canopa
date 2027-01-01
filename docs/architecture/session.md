@@ -16,7 +16,7 @@ the git history at commit cb300936 under docs/adr/.
 | `canopa-session` | `canopa-session` | none | the whole session; started by the login manager |
 | `canopa-session` | `canopa-wallpaper` | wlr-layer-shell background per output; picker is an xdg toplevel `org.canopa.WallpaperPicker` | user service `canopa-wallpaper.service` |
 | `canopa-session` | `canopa-lock` | ext-session-lock-v1 surface per output | on demand; listener `canopa-lock.service` |
-| `canopa-session` | `canopa-idle` | none | user service `canopa-idle.service`, supervises Stasis |
+| `canopa-session` | `canopa-idle` | none | user service `canopa-idle.service` |
 | `canopa-session` | `canopa-night-light` | none (gamma ramps per output) | user service `canopa-night-light.service` |
 | `canopa-greeter` | `canopa-greeter` | fullscreen xdg toplevel `org.canopa.Greeter` in Niri, Cage or Weston | started by greetd |
 | `canopa-greeter` | `canopa-greeter-displays` | none | run as root through `pkexec` by Settings |
@@ -92,7 +92,7 @@ the system components:
 | Privileged action authorization | polkit and its agent helper | Conversation UI over `PolkitAgentSession` |
 | GnuPG passphrases, caching | gpg-agent | Assuan server and dialog |
 | Keyring prompts | GCR `SystemPrompter` protocol | Bridge to the pinentry dialog |
-| Idle timeouts and inhibition policy | Stasis (Rune file) | Supervisor, commands, readiness |
+| Idle detection and window inhibitors | the compositor (ext-idle-notify) | Delays, order, pause |
 | Session lock security boundary | the compositor (ext-session-lock) | Lock surfaces, readiness reporting |
 | Lock and sleep signals, `LockedHint` | logind | Listener, delay inhibitor |
 
@@ -129,7 +129,7 @@ setup:
 
 `init-session` creates missing files only, with mode 0600, in `~/.config/canopa/`:
 `niri.kdl` (including `/usr/share/canopa/niri-defaults.kdl`, then `niri-input.kdl`,
-`niri-displays.kdl` and `niri-custom.kdl`), those includes and `stasis.rune`. It then
+`niri-displays.kdl` and `niri-custom.kdl`) and those includes. It then
 regenerates `niri-shortcuts.kdl` and validates with Niri; a failure there does not
 block login. On a user's first login it also asks for `canopa-setup.service`, which
 shows the setup before the Shell, Notify, the locker and `graphical-session.target`
@@ -137,8 +137,7 @@ start (ADR 0186). See [Settings architecture](settings.md).
 
 The system user units are the files in `packaging/systemd/` with `[Install]` removed,
 `%h/.local/bin/` replaced by `/usr/bin/` and `niri.service` by
-`canopa-compositor.service`; the idle unit also gains
-`ConditionFileIsExecutable=/usr/bin/stasis`. Nothing needs enabling, and nothing
+`canopa-compositor.service`. Nothing needs enabling, and nothing
 starts in other sessions.
 
 The portable layout (release archive, `scripts/update.sh`) uses
@@ -251,16 +250,18 @@ group.
 ## Idle
 
 `canopa-idle run` checks that the session's lock listener runs as sleep coordinator,
-takes a per-display flock (`canopa-idle-supervisor-<key>.lock`), and starts Stasis in
-its own process group with `CANOPA_LOCK`, `CANOPA_IDLE`, `CANOPA_NIRI` (absolute
-paths), `XDG_SESSION_ID` and `TOKIO_WORKER_THREADS=1` unless set. It reports
-readiness after Stasis delivers a valid `watch` frame (within 8 s) and stops Stasis
-when the coordinator goes away. The packaged Rune policy
-([`packaging/stasis/stasis.rune`](../../packaging/stasis/stasis.rune)) locks with
-`$CANOPA_LOCK`, powers monitors off with `$CANOPA_NIRI msg action
-power-off-monitors` and suspends with `$CANOPA_IDLE suspend`, which waits for a
-confirmed lock before calling logind `Suspend(true)`. Other commands are forwarded to
-Stasis.
+owns `org.canopa.Idle1` on the session bus, and ends with an error when the
+coordinator goes away. `idle/seat.rs` is its Wayland side: one `ext-idle-notify-v1`
+notification per stage it waits for, so the compositor runs the timers and honours
+window inhibitors, and `wlr-output-power-management-v1` for the displays. Niri lacks
+the second protocol; there the service asks Niri's IPC socket.
+
+`stages` in `idle.rs` decides what to wait for from the `idle` block for the current
+power source (UPower), logind's `LockedHint` and `BlockInhibited`, and the pause. While
+unlocked that is the lock; while locked, displays off and suspend, counted from the
+lock. Locking and suspending go through the same path as `canopa-idle suspend`, which
+waits for a confirmed lock before calling logind `Suspend(true)`
+([ADR 0191](../adr/0191-own-idle-service.md)).
 
 ## Night light
 
@@ -556,11 +557,10 @@ encrypted exchange are GCR's, so a small C bridge uses GCR and delegates only th
 dialog to `canopa-pinentry`, and only when the active graphical session is the Canopa
 compositor. Other desktops keep GCR's dialog. The routing is opt-in by a user link.
 
-**Idle policy stays in Stasis.** Canopa does not reimplement idle detection or
-inhibition; Stasis's Rune file is the policy source, and `canopa-idle` only supplies
-commands and checks that locking is coordinated. The lock listener, not Stasis, owns
-the sleep inhibitor, so restarting Stasis cannot open a window where suspend skips
-the lock.
+**The compositor runs the idle timers.** `canopa-idle` holds no clock of its own and
+polls nothing; it only chooses which notifications to wait for. The lock listener,
+not `canopa-idle`, owns the sleep inhibitor, so restarting the idle service cannot
+open a window where suspend skips the lock.
 
 **Iced widgets inside native session hosts.** The existing SCTK/calloop loops keep
 xdg, layer and ext-session-lock roles. Iced owns layout and widget interaction,

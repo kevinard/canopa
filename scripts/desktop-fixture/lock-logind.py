@@ -51,6 +51,9 @@ def method(conn,sender,path,interface,name,parameters,invocation):
             invocation.return_value(None);return
         if name=='Inhibit':
             assert args[0]=='sleep' and args[3]=='delay', 'unexpected inhibitor policy'
+            # As logind does: too late to delay a sleep that has started.
+            if preparing:
+                invocation.return_dbus_error('org.freedesktop.login1.OperationInProgress','sleep has started');return
             read_fd,write_fd=os.pipe2(os.O_CLOEXEC|os.O_NONBLOCK)
             next_inhibitor+=1;key=next_inhibitor;inhibitors[key]=read_fd
             descriptors=Gio.UnixFDList.new();index=descriptors.append(write_fd);os.close(write_fd)
@@ -100,6 +103,7 @@ def method(conn,sender,path,interface,name,parameters,invocation):
 
 def get_property(conn,sender,path,interface,name):
     if name=='PreparingForSleep':return GLib.Variant('b',preparing)
+    if name=='BlockInhibited':return GLib.Variant('s',settings().get('blocked',''))
     if name=='InhibitDelayMaxUSec':return GLib.Variant('t',5000000)
     if name in ('LidClosed','Docked'):return GLib.Variant('b',False)
     if name=='OnExternalPower':return GLib.Variant('b',True)
@@ -118,7 +122,7 @@ xml='''<node><interface name="org.freedesktop.login1.Manager">
 <method name="ListInhibitors"><arg type="a(ssssuu)" direction="out"/></method>
 <method name="Suspend"><arg type="b" direction="in"/></method><method name="Resume"/>
 <signal name="PrepareForSleep"><arg type="b"/></signal>
-<property name="PreparingForSleep" type="b" access="read"/><property name="InhibitDelayMaxUSec" type="t" access="read"/>
+<property name="BlockInhibited" type="s" access="read"/><property name="PreparingForSleep" type="b" access="read"/><property name="InhibitDelayMaxUSec" type="t" access="read"/>
 <property name="LidClosed" type="b" access="read"/><property name="Docked" type="b" access="read"/><property name="OnExternalPower" type="b" access="read"/>
 <method name="GetSession"><arg type="s" direction="in"/><arg type="o" direction="out"/></method>
 <method name="GetSessionByPID"><arg type="u" direction="in"/><arg type="o" direction="out"/></method>

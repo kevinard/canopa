@@ -1,180 +1,100 @@
-//! Stasis remains an external policy process; Canopa owns session/lock coordination.
+//! `canopa-idle run`: lock the session, then turn the displays off, then
+//! suspend, while nobody uses the computer.
+//!
+//! The delays are the `idle` block of `config.kdl`, followed as the file
+//! changes. [`canopa_services::idle`] describes the bus interface that Settings
+//! uses. The lock listener (`canopa-lock daemon`) does the locking and holds
+//! every suspend until the screen is locked, so this program only runs with it.
+mod seat;
+
+use crate::{
+    file_watch::{self, Observer},
+    logind::{Holds, Target},
+};
 use anyhow::{Context, Result, bail, ensure};
+use canopa_config::{
+    Component, Document, Request,
+    idle::{Delays, Idle, Stage},
+};
+use canopa_file::watch::Target as Watched;
+use canopa_services::{
+    ServiceState,
+    idle::{PATH, SERVICE, State},
+    upower,
+};
+use futures_util::StreamExt;
+use seat::{Event, Seat};
 use std::{
-    ffi::OsString,
-    os::unix::{
-        fs::{MetadataExt, OpenOptionsExt},
-        process::CommandExt,
-    },
-    path::{Path, PathBuf},
-    process::Stdio,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::{Child, Command},
+    io::{AsyncReadExt, AsyncWriteExt},
+    signal::unix::{SignalKind, signal},
+    sync::{Notify, mpsc},
+    time::Instant,
 };
+use zbus::fdo;
 
-/// The compositor whose `msg` actions the Stasis rules run: the explicit
-/// `CANOPA_NIRI_BIN`, else the bundled Canopa compositor, else `niri` from `PATH`.
-pub fn compositor() -> PathBuf {
-    std::env::var_os("CANOPA_NIRI_BIN")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let bundled = PathBuf::from("/usr/lib/canopa/niri");
-            if bundled.is_file() {
-                bundled
-            } else {
-                PathBuf::from("niri")
-            }
-        })
+const DEADLINE: Duration = Duration::from_secs(5);
+
+/// The block of the selected configuration, checked.
+pub fn load(request: &Request) -> Result<(Idle, Document)> {
+    let document = Document::load(request, Component::Idle, "")?;
+    Ok((Idle::parse(document.selected())?, document))
 }
-pub fn config_path() -> Result<PathBuf> {
-    Ok(canopa_config::config_home()?.join("canopa/stasis.rune"))
+
+/// Pause the running service, for some seconds or until [`resume`].
+pub async fn pause(seconds: Option<u32>) -> Result<State> {
+    let bus = canopa_services::bus::session().await?;
+    canopa_services::idle::pause(&bus, seconds.unwrap_or(0)).await?;
+    status().await
 }
-pub fn initialize(path: &Path) -> Result<()> {
-    use std::io::Write;
-    let parent = path
-        .parent()
-        .context("configuration needs a parent directory")?;
-    std::fs::create_dir_all(parent)?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)?;
-    file.write_all(include_bytes!("../../../packaging/stasis/stasis.rune"))?;
-    file.sync_all()?;
-    Ok(())
+
+pub async fn resume() -> Result<State> {
+    let bus = canopa_services::bus::session().await?;
+    canopa_services::idle::resume(&bus).await?;
+    status().await
 }
-pub fn executable(path: &Path) -> Result<PathBuf> {
-    let candidate = if path.is_absolute() || path.components().count() > 1 {
-        std::path::absolute(path)?
-    } else {
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .filter(|p| p.is_absolute())
-            .map(|p| p.join(path))
-            .find(|p| {
-                p.metadata()
-                    .is_ok_and(|m| m.is_file() && m.mode() & 0o111 != 0)
-            })
-            .with_context(|| fl!("idle-not-installed", program = path.display().to_string()))?
-    };
-    let candidate = candidate.canonicalize()?;
-    let metadata = candidate.metadata()?;
-    ensure!(
-        metadata.is_file() && metadata.mode() & 0o111 != 0,
-        "backend must be an executable regular file"
-    );
-    Ok(candidate)
-}
-fn stasis_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
-    let mut command = std::process::Command::new(program);
-    command
-        .env_remove("NOTIFY_SOCKET")
-        .env_remove("GREETD_SOCK");
-    // A mostly sleeping backend/IPC client does not need one reactor worker per
-    // CPU. Preserve an explicitly supplied upstream setting.
-    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
-        command.env("TOKIO_WORKER_THREADS", "1");
-    }
-    command
-}
-pub fn forward(program: &Path, args: Vec<OsString>) -> Result<()> {
-    Err(stasis_command(executable(program)?)
-        .args(args)
-        .exec()
-        .into())
-}
-fn supervisor_guard() -> Result<std::fs::File> {
-    use std::os::fd::AsRawFd;
-    let path = crate::ipc::scoped_socket_path("idle-supervisor")?.with_extension("lock");
-    let guard = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)?;
-    ensure!(
-        unsafe { libc::flock(guard.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
-        "{}",
-        fl!("idle-already-running")
-    );
-    Ok(guard)
-}
-fn watch_line(bytes: &[u8]) -> Result<()> {
-    ensure!(bytes.len() <= 16384, "Stasis watch frame exceeds budget");
-    let value: serde_json::Value = serde_json::from_slice(bytes)?;
-    ensure!(
-        value
-            .get("state")
-            .and_then(|v| v.as_str())
-            .is_some_and(|s| ["waiting", "active", "inhibited", "locked", "manual"].contains(&s))
-            && value.get("paused").and_then(|v| v.as_bool()).is_some(),
-        "invalid Stasis watch state"
-    );
-    Ok(())
-}
-async fn next_watch(reader: &mut BufReader<tokio::process::ChildStdout>) -> Result<()> {
-    let mut bytes = Vec::new();
-    // read_until alone would allocate without bound for a broken/malicious peer.
-    use tokio::io::AsyncReadExt;
-    let count = reader.take(16385).read_until(b'\n', &mut bytes).await?;
-    ensure!(
-        count > 0 && bytes.last() == Some(&b'\n'),
-        "Stasis watch disconnected"
-    );
-    watch_line(&bytes)
-}
-async fn stop(child: &mut Child, group: Option<u32>) {
-    if let Some(pid) = group {
-        // Group identity comes only from our process_group(0) child. This also
-        // retires command helpers if the backend leader has already exited.
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGTERM);
-        }
-        if tokio::time::timeout(Duration::from_secs(3), child.wait())
-            .await
-            .is_err()
-        {
-            unsafe {
-                libc::kill(-(pid as i32), libc::SIGKILL);
-            }
-            let _ = child.wait().await;
-        }
+
+pub async fn toggle() -> Result<State> {
+    match status().await? {
+        State::Paused => resume().await,
+        State::Active | State::Inhibited => pause(None).await,
     }
 }
 
-fn backend(program: &Path, session: &str) -> Result<Command> {
-    // Stasis executes this path later, after an upgrade may have replaced it.
-    let here = canopa_file::executable::installed()?;
-    let directory = here.parent().context("missing executable directory")?;
-    let locker = directory.join("canopa-lock");
-    ensure!(locker.is_file(), "{}", fl!("idle-locker-missing"));
-    let mut command = stasis_command(program);
-    command
-        .env("XDG_SESSION_ID", session)
-        .env("CANOPA_LOCK", locker)
-        .env("CANOPA_IDLE", here)
-        .env("CANOPA_NIRI", executable(&compositor())?)
-        .stdin(Stdio::null())
-        .process_group(0);
-    Ok(Command::from(command))
+/// What the running service reports.
+pub async fn status() -> Result<State> {
+    let bus = canopa_services::bus::session().await?;
+    canopa_services::idle::read(&bus)
+        .await
+        .context("canopa-idle is not running")
 }
+
+/// Lock, then ask logind to suspend. Refuses while the screen is not locked.
 pub async fn suspend(selected: Option<&str>) -> Result<()> {
     let target = crate::logind::selected(selected).await?;
-    let status = crate::control::status().await?;
+    coordinated(&target, &crate::control::status().await?)?;
+    lock_and_suspend(&target).await
+}
+
+/// The lock listener must serve this session and hold its suspends.
+fn coordinated(target: &Target, status: &crate::control::Status) -> Result<()> {
     ensure!(
         status.session == target.id && status.sleep_coordinator,
         "{}",
         fl!("idle-coordinator-unavailable")
     );
-    crate::control::ready(Duration::from_secs(5)).await?;
+    Ok(())
+}
+
+async fn lock_and_suspend(target: &Target) -> Result<()> {
+    crate::control::ready(DEADLINE).await?;
     // The listener already owns a delay inhibitor and will handle PrepareForSleep.
     tokio::time::timeout(
-        Duration::from_secs(5),
-        crate::logind::manager(&target)
+        DEADLINE,
+        crate::logind::manager(target)
             .await?
             .call::<_, _, ()>("Suspend", &(true,)),
     )
@@ -182,95 +102,254 @@ pub async fn suspend(selected: Option<&str>) -> Result<()> {
     .context(fl!("idle-suspend-timeout"))??;
     Ok(())
 }
-pub async fn run(program: &Path, config: &Path, selected: Option<&str>) -> Result<()> {
-    let _guard = supervisor_guard()?;
+
+/// The stages to wait for, with the time without use each one needs. Locking
+/// starts a new count, whether this program or the person locked.
+fn stages(delays: Delays, holds: Holds, paused: bool) -> Vec<(Stage, Duration)> {
+    if paused || holds.idle {
+        return Vec::new();
+    }
+    let seconds = |seconds: u32| Duration::from_secs(seconds.into());
+    if !holds.locked {
+        return vec![(Stage::Lock, seconds(delays[Stage::Lock]))];
+    }
+    let displays_off = seconds(delays[Stage::DisplaysOff]);
+    let suspend = displays_off + seconds(delays[Stage::Suspend]);
+    std::iter::once((Stage::DisplaysOff, displays_off))
+        .chain((!holds.sleep).then_some((Stage::Suspend, suspend)))
+        .collect()
+}
+
+/// What keeps the idle actions off, shared with the bus interface.
+#[derive(Clone, Copy, Default)]
+struct Pause {
+    paused: bool,
+    /// When `paused` ends by itself.
+    until: Option<Instant>,
+    inhibited: bool,
+}
+
+impl Pause {
+    fn state(self) -> State {
+        match self {
+            Self { paused: true, .. } => State::Paused,
+            Self {
+                inhibited: true, ..
+            } => State::Inhibited,
+            _ => State::Active,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct Interface {
+    pause: Arc<Mutex<Pause>>,
+    changed: Arc<Notify>,
+}
+
+impl Interface {
+    fn get(&self) -> Pause {
+        *self.pause.lock().expect("no panic while held")
+    }
+    fn set(&self, paused: bool, until: Option<Instant>) {
+        let mut pause = self.pause.lock().expect("no panic while held");
+        pause.paused = paused;
+        pause.until = until;
+        self.changed.notify_one();
+    }
+}
+
+#[zbus::interface(name = "org.canopa.Idle1")]
+impl Interface {
+    fn pause(&self, seconds: u32) {
+        let until = Instant::now() + Duration::from_secs(seconds.into());
+        self.set(true, (seconds > 0).then_some(until));
+    }
+    fn resume(&self) {
+        self.set(false, None);
+    }
+    #[zbus(property)]
+    fn state(&self) -> &'static str {
+        self.get().state().name()
+    }
+}
+
+/// Niri has no standard protocol for the displays' power, only its own.
+async fn niri_displays(on: bool) -> Result<()> {
+    let path = std::env::var_os("NIRI_SOCKET")
+        .context("this compositor has no way to turn the displays off")?;
+    let action = if on {
+        "PowerOnMonitors"
+    } else {
+        "PowerOffMonitors"
+    };
+    tokio::time::timeout(DEADLINE, async {
+        let mut socket = tokio::net::UnixStream::connect(path).await?;
+        let request = serde_json::json!({ "Action": { action: {} } });
+        socket.write_all(format!("{request}\n").as_bytes()).await?;
+        socket.shutdown().await?;
+        let mut reply = Vec::new();
+        socket.take(4096).read_to_end(&mut reply).await?;
+        ensure!(
+            reply.starts_with(b"{\"Ok\""),
+            "Niri refused: {}",
+            String::from_utf8_lossy(&reply)
+        );
+        Ok(())
+    })
+    .await
+    .context("Niri did not answer")?
+}
+
+async fn act(seat: &mut Seat, target: &Target, Event { stage, due }: Event) -> Result<()> {
+    match (stage, due) {
+        (Stage::DisplaysOff, due) => {
+            if !seat.set_displays(!due)? {
+                niri_displays(!due).await?;
+            }
+        }
+        // A second count follows a lock that failed, and a wake-up that
+        // nobody touched the computer for.
+        (Stage::Lock, true) => {
+            seat.restart(stage);
+            crate::control::ready(DEADLINE).await?;
+        }
+        (Stage::Suspend, true) => {
+            seat.restart(stage);
+            lock_and_suspend(target).await?;
+        }
+        (Stage::Lock | Stage::Suspend, false) => {}
+    }
+    Ok(())
+}
+
+fn targets(request: &Request) -> Vec<Watched> {
+    request
+        .candidates(Component::Idle)
+        .into_iter()
+        .map(Watched::File)
+        .collect()
+}
+
+/// Serve the session until its compositor or its lock listener goes away.
+pub async fn run(request: Request, selected: Option<&str>) -> Result<()> {
     let target = crate::logind::selected(selected).await?;
-    let (status, mut coordinator) = crate::control::watch().await?;
-    ensure!(
-        status.session == target.id && status.sleep_coordinator,
-        "{}",
-        fl!("idle-coordinator-unavailable")
-    );
-    let config = config.canonicalize().context(fl!("idle-config-missing"))?;
-    let metadata = config.metadata()?;
-    ensure!(
-        metadata.is_file() && metadata.len() <= 1024 * 1024,
-        "{}",
-        fl!("idle-config-invalid")
-    );
-    let program = executable(program)?;
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
-    let mut child = backend(&program, &target.id)?
-        .arg("--config")
-        .arg(&config)
-        .kill_on_drop(true)
-        .spawn()?;
-    let group = child.id();
-    let result=async {
-        use tokio::io::AsyncReadExt;
-        let startup=async {
-            let deadline=tokio::time::Instant::now()+Duration::from_secs(8);
-            loop {
-                if let Some(status)=child.try_wait()? {bail!("{}", fl!("idle-stasis-exited", status = status.to_string()));}
-                let mut process=backend(&program,&target.id)?.arg("watch").stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true).spawn()?;
-                let mut reader=BufReader::new(process.stdout.take().context("missing Stasis watch output")?);
-                if tokio::time::timeout(Duration::from_millis(500),next_watch(&mut reader)).await.is_ok_and(|r|r.is_ok()) {
-                    break Ok::<_,anyhow::Error>((process,reader));
-                }
-                let group=process.id();stop(&mut process,group).await;
-                ensure!(tokio::time::Instant::now()<deadline,"Stasis did not expose a valid watch stream");
-                tokio::time::sleep(Duration::from_millis(50)).await;
-            }
+    let (status, mut listener) = crate::control::watch().await?;
+    coordinated(&target, &status)?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut seat = Seat::connect()?;
+    let socket = seat.socket()?;
+    let mut config = load(&request)
+        .map(|(config, _)| config)
+        .unwrap_or_else(|error| {
+            eprintln!("canopa-idle: using the default delays: {error:#}");
+            Idle::default()
+        });
+
+    let interface = Interface::default();
+    let bus = zbus::connection::Builder::session()?
+        .serve_at(PATH, interface.clone())?
+        .build()
+        .await?;
+    bus.request_name_with_flags(SERVICE, fdo::RequestNameFlags::DoNotQueue.into())
+        .await
+        .context(fl!("idle-already-running"))?;
+    let served = bus.object_server().interface::<_, Interface>(PATH).await?;
+
+    let (changed, mut changes) = mpsc::unbounded_channel();
+    let observer = Observer::start(targets(&request), move || {
+        let _ = changed.send(());
+    });
+    let mut holds = Holds::default();
+    let mut watched_holds = crate::logind::watch_holds(&target);
+    let mut on_battery = false;
+    let mut supply = upower::watch_on_battery(target.connection.clone());
+    let mut told = State::default();
+    crate::logind::notify_ready()?;
+    loop {
+        let pause = interface.get();
+        let delays = if on_battery {
+            config.battery
+        } else {
+            config.ac
         };
-        let (mut watch,mut reader)=tokio::select! {
-            result=startup=>result?,
-            _=terminate.recv()=>return Ok(()),
-            _=interrupt.recv()=>return Ok(()),
-            _=coordinator.read_u8()=>bail!("{}", fl!("idle-coordinator-stopped")),
-        };
-        let watch_group=watch.id();
-        let result=async {
-            crate::logind::notify_ready()?;
-            loop {
-                tokio::select! {
-                    _=terminate.recv()=>break Ok(()),
-                    _=interrupt.recv()=>break Ok(()),
-                    _=coordinator.read_u8()=>break Err(anyhow::anyhow!(fl!("idle-coordinator-stopped"))),
-                    status=child.wait()=>break Err(anyhow::anyhow!(fl!("idle-stasis-exited", status = status?.to_string()))),
-                    event=next_watch(&mut reader)=>if let Err(error)=event {break Err(error);},
-                }
+        seat.wait_for(&stages(delays, holds, pause.paused))?;
+        if let Some(event) = seat.event() {
+            if let Err(error) = act(&mut seat, &target, event).await {
+                eprintln!("canopa-idle: {event:?}: {error:#}");
             }
-        }.await;
-        stop(&mut watch,watch_group).await;result
-    }.await;
-    stop(&mut child, group).await;
-    result
+            continue;
+        }
+        if pause.state() != told {
+            told = pause.state();
+            interface.state_changed(served.signal_emitter()).await?;
+        }
+        tokio::select! {
+            _ = terminate.recv() => return Ok(()),
+            _ = interrupt.recv() => return Ok(()),
+            _ = listener.read_u8() => bail!(fl!("idle-coordinator-stopped")),
+            ready = socket.readable() => {
+                let mut ready = ready?;
+                seat.dispatch()?;
+                ready.clear_ready();
+            }
+            () = interface.changed.notified() => {}
+            () = async {
+                match pause.until {
+                    Some(until) => tokio::time::sleep_until(until).await,
+                    None => std::future::pending().await,
+                }
+            } => interface.set(false, None),
+            // The last answer stands while the service is away.
+            Some(ServiceState::Available(now)) = watched_holds.next() => {
+                holds = now;
+                interface.pause.lock().expect("no panic while held").inhibited = now.idle;
+            }
+            Some(ServiceState::Available(now)) = supply.next() => on_battery = now,
+            Some(()) = changes.recv() => {
+                let targets = targets(&request);
+                let before = file_watch::snapshot(&targets);
+                match load(&request) {
+                    Ok((now, _)) => config = now,
+                    Err(error) => eprintln!("canopa-idle: keeping the last delays: {error:#}"),
+                }
+                observer.admitted(targets, before);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
-    fn watch_is_bounded_and_rejects_non_state_messages() {
-        assert!(watch_line(br#"{"state":"active","paused":false,"future":1}"#).is_ok());
-        for value in [
-            br#"{"state":"unknown","paused":false}"#.as_slice(),
-            br#"{"state":"active"}"#,
-            b"oops",
-            &vec![b' '; 16385],
-        ] {
-            assert!(watch_line(value).is_err());
-        }
-    }
-    #[test]
-    fn init_is_non_clobbering_and_does_not_execute_configuration() {
-        let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("config/stasis.rune");
-        initialize(&path).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
-        assert!(initialize(&path).is_err());
-        assert_eq!(std::fs::read(path).unwrap(), bytes);
-        assert!(String::from_utf8(bytes).unwrap().contains("CANOPA_LOCK"));
+    fn locking_starts_a_new_count_and_holds_remove_stages() {
+        let delays = Idle::default().ac;
+        let of = |holds, paused| {
+            stages(delays, holds, paused)
+                .into_iter()
+                .map(|(stage, unused)| (stage, unused.as_secs()))
+                .collect::<Vec<_>>()
+        };
+        let open = Holds::default();
+        let locked = Holds {
+            locked: true,
+            ..open
+        };
+        assert_eq!(of(open, false), [(Stage::Lock, 300)]);
+        assert_eq!(
+            of(locked, false),
+            [(Stage::DisplaysOff, 60), (Stage::Suspend, 660)]
+        );
+        // A download that blocks suspend does not keep the displays on.
+        let sleep = Holds {
+            sleep: true,
+            ..locked
+        };
+        assert_eq!(of(sleep, false), [(Stage::DisplaysOff, 60)]);
+        assert_eq!(of(locked, true), []);
+        assert_eq!(of(Holds { idle: true, ..open }, false), []);
     }
 }

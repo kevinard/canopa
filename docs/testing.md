@@ -127,8 +127,8 @@ directory that must not exist yet.
 
 - **Desktop acceptance matrix**: `python3 scripts/run-desktop-acceptance.py --output NEW_DIR`
   runs every scenario in `scripts/desktop-fixture/acceptance.json` (or `--case ID`
-  for one; `--list` to list them). It needs `--niri PATH --niri-sha256 HEX` and a
-  `--stasis PATH`; binaries default to `target/debug/`. Every `scripts/verify-*.py`
+  for one; `--list` to list them). It needs `--niri PATH --niri-sha256 HEX`;
+  binaries default to `target/debug/`. Every `scripts/verify-*.py`
   must appear in the manifest. Cases that need a tool this machine lacks are
   reported as skipped (`--require-all` refuses instead). CI runs it in [Desktop acceptance](ci.md).
 - **Per-feature verifiers**: `scripts/verify-*.py` (Shell, launcher, Files,

@@ -117,8 +117,6 @@ def stage(destination, binaries, compositor=None, component="desktop", frontend=
         if source.name not in ("canopa-screen-reader.service", "canopa-screen-keyboard.service"):
             text = text.split("[Install]", 1)[0]
         text = text.replace("%h/.local/bin/", "/usr/bin/").replace("niri.service", "canopa-compositor.service")
-        if source.name == "canopa-idle.service":
-            text = text.replace("[Service]", "ConditionFileIsExecutable=/usr/bin/stasis\n\n[Service]")
         target.write_text(text)
     for name in ("canopa-compositor.service", "canopa-display-profiles.service", "canopa-session.target", "canopa-shutdown.target"):
         install(ROOT / "packaging/system" / name, f"usr/lib/systemd/user/{name}")

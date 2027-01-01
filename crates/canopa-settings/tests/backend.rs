@@ -2,7 +2,7 @@ use canopa_settings::{
     display::{Monitor, Saved, TrialRequest, Vrr, automatic_scale},
     input::Input,
     niri::Client,
-    preferences::{IdleTimes, Personal},
+    preferences::Personal,
     profiles::{Book, Switching},
     session::Paths,
     storage::Snapshot,
@@ -19,16 +19,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-
-#[test]
-fn idle_acknowledgements_reject_native_exit_zero_errors() {
-    use canopa_settings::preferences::validate_idle_reply;
-    assert!(validate_idle_reply("paused").is_ok());
-    assert!(validate_idle_reply("Reloaded successfully").is_ok());
-    for reply in ["", "ERROR: Invalid configuration", "Stasis is not running"] {
-        assert!(validate_idle_reply(reply).is_err(), "{reply}");
-    }
-}
 
 #[test]
 fn subprocess_output_is_bounded_and_failure_is_reported() {
@@ -389,45 +379,6 @@ fn personalization_writes_only_the_fonts_chosen_and_unpins_the_interface_font() 
     value.set_monospace_font(None);
     assert!(!value.text(&source).unwrap().contains("monospace"));
 }
-#[test]
-fn idle_edits_only_numeric_tokens_and_preserves_commands_and_profiles() {
-    let original = include_str!("../../../packaging/stasis/stasis.rune");
-    let mut times = IdleTimes::parse(original).unwrap();
-    times.ac[0] = 900;
-    times.battery[2] = 120;
-    let text = times.text(original).unwrap();
-    assert_eq!(IdleTimes::parse(&text).unwrap(), times);
-    assert_eq!(
-        original
-            .lines()
-            .filter(|l| !l.trim_start().starts_with("timeout"))
-            .collect::<Vec<_>>(),
-        text.lines()
-            .filter(|l| !l.trim_start().starts_with("timeout"))
-            .collect::<Vec<_>>()
-    );
-    assert!(
-        times
-            .text("default:\n lock_screen:\n timeout 30\n end\nend\n")
-            .is_err()
-    );
-}
-
-#[test]
-fn idle_timeouts_save_without_a_running_idle_daemon() {
-    let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("stasis.rune");
-    let original = include_str!("../../../packaging/stasis/stasis.rune");
-    std::fs::write(&path, original).unwrap();
-    let source = Snapshot::load(&path).unwrap();
-    let mut times = IdleTimes::parse(original).unwrap();
-    times.ac[1] = 120;
-    // Stasis is optional: the file is saved for it to read when it starts.
-    let saved = times.save_with(&source, false).unwrap();
-    assert_eq!(IdleTimes::parse(&saved.text).unwrap(), times);
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), saved.text);
-}
-
 fn output() -> Output {
     Output {
         name: "TEST-1".into(),

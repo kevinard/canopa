@@ -47,8 +47,7 @@ test -x "$bundle/bin/canopa-greeter"
 test -x "$bundle/bin/canopa-pinentry"
 "$bundle/bin/canopa-pinentry" --defaults check-config > /dev/null
 test -x "$bundle/bin/canopa-idle"
-"$bundle/bin/canopa-idle" --help > /dev/null
-test -s "$bundle/share/canopa/stasis/stasis.rune"
+"$bundle/bin/canopa-idle" check-config --defaults > /dev/null
 test -s "$bundle/share/systemd/user/canopa-idle.service"
 test -x "$bundle/bin/canopa-night-light"
 "$bundle/bin/canopa-night-light" check-config --defaults > /dev/null
@@ -174,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix='canopa-release-files-config-') as direc
     checked = subprocess.run([sys.argv[1], 'config', 'check', '--file', str(config)],
                              capture_output=True, text=True, timeout=15, check=True)
     reports = [json.loads(line) for line in checked.stdout.splitlines()]
-    assert {report['component'] for report in reports} == {'shell', 'notifications', 'files', 'wallpaper', 'lockscreen', 'greeter', 'polkit', 'pinentry', 'night-light'}
+    assert {report['component'] for report in reports} == {'shell', 'notifications', 'files', 'wallpaper', 'lockscreen', 'greeter', 'polkit', 'pinentry', 'night-light', 'idle'}
     assert all('source' in report for report in reports), checked.stdout
 
 print('Release bundle: all bundled binaries execute; the shared configuration check passes.')

@@ -6,7 +6,7 @@ Four programs from the `canopa-session` crate run alongside the Shell:
 | --- | --- | --- |
 | `canopa-wallpaper` | Wallpaper daemon, picker and slideshow | `canopa wallpaper ...` |
 | `canopa-lock` | Lock screen and the logind lock listener | `canopa lock ...` |
-| `canopa-idle` | Supervisor for the external Stasis idle daemon | `canopa idle ...` |
+| `canopa-idle` | Automatic lock, displays off and suspend | `canopa idle ...` |
 | `canopa-night-light` | Warmer display colors by schedule or by hand | `canopa night-light ...` |
 
 `canopa SUBCOMMAND ...` runs the sibling binary installed next to `canopa`, passing
@@ -178,7 +178,7 @@ helper. The lock and idle units do not start while the file is missing.
 | Launcher session action **Lock** | `canopa-lock`, or `loginctl lock-session` when `canopa-lock` is not installed |
 | `loginctl lock-session`, logind `Lock` (other programs, the Settings lid choice **Lock the screen**) | the listener `canopa-lock daemon` starts the locker |
 | System suspend or hibernate | the listener locks before sleep |
-| Idle timeout (Stasis) | `canopa-lock` |
+| Idle timeout | `canopa-lock` |
 | `canopa-shell lock` | `canopa-lock` (or `loginctl lock-session`); `--swaylock` runs Swaylock with the portal's lock image instead |
 
 Plain `canopa-lock` first attaches to the listener's locker, so every path above
@@ -389,76 +389,63 @@ never run commands. Only show data you want visible on a locked screen.
 that monitor. The password field stays on every monitor. The Settings
 [Widgets page](settings.md#widgets) edits this layout with a diagram.
 
-## Idle (Stasis)
+## Idle
 
-Canopa uses the external [Stasis](https://github.com/saltnpepper97/stasis) daemon
-(version 1.7) for idle timeouts. `canopa-idle` starts and supervises it and gives it
-Canopa's commands. Stasis is optional: on Arch it is an optional dependency, and the
-idle unit only starts when `/usr/bin/stasis` exists.
+While nobody uses the computer, `canopa-idle` locks the session, then turns the
+displays off, then suspends. The delays are on the Settings
+[Power page](settings.md#power), or in `config.kdl`:
 
-The policy file is `~/.config/canopa/stasis.rune` (under `$XDG_CONFIG_HOME`). The
-Canopa session creates it at login (`canopa-settings init-session`). In the local
-layout, create it with `canopa idle init` (mode 0600, never overwrites). The idle
-delays can be edited on the Settings Power page, or directly in Rune.
+```kdl
+idle {
+    ac {
+        lock 300            // without input
+        displays-off 60     // after the lock
+        suspend 600         // after the displays go off
+    }
+    battery {
+        lock 120
+        displays-off 30
+        suspend 300
+    }
+}
+```
 
-Default policy (steps are sequential):
+Each delay is 5 to 86400 seconds; these are the defaults. A missing one keeps its
+default. Without a battery, `ac` always applies. Locking by hand starts the same count
+to displays off and suspend. Any input turns the displays back on.
 
-| Plan | Lock | Displays off after the lock | Suspend after displays off |
-| --- | --- | --- | --- |
-| Desktop and on AC | 300 s | 60 s | 600 s |
-| On battery | 120 s | 30 s | 300 s |
+What holds it off:
 
-logind and D-Bus inhibitors are honored; game, gamepad and media detectors are off.
-Stasis warns before each action and debounces input for 5 s.
+- A program that keeps the screen on, such as a video player, and the Shell's Keep
+  awake tile hold off everything.
+- So does a logind `idle` block: `systemd-inhibit --what=idle COMMAND`.
+- A logind `sleep` block only holds off the suspend.
 
 ```sh
-canopa idle info --json
-canopa idle pause 1h
+canopa idle status        # active, paused or inhibited
+canopa idle pause 60      # for an hour; without a number, until you resume
 canopa idle resume
-canopa idle toggle        # Stasis's manual inhibit
-canopa idle profile work
-canopa idle reload
-canopa idle watch
+canopa idle toggle
 ```
 
 | Command | Meaning |
 | --- | --- |
-| `run [--config FILE]` | Run Stasis under supervision (what `canopa-idle.service` runs). Requires the session's lock listener. |
-| `init [--output FILE]` | Write the default Rune file. |
+| `run [--canopa-config FILE]` | Follow the configuration (what the unit runs). Requires the session's lock listener. |
 | `suspend` | Lock, wait for the compositor's confirmation (5 s), then ask logind to suspend. Refuses if locking fails. |
-| `info [--json]`, `watch`, `pause [DURATION]`, `resume`, `toggle`, `reload`, `profile NAME` | Passed to Stasis. |
+| `pause [MINUTES]`, `resume`, `toggle` | Hold the idle actions off, or allow them again. A pause also ends when the service restarts. |
+| `status` | Print `active`, `paused`, or `inhibited` when a logind `idle` block holds it off. |
+| `check-config` | Validate the `idle` block. |
 
-Global options: `--stasis PATH` (default `stasis` from `PATH`) and `--session ID`.
-`canopa-idle run` gives Stasis `CANOPA_LOCK`, `CANOPA_IDLE` and `CANOPA_NIRI`
-(absolute paths used by the Rune commands) and `XDG_SESSION_ID`. `CANOPA_NIRI` is
-`CANOPA_NIRI_BIN` when set, else the bundled `/usr/lib/canopa/niri`, else `niri`
-from `PATH`. `canopa-lock` must
-be installed next to `canopa-idle`. Run one Stasis per user and do not also start
-Stasis's own service. Stopping `canopa-idle.service` stops Stasis; an active lock
-screen stays.
+`--session ID` selects another logind session. Stopping `canopa-idle.service` leaves
+an active lock screen in place. The compositor must implement ext-idle-notify; the
+displays need wlr-output-power-management or Niri.
 
 Suspend from any other source (lid, menu, `systemctl suspend`) is covered by the lock
 listener's delay inhibitor. logind limits how long a delay inhibitor can hold sleep.
 
 The Shell's Keep awake tile (`idle-inhibitor` module) inhibits idle through
-`org.freedesktop.ScreenSaver` and Wayland by default (`backend "wayland"`), so it also
-works while no display is connected. A module with `backend "stasis"` shows Stasis's state
-and toggles its manual inhibit instead:
-
-```kdl
-shell {
-    modules {
-        module "awake" {
-            type "idle-inhibitor"
-            backend "stasis"
-        }
-    }
-    bar "top" { modules { start "awake"; }; }
-}
-```
-
-The Shell watches Stasis only while such a module exists.
-Closing the Shell does not release a manual inhibit.
+`org.freedesktop.ScreenSaver` and Wayland, so it also works while no display is
+connected.
 
 ## Shared authentication input
 

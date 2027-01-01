@@ -363,6 +363,14 @@ pub async fn read_power_supply(conn: &zbus::Connection) -> Result<PowerSupply, E
     })
 }
 
+/// Whether the computer runs on its battery, now and after each change.
+pub fn watch_on_battery(conn: zbus::Connection) -> StateStream<bool> {
+    crate::bus::watch_service(conn, SERVICE, |conn| async move {
+        let manager = crate::bus::properties(&conn, SERVICE, MANAGER_PATH, SERVICE).await?;
+        Ok(property(&manager, "OnBattery").unwrap_or(false))
+    })
+}
+
 /// [`read_power_supply`] again after each UPower signal (property changes,
 /// devices added or removed), as a recovering stream.
 pub fn watch_power_supply(conn: zbus::Connection) -> StateStream<PowerSupply> {

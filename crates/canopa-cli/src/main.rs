@@ -60,7 +60,7 @@ enum Operation {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<std::ffi::OsString>,
     },
-    /// Stasis idle policy, streaming status and secure suspend integration.
+    /// Lock, turn off the displays and suspend while nobody uses the computer.
     #[command(disable_help_flag = true)]
     Idle {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
@@ -228,6 +228,7 @@ fn check(request: &Request, show_source: bool) -> anyhow::Result<bool> {
         Component::Polkit,
         Component::Pinentry,
         Component::NightLight,
+        Component::Idle,
     ] {
         let result = check_component(request, component, show_source, &mut snapshots);
         match result {
@@ -403,6 +404,7 @@ fn validator(component: Component) -> anyhow::Result<Command> {
             Component::Polkit => "canopa-polkit",
             Component::Pinentry => "canopa-pinentry",
             Component::NightLight => "canopa-night-light",
+            Component::Idle => "canopa-idle",
         });
     anyhow::ensure!(sibling.is_file(), fl!("cli-install-all-executables"));
     let mut command = Command::new(sibling);
@@ -414,7 +416,8 @@ fn validator(component: Component) -> anyhow::Result<Command> {
         | Component::Greeter
         | Component::Polkit
         | Component::Pinentry
-        | Component::NightLight => "check-config",
+        | Component::NightLight
+        | Component::Idle => "check-config",
         Component::Files => "--check-config",
     });
     Ok(command)

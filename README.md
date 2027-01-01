@@ -11,7 +11,7 @@ needs on top of the compositor:
 | Canopa Notify | `canopa-notify` | Notification daemon: banners, Notification Center, Do Not Disturb, history, sounds, Notification portal |
 | Canopa Files | `canopa-files` | File manager: tabs, search, Recent, archives, network locations, previews, Undo and crash-safe transfers |
 | Canopa Settings | `canopa-settings` | Displays, network, Bluetooth, sound, power, appearance, accessibility, users, region and more |
-| Wallpaper and lock | `canopa-wallpaper`, `canopa-lock`, `canopa-idle` | Per-monitor wallpaper, secure session lock, Stasis idle integration |
+| Wallpaper and lock | `canopa-wallpaper`, `canopa-lock`, `canopa-idle` | Per-monitor wallpaper, secure session lock, automatic lock and suspend |
 | Screenshot tool | `canopa-screenshot` | Select a part of the screen, draw on it, then copy or save it |
 | Login screen | `canopa-greeter` | greetd greeter |
 | Authentication dialogs | `canopa-polkit`, `canopa-pinentry` | polkit agent and GnuPG pinentry |

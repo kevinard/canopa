@@ -14,6 +14,7 @@ pub mod firmware;
 #[cfg(feature = "desktop")]
 pub mod gtk_interface;
 pub mod identify;
+pub mod idle;
 pub mod input;
 pub mod instance;
 pub mod keyboard_layouts;

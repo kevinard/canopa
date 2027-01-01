@@ -14,16 +14,6 @@ struct ModuleDataSourceCatalogEntry {
 
 const SOURCE_CATALOG: &[ModuleDataSourceCatalogEntry] = &[
     ModuleDataSourceCatalogEntry {
-        identity: ModuleDataSourceIdentity::Stasis,
-        subscription: |enabled, _| {
-            if enabled {
-                crate::modules::idle_inhibitor::stasis_subscription()
-            } else {
-                iced::Subscription::none()
-            }
-        },
-    },
-    ModuleDataSourceCatalogEntry {
         identity: ModuleDataSourceIdentity::Media,
         subscription: |enabled, _| {
             if enabled {
@@ -145,7 +135,6 @@ pub(super) enum ModuleDataSourceTransition {
 
 #[derive(Debug, Default)]
 pub(super) struct ModuleDataSourceRuntime {
-    pub(super) stasis_toggle_pending: bool,
     pub(super) idle_inhibitor: super::idle_inhibitor::IdleInhibitorRuntime,
     /// What is followed for the placed modules and the running panels.
     sources: HashMap<ModuleDataSourceIdentity, ModuleDataSourceStatus>,
@@ -313,16 +302,6 @@ impl ModuleDataSourceRuntime {
         uses: Vec<canopa_shell::privacy::Use>,
     ) -> ModuleDataSourceTransition {
         self.apply_source_state(ModuleDataSourceState::Privacy(uses))
-    }
-
-    pub(super) fn handle_stasis_event(
-        &mut self,
-        snapshot: Option<canopa_widgets::idle::Snapshot>,
-    ) -> ModuleDataSourceTransition {
-        match snapshot {
-            Some(snapshot) => self.apply_source_state(ModuleDataSourceState::Stasis(snapshot)),
-            None => self.mark_unavailable(ModuleDataSourceIdentity::Stasis),
-        }
     }
 
     pub(super) fn handle_volume_event(&mut self, event: VolumeEvent) -> ModuleDataSourceTransition {

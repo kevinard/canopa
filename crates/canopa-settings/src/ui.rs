@@ -36,13 +36,14 @@ use crate::{
     instance::{Instance, Request},
     niri::Client,
     power::PowerChoices,
-    preferences::{IdleDraft, Personalization},
+    preferences::Personalization,
     registry::Document,
     session::Paths,
     storage::{Snapshot, companion},
 };
 use anyhow::{Context, Result, ensure};
 use arrangement::Screen;
+use canopa_config::idle::Idle;
 use canopa_ui::{
     accessibility::{self, Node, semantic},
     direction,
@@ -175,11 +176,9 @@ enum Message {
     WindowLayoutStored(Result<Option<crate::niri::WindowLayout>, String>),
     Windows(windows::Edit),
     Dim(f64),
-    IdleTime(bool, usize, String),
-    IdleAction(&'static str),
-    Profile(String),
-    UseProfile,
-    IdleStatus(std::result::Result<String, String>),
+    /// The idle delays as chosen on the Power page.
+    IdleDelays(Idle),
+    Idle(crate::live::Event<crate::idle::IdleService>),
     Save,
     Stored(std::result::Result<(Page, Snapshot), String>),
     TrialStarted(std::result::Result<TrialHandle, String>),
@@ -231,7 +230,7 @@ enum Message {
     /// Leave the power button to logind (`true`) or to Niri's suspend.
     PowerKey(bool),
     PowerKeyStored(Result<Snapshot, String>),
-    /// The lid choice saved, then the idle timeouts if they changed.
+    /// The lid choice saved, then the idle delays if they changed.
     PowerStored(Result<PowerSaved, String>),
     CloseRequested,
     /// Answer whether to close and lose the drafts.
@@ -318,7 +317,8 @@ struct State {
     widget_layouts: widget_layouts::View,
     input: FileDraft<Input>,
     personal: FileDraft<Personalization>,
-    idle: FileDraft<IdleDraft>,
+    idle: FileDraft<Idle>,
+    idle_service: power::IdlePage,
     power_choices: FileDraft<PowerChoices>,
     power: power::PowerPage,
     sound: sound::SoundPage,
@@ -351,9 +351,6 @@ struct State {
     /// As chosen here, which can be ahead of the file while `alerts_saving`.
     alert_sounds: Option<crate::sound::AlertSounds>,
     alerts_saving: bool,
-    profile: String,
-    idle_status: String,
-    idle_available: bool,
     /// The window was asked to close while pages hold unsaved edits.
     closing: bool,
     /// Set while the window is the first session's setup.
@@ -627,6 +624,7 @@ impl State {
             input,
             personal,
             idle,
+            idle_service: live_page::LivePage::new(Default::default()),
             power_choices,
             power: live_page::LivePage::new(Default::default()),
             sound: live_page::LivePage::new(Default::default()),
@@ -654,9 +652,6 @@ impl State {
             input_level: None,
             alert_sounds: None,
             alerts_saving: false,
-            profile: "none".into(),
-            idle_status: fl!("settings-idle-connecting"),
-            idle_available: false,
             closing: false,
             setup: None,
             trial: None,
@@ -732,9 +727,8 @@ impl State {
                         assistive::Action::Change(_) | assistive::Action::Enable(..)
                     )
                     | Message::Dim(..)
-                    | Message::IdleTime(..)
+                    | Message::IdleDelays(..)
                     | Message::LidClose(..)
-                    | Message::Profile(..)
                     | Message::Wallpaper
                     | Message::WallpaperFile
             )
@@ -1265,67 +1259,9 @@ impl State {
                 }
             }
             Message::Dim(value) => self.personal.value.values.lock.dim = value as u8,
-            Message::IdleTime(battery, index, value) => {
-                if battery {
-                    self.idle.value.battery[index] = value;
-                } else {
-                    self.idle.value.ac[index] = value;
-                }
-            }
-            Message::Profile(value) => self.profile = value,
-            Message::IdleAction(action)
-                if self.page == Page::Power && !self.busy && self.idle_available =>
-            {
-                self.busy = true;
-                return task(
-                    move || {
-                        crate::preferences::idle_command(&[action.into()])?;
-                        Ok(fl!("settings-idle-policy-updated"))
-                    },
-                    Message::Finished,
-                );
-            }
-            Message::UseProfile
-                if self.page == Page::Power && !self.busy && self.idle_available =>
-            {
-                self.busy = true;
-                let profile = self.profile.clone();
-                return task(
-                    move || {
-                        ensure!(
-                            profile.len() <= 128 && !profile.contains('\0'),
-                            "invalid profile name"
-                        );
-                        crate::preferences::idle_command(&["profile".into(), profile])?;
-                        Ok(fl!("settings-idle-profile-selected"))
-                    },
-                    Message::Finished,
-                );
-            }
-            Message::IdleStatus(result) => {
-                self.idle_status = match result {
-                    Ok(value) => serde_json::from_str::<serde_json::Value>(&value)
-                        .map(|info| {
-                            self.idle_available =
-                                info["state"].is_string() && info["manually_paused"].is_boolean();
-                            // State and profile are Stasis's own names.
-                            fl!(
-                                "settings-idle-status",
-                                state = info["state"].as_str().unwrap_or("available"),
-                                profile = info["profile"].as_str().unwrap_or("default"),
-                                paused = if info["manually_paused"].as_bool().unwrap_or(false) {
-                                    "yes"
-                                } else {
-                                    "no"
-                                }
-                            )
-                        })
-                        .unwrap_or(value),
-                    Err(error) => {
-                        self.idle_available = false;
-                        fl!("settings-idle-unavailable", error = error)
-                    }
-                }
+            Message::IdleDelays(idle) => self.idle.value = idle,
+            Message::Idle(event) => {
+                return self.idle_service.update(event, power::idle_message);
             }
             Message::Save if !self.busy && self.trial.is_none() => {
                 self.notice.clear();
@@ -1388,7 +1324,7 @@ impl State {
                             .power_choices
                             .dirty()
                             .then(|| self.power_choices.save_job(&paths));
-                        let idle = self.idle_dirty().then(|| self.idle.save_job(&paths));
+                        let idle = self.idle.dirty().then(|| self.idle.save_job(&paths));
                         return task(
                             move || {
                                 let lid = choices.map(|job| job()).transpose()?;
@@ -1704,8 +1640,17 @@ impl State {
                         }
                         self.notice = match idle {
                             Ok(Some(saved)) => {
-                                self.idle.saved(saved);
-                                if self.idle_available {
+                                if let Some(previous) = self.idle.saved(saved.clone()) {
+                                    self.document_saved(
+                                        Page::Power,
+                                        Document::Common,
+                                        Some((&previous, &saved)),
+                                    );
+                                }
+                                if matches!(
+                                    self.idle_service.live.status(),
+                                    crate::live::Status::Ready(_)
+                                ) {
                                     fl!("settings-saved")
                                 } else {
                                     fl!("settings-saved-idle-not-running")
@@ -1786,6 +1731,9 @@ impl State {
                 (Page::Personal, Document::Common, Some((previous, saved))) => {
                     self.personal.rebase(previous, saved);
                 }
+                (Page::Power, Document::Common, Some((previous, saved))) => {
+                    self.idle.rebase(previous, saved);
+                }
                 (Page::Widgets, Document::Common, Some((previous, saved))) => {
                     if !self.widget_layouts.dirty() {
                         self.widget_layouts.editor = None;
@@ -1834,9 +1782,12 @@ impl State {
             Page::Power => {
                 self.idle.reload(&paths);
                 self.power_choices.reload(&paths);
-                self.profile = "none".into();
-                self.power
-                    .update(crate::live::Event::Reload, power::message)
+                Task::batch([
+                    self.power
+                        .update(crate::live::Event::Reload, power::message),
+                    self.idle_service
+                        .update(crate::live::Event::Reload, power::idle_message),
+                ])
             }
             Page::Launcher => {
                 self.launcher = Default::default();
@@ -1942,7 +1893,7 @@ impl State {
             }));
         }
         if self.page == Page::Power {
-            subscriptions.push(Subscription::run(idle_events));
+            subscriptions.push(self.idle_service.subscription(Message::Idle));
             subscriptions.push(self.power.subscription(Message::Power));
         }
         if self.page == Page::Sound {
@@ -2078,7 +2029,6 @@ impl State {
         if reread {
             self.reread_clean_page();
         }
-        self.idle_available = false;
         self.input_level = None;
         if page == Page::Sound && !self.alerts_saving {
             self.read_alert_sounds();
@@ -2399,7 +2349,7 @@ impl State {
             Page::Input => self.input_dirty(),
             Page::Personal => self.personal.dirty(),
             Page::Accessibility => self.personal.dirty() || self.input_dirty(),
-            Page::Power => self.power_choices.dirty() || self.idle_dirty(),
+            Page::Power => self.power_choices.dirty() || self.idle.dirty(),
             Page::Launcher => {
                 self.launcher.draft != self.launcher.saved
                     || self.clipboard.as_ref().is_some_and(|editor| editor.dirty())
@@ -4102,66 +4052,6 @@ fn transforms() -> [Transform; 8] {
 fn file_save(page: Page, job: impl FnOnce() -> Result<Snapshot> + Send + 'static) -> Task<Message> {
     task(move || Ok((page, job()?)), Message::Stored)
 }
-fn idle_events() -> impl iced::futures::Stream<Item = Message> {
-    use iced::futures::SinkExt;
-    use tokio::io::{AsyncBufReadExt, AsyncReadExt};
-    iced::stream::channel(
-        4,
-        |mut sender: iced::futures::channel::mpsc::Sender<Message>| async move {
-            loop {
-                let watch = async {
-                    let mut child = tokio::process::Command::new(companion("canopa-idle"))
-                        .arg("watch")
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::piped())
-                        .stderr(Stdio::null())
-                        .kill_on_drop(true)
-                        .spawn()?;
-                    let mut reader = tokio::io::BufReader::new(
-                        child.stdout.take().context("missing idle status stream")?,
-                    );
-                    loop {
-                        let mut bytes = Vec::new();
-                        let size = (&mut reader)
-                            .take(16385)
-                            .read_until(b'\n', &mut bytes)
-                            .await?;
-                        ensure!(
-                            size > 0 && size <= 16384,
-                            "Stasis is not running or its status stream ended"
-                        );
-                        let value: serde_json::Value = serde_json::from_slice(&bytes)?;
-                        ensure!(
-                            value["state"].is_string() && value["manually_paused"].is_boolean(),
-                            "unsupported Stasis status reply"
-                        );
-                        if sender
-                            .send(Message::IdleStatus(Ok(String::from_utf8(bytes)?)))
-                            .await
-                            .is_err()
-                        {
-                            return Ok::<(), anyhow::Error>(());
-                        }
-                    }
-                }
-                .await;
-                match watch {
-                    Ok(()) => break,
-                    Err(error) => {
-                        if sender
-                            .send(Message::IdleStatus(Err(error.to_string())))
-                            .await
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        },
-    )
-}
 /// Follow the launcher's published catalog: once now, then on each change.
 fn launcher_catalog() -> impl iced::futures::Stream<Item = Message> {
     use canopa_file::watch::{Target, Watcher};
@@ -4642,13 +4532,12 @@ mod tests {
         let target = root.path().join("dotfiles.kdl");
         std::fs::rename(&common, &target).unwrap();
         std::os::unix::fs::symlink(&target, &common).unwrap();
-        std::fs::remove_file(state.paths.idle()).unwrap();
         let _ = state.update(Message::Page(Page::Personal));
         assert!(state.personal.problem().unwrap().contains("symbolic link"));
         assert!(!state.page_dirty() && !state.can_save());
-        // The placeholder timeouts are no unsaved edit either.
+        // The placeholder delays are no unsaved edit either.
         let _ = state.update(Message::Page(Page::Power));
-        assert!(state.idle.problem().unwrap().contains("does not exist"));
+        assert!(state.idle.problem().unwrap().contains("symbolic link"));
         assert!(!state.page_dirty());
 
         std::fs::rename(&target, &common).unwrap();

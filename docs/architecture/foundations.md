@@ -56,10 +56,9 @@ exactly `schema-version 1` and, at most once each, argument-free blocks:
 | `pinentry` | `canopa-pinentry` | `canopa-pinentry check-config` |
 
 Any other root node, a duplicate, an argument or a type annotation is an
-`envelope` error. There is no namespace for Settings, the launcher, idle or the
+`envelope` error. There is no namespace for Settings, the launcher or the
 portal: Settings edits other owners' namespaces, launcher preferences live in
-`$XDG_CONFIG_HOME/canopa/launcher.json`, idle policy is Stasis's
-`~/.config/canopa/stasis.rune`, and the portal reads only `appearance`.
+`$XDG_CONFIG_HOME/canopa/launcher.json`, and the portal reads only `appearance`.
 
 `Document::load(request, component, defaults)` reads the source, checks the
 envelope, parses `appearance` (with its theme file), and selects the
@@ -503,8 +502,7 @@ pickers both use it. Portal pickers also supply the expected compositor PID.
 
 [`canopa-widgets`](../../crates/canopa-widgets/README.md) holds passive data
 sources for widgets in the Shell, the lock screen and the greeter: battery
-(UPower), the Shell's selected media player (`org.canopa.Shell.Media`), Stasis
-idle state (`canopa-idle watch`), bounded script output and a weather snapshot
+(UPower), the Shell's selected media player (`org.canopa.Shell.Media`), bounded script output and a weather snapshot
 file. It has no Iced dependency and no actions; consumers own layout, privacy on
 the lock screen and control.
 

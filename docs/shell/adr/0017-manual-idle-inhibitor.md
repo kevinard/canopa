@@ -7,14 +7,13 @@ session-bus connection of its own. Closing that connection is the release, so th
 inhibition ends with the toggle, with the last Module or with the Shell, even
 after a crash. It does not depend on a surface: it holds while no output is
 connected, such as after a KVM switch, when every bar surface is gone. Niri owns
-that name and stops its idle notifications; Stasis sees the request too and stops
-its whole plan.
+that name and stops its idle notifications, which hold off every idle action.
 
 The Shell also uses `zwp_idle_inhibit_manager_v1` on its bar surfaces, for
 compositors without the ScreenSaver service.
 
-A logind `idle` lock was rejected: Stasis lets it hold off only automatic
-suspend, so the session would still lock and power its displays off.
+A logind `idle` lock was rejected: idle daemons other than `canopa-idle` may let it
+hold off only automatic suspend, and would still lock and power the displays off.
 
 Module Data Source Runtime owns the preference and per-surface acknowledgements.
 It sends at most one request per Bar Surface at a time, coalescing further clicks

@@ -6,8 +6,8 @@ Three programs that run alongside the Canopa desktop:
   picker and an optional slideshow.
 - `canopa-lock`: lock screen on ext-session-lock-v1 with PAM authentication (service
   `canopa-lock`), plus the logind lock listener `canopa-lock daemon`.
-- `canopa-idle`: supervisor for the external Stasis idle daemon, coordinated with the
-  lock listener before sleep.
+- `canopa-idle`: locks, turns the displays off and suspends while nobody uses the
+  computer, together with the lock listener.
 
 The lock screen and picker use Iced’s standard wgpu compositor with a tiny-skia
 software fallback. Rendering remains event driven.

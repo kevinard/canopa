@@ -32,7 +32,7 @@ The sidebar groups the pages as below. Ctrl+1 to Ctrl+9 open the first nine.
 | 6 | [Sound](#sound) (`sound`) | Devices | Live | PipeWire (PulseAudio protocol) |
 | 7 | [Personalization](#personalization) (`personal`) | Appearance | Save | Canopa components |
 | 8 | [Accessibility](#accessibility) (`accessibility`) | Appearance | Save, some live | Canopa components, Niri |
-| 9 | [Power](#power) (`power`) | System | Live and Save | UPower, power-profiles-daemon, logind, Stasis |
+| 9 | [Power](#power) (`power`) | System | Live and Save | UPower, power-profiles-daemon, logind, `canopa-idle` |
 | 10 | [Date & time](#date-and-time) (`date-time`) | System | Live | systemd-timedated, GeoClue |
 | 11 | [Region & language](#region-and-language) (`region`) | System | Live | `locale.conf`, AccountsService, systemd-localed |
 | 12 | [Users](#users) (`users`) | System | Live | AccountsService, `passwd` |
@@ -377,12 +377,10 @@ on-screen keyboard enable the user services `canopa-screen-reader.service` and
   the lid does nothing.
 - **When the power button is pressed**: Suspend (Niri's default) or the system setting
   (logind's `HandlePowerKey`). Applies at once through `niri-input.kdl`.
-- **Idle**: whether Stasis is running (through `canopa-idle`), with pause, resume and
-  profile controls. Lock, displays-off and suspend delays for AC and battery are
-  saved to `~/.config/canopa/stasis.rune`. The delays are sequential. Saving works
-  without Stasis; a running Stasis reloads the file, and the previous file returns if
-  it refuses. Only the timeout numbers are changed; plans Settings cannot edit safely
-  are read-only. See [idle](session-tools.md#idle-stasis).
+- **Idle**: whether the computer locks and sleeps by itself now, with a button to pause
+  or resume that. Lock, displays-off and suspend delays for AC and battery are saved to
+  `config.kdl`. Each delay starts after the step before it. See
+  [idle](session-tools.md#idle).
 
 ## Date and time
 
@@ -592,7 +590,7 @@ canopa-settings outputs
 | --- | --- |
 | `[PAGE]`, `--page PAGE` | Open the page with that id (see [Pages](#pages)), or the section `night-light`. A running window switches to it and the command exits. Opening a page never saves. |
 | `--display-profile NAME` | Open Displays with that profile selected. |
-| `init-session [--directory DIR] [--defaults-file FILE]` | Create the Canopa compositor configuration without replacing files: `niri.kdl` (including the shipped defaults, then `niri-input.kdl`, `niri-displays.kdl` and `niri-custom.kdl`), those three files and `stasis.rune`, then regenerate shortcuts and validate with Niri. Prints the path of `niri.kdl`. The session launcher runs it at every login. On a user's first login it also prepares the [setup](#first-login). |
+| `init-session [--directory DIR] [--defaults-file FILE]` | Create the Canopa compositor configuration without replacing files: `niri.kdl` (including the shipped defaults, then `niri-input.kdl`, `niri-displays.kdl` and `niri-custom.kdl`) and those three files, then regenerate shortcuts and validate with Niri. Prints the path of `niri.kdl`. The session launcher runs it at every login. On a user's first login it also prepares the [setup](#first-login). |
 | `setup` | Show the [setup](#first-login) again. |
 | `check [--directory DIR]` | Validate `niri.kdl` with Niri without changing the session. |
 | `outputs` | Print connected monitors as JSON. |
